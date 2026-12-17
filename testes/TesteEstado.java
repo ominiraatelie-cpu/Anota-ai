@@ -2136,5 +2136,45 @@ public class TesteEstado{ static int ok=0,falhas=0;
   String histSabSem=histSab.replace("\"sabor\":\"Rosas Brancas e Avelã\",\"fragrancia\":\"Rosas Brancas e Avelã\",","");
   JSONObject compSabSem=Estado.deJson(histSabSem).comparativoUltimasMensais();
   eq(2,compSabSem.optJSONArray("itens").length(),"nota sem fragrancia compara marca+tamanho");
+  // prints v2.10: previsto so do que falta pra meta
+  Estado prev31=Estado.novo();
+  prev31.definirEstoque("Feijão",4,4,null);
+  JSONObject feijaoPrev=Estado.novoItem("Feijão","Mercearia",3,749,"");
+  try{ feijaoPrev.put("totalCentavos",2247); }catch(Exception e){}
+  prev31.adicionar(feijaoPrev);
+  eq(0L,prev31.totalPrevisto(),"ja tem o bastante previsto zero");
+  prev31.definirEstoque("Feijão",2,4,null);
+  eq(1498L,prev31.totalPrevisto(),"previsto comprar 2 pra meta");
+  // suco em po 14 + 6 (print): junta sem dobrar, sabores preservados
+  String sucoDup31="{\"estoque\":["
+    +"{\"id\":\"s1\",\"nome\":\"Suco em pó\",\"tem\":14,\"meta\":15,\"minimo\":4,\"atualizadoEm\":200,\"variantes\":["
+    +"{\"marca\":\"Tang\",\"sabor\":\"limão\",\"tem\":3,\"tamanhoEmbalagem\":\"18 g\",\"atualizadoEm\":200},"
+    +"{\"marca\":\"Tang\",\"sabor\":\"uva\",\"tem\":3,\"tamanhoEmbalagem\":\"18 g\",\"atualizadoEm\":200},"
+    +"{\"marca\":\"Tang\",\"sabor\":\"guaraná\",\"tem\":3,\"tamanhoEmbalagem\":\"18 g\",\"atualizadoEm\":200},"
+    +"{\"marca\":\"Mid\",\"sabor\":\"baunilha e limão\",\"tem\":3,\"atualizadoEm\":200},"
+    +"{\"marca\":\"Mid\",\"sabor\":\"maracujá\",\"tem\":2,\"atualizadoEm\":200}]},"
+    +"{\"id\":\"s2\",\"nome\":\"Suco em pó\",\"tem\":6,\"meta\":15,\"minimo\":4,\"atualizadoEm\":100,\"variantes\":["
+    +"{\"marca\":\"Tang\",\"sabor\":\"limão\",\"tem\":3,\"atualizadoEm\":100},"
+    +"{\"marca\":\"Mid\",\"sabor\":\"maracujá\",\"tem\":3,\"atualizadoEm\":100}]}]}";
+  Estado suco31=Estado.deJson(sucoDup31);
+  suco31.garantirOrganizacao();
+  int ativosSuco=0; JSONObject sucoUnico=null;
+  for(int k=0;k<suco31.estoque().length();k++){
+    JSONObject x31=suco31.estoque().optJSONObject(k);
+    if(x31!=null&&!x31.optBoolean("excluido")){ ativosSuco++; sucoUnico=x31; } }
+  eq(1,ativosSuco,"suco em po duplicado vira um");
+  eq(14,Estado.temTotalEstoque(sucoUnico),"suco junta sem dobrar nem perder");
+  eq(5,Estado.variantesEstoque(sucoUnico).length(),"suco sabores preservados");
+  // historico: nome limpo consistente, sem mudar valor
+  JSONObject itSucoHist=new JSONObject();
+  try{ itSucoHist.put("nome","Suco"); itSucoHist.put("marca","Tang");
+    itSucoHist.put("sabor","limão"); itSucoHist.put("qtd",3);
+    itSucoHist.put("precoCentavos",94); itSucoHist.put("totalCentavos",282);
+  }catch(Exception e){}
+  eq("• 3× Suco em pó limão · Tang — R$ 0,94 cada",
+    Estado.descricaoItemHistorico(itSucoHist,false),
+    "historico suco em po com sabor e marca");
+  eq("R$ 2,82",Estado.valorItemHistorico(itSucoHist),
+    "historico valor travado intacto");
 System.out.println(ok+" passaram, "+falhas+" falharam"); if(falhas>0)System.exit(1);
  } }

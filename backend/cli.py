@@ -147,6 +147,8 @@ def nome_exibicao(i):
     t = tipo_produto(nome, marca, i.get("sabor") or i.get("fragrancia") or "")
     nome = t["nome"] or nome_padrao(nome)
     sabor = t["sabor"] or i.get("sabor") or i.get("fragrancia") or ""
+    if sem_acento(nome) == "suco" and sem_acento(marca) in ("tang", "mid"):
+        nome = "Suco em pó"
     if sabor and sem_acento(sabor) not in sem_acento(nome):
         nome = f"{nome} {sabor}"
     return nome
@@ -1180,6 +1182,23 @@ def subtotal(i):
     if i.get("totalCentavos") is not None: return i["totalCentavos"]
     preco = i.get("precoCentavos") or i.get("precoRefCentavos",0)
     return i.get("qtd",1)*preco
+def total_previsto(e):
+    """Previsto so do que falta comprar pra meta (ja tem o bastante = 0)."""
+    total = 0
+    for i in e.get("itens", []):
+        if i.get("excluido") or i.get("status") == "faltante": continue
+        if classe_item(i) == "por-fora": continue
+        if i.get("status") == "peguei":
+            total += subtotal(i); continue
+        est = achar_estoque(e, i.get("nome", ""))
+        comprar = comprar_para_meta(est) if est and est.get("meta", 0) > 0 \
+            else max(1, i.get("qtd", 1))
+        if comprar <= 0: continue
+        preco = i.get("precoCentavos") or i.get("precoRefCentavos", 0)
+        if preco > 0: total += comprar * preco
+        elif i.get("totalCentavos"):
+            total += round(i["totalCentavos"] * comprar / max(1, i.get("qtd", 1)))
+    return total
 # ---------- DESCONTO POR ITEM (cupom discrimina; comparativo pelo pago) ----------
 def desconto_item(i):
     """SO o desconto discriminado na nota. Regra da Su: nunca ratear —
@@ -2159,7 +2178,7 @@ def cmd_listar():
         print(f"{marca} {i['qtd']}× {rotulo_item(i)} [{i['categoria']}] {fmt(subtotal(i))}"
               + (" (infiltrado)" if i.get("infiltrado") else ""))
     carrinho = sum(subtotal(i) for i in itens if i.get("status")=="peguei")
-    previsto = sum(subtotal(i) for i in itens if i.get("status")!="faltante")
+    previsto = total_previsto(e)
     print(f"\nCarrinho: {fmt(carrinho)} | Previsto: {fmt(previsto)} | Limite: {fmt(e.get('limiteCentavos',30000))}")
     atual = (e.get("localCompra") or "").strip()
     print(f"📍 Local da compra: {atual}" if atual else "📍 Local da compra: nao definido")

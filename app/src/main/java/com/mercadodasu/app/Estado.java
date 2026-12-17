@@ -20,9 +20,9 @@ public final class Estado {
   /** Organizacao (dedup/auditoria/papel) ja aplicada neste estado:
       abertura pula a sequencia pesada (travamento v2.4). Estado que
       volta de servidor antigo sem o carimbo roda uma vez e recarimba. */
-  public boolean organizacaoAtual(){ return raiz.optInt("organizacaoVersao")>=2; }
+  public boolean organizacaoAtual(){ return raiz.optInt("organizacaoVersao")>=3; }
   public void marcarOrganizacaoAtual(){
-    try{ raiz.put("organizacaoVersao",2); }catch(Exception e){} }
+    try{ raiz.put("organizacaoVersao",3); }catch(Exception e){} }
   /** JSON com chaves ordenadas: comparar conteudo sem depender da
       ordem das chaves (ordem diferente nao e mudanca; sem isso a
       sincronizacao redesenhava e reenviava a cada abertura). */
@@ -459,6 +459,15 @@ public final class Estado {
       nome=Logica.nomeCanonico(im[0]);
     String sabor=i.optString("sabor","");
     if(sabor.isEmpty())sabor=i.optString("fragrancia","");
+    if(sabor.isEmpty())sabor=Logica.saborProduto(bruto,marcaDoItem(i));
+    // historico limpo e consistente: Tang/Mid e suco EM PO, com
+    // sabor quando conhecido (nunca "Suco Tang" ao lado de
+    // "Suco em po guarana" na mesma compra). So exibicao: dado e
+    // valor travados do QR nao mudam.
+    String marcaSuco=Logica.semAcento(marcaExibicao(i));
+    if(Logica.semAcento(nome).equals("suco")
+        &&(marcaSuco.equals("tang")||marcaSuco.equals("mid")))
+      nome="Suco em pó";
     if(!sabor.isEmpty()&&!Logica.semAcento(nome).contains(Logica.semAcento(sabor)))
       nome=nome+" "+sabor;
     return nome; }
@@ -558,9 +567,30 @@ public final class Estado {
     if(a==null||b==null)return false;
     java.util.Set<String> ea=eansEstoque(a);
     for(String e:eansEstoque(b))if(ea.contains(e))return true;
-    return Logica.mesmoProduto(a.optString("nome",""),marcaPreferida(a),
+    if(Logica.mesmoProduto(a.optString("nome",""),marcaPreferida(a),
       tamanhoEfetivoEstoque(a),"",b.optString("nome",""),
-      marcaPreferida(b),tamanhoEfetivoEstoque(b),""); }
+      marcaPreferida(b),tamanhoEfetivoEstoque(b),""))return true;
+    // recipiente por sabor (suco em po 14 + suco em po 6 no print):
+    // mesmo tipo, tamanho compativel (um lado sem tamanho) e
+    // variantes com sabor dos dois lados = mesmo recipiente.
+    // Junta sem dobrar: variante marca+sabor vale a copia mais nova.
+    String tipoA=Logica.semAcento(Logica.tipoProduto(
+      a.optString("nome",""),marcaPreferida(a)));
+    String tipoB=Logica.semAcento(Logica.tipoProduto(
+      b.optString("nome",""),marcaPreferida(b)));
+    if(!tipoA.equals(tipoB)||tipoA.isEmpty())return false;
+    String tamA=tamanhoEfetivoEstoque(a),tamB=tamanhoEfetivoEstoque(b);
+    if(!tamA.isEmpty()&&!tamB.isEmpty()
+        &&!Logica.mesmoTamanhoChave(tamA,tamB))return false;
+    return temVarianteComSabor(a)&&temVarianteComSabor(b); }
+  static boolean temVarianteComSabor(JSONObject i){
+    if(!saborItem(i).isEmpty())return true;
+    JSONArray vs=i==null?null:i.optJSONArray("variantes");
+    if(vs!=null)for(int k=0;k<vs.length();k++){
+      JSONObject v=vs.optJSONObject(k);
+      if(v!=null&&!v.optBoolean("excluido")
+          &&!v.optString("sabor","").isEmpty())return true; }
+    return false; }
   /** Dois itens de LISTA/FALTA sao o mesmo produto? Mesmo
       tipo+tamanho+EAN e mesmo sabor (suco limao e linha separada
       do suco uva; marca preferida nao separa). */
@@ -1679,10 +1709,15 @@ public final class Estado {
       if("peguei".equals(i.optString("status")))t+=subtotalItem(i);
       else {
         int comprar=quantidadeComprarItem(i);
+        if(comprar<=0)continue; // ja tem o bastante: previsto 0
         long preco=i.optLong("precoCentavos");
         if(preco<=0)preco=i.optLong("precoRefCentavos");
+        if(preco>0){ t+=(long)comprar*preco; continue; }
         Long total=i.isNull("totalCentavos")?null:i.optLong("totalCentavos");
-        t+=Logica.subtotal(comprar,preco,total,i.optBoolean("porPeso"),
+        if(total!=null&&total>0){
+          int qtdHab=Math.max(1,i.optInt("qtd",1));
+          t+=Math.round(total*(double)comprar/qtdHab); }
+        else t+=Logica.subtotal(comprar,preco,null,i.optBoolean("porPeso"),
           i.optInt("pesoGramas"),i.optLong("precoKgCentavos")); } }
     return t; }
   public int[] progresso(){ int pegos=0,total=0; JSONArray a=itens();

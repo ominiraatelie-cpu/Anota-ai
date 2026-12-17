@@ -421,3 +421,16 @@ de segurança fora da máquina**, senão atualização futura não instala por c
   Espelhado app/PC/CLI/Worker (Worker sem deploy, aguarda sim dela;
   /produto já devolve fragrância quando o deploy for autorizado).
   Testes: 596 + 581 + 363 + 159 + 49 = 1748.
+
+- **v2.11 + PC v4.8 (17/12/2026, prints reais do Moto G52)**:
+  sem camada fantasma de diálogo, sem faixas/fundo azul de toque
+  preso, cabeçalho opaco e rolagem recortada (nada sob o subtítulo);
+  microfone ancorado em faixa própria acima da navegação (nunca
+  cobre item, check ou valor); botão Cheguei em duas linhas sem
+  corte; previsto só do que falta pra meta (já tem o bastante =
+  comprar 0, sem check sem legenda); Suco em pó duplicado junta de
+  verdade sem dobrar/perder sabores (organização v3 roda uma vez);
+  Histórico com grade 2 por linha também na letra maior, lápis
+  rotulado "✏️ Local" e nome limpo consistente (Suco em pó sabor ·
+  marca, valor travado do QR intacto). Testes: 596 + 588 + 363 +
+  159 + 49 = 1755.

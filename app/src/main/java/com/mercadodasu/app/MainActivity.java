@@ -132,11 +132,11 @@ public class MainActivity extends Activity {
   GradientDrawable fundoCard(){ GradientDrawable g=new GradientDrawable();
     g.setColor(Color.TRANSPARENT); return g; }
   void aplicarCard(View v){ v.setBackground(fundoLinha(Color.TRANSPARENT,true));
-    v.setElevation(0); v.setForeground(rippleCard());
+    v.setElevation(0); v.setForeground(null); v.setPressed(false);
     v.setPadding(dpCard(PAD_CARD_H),dpCard(PAD_CARD_V),dpCard(PAD_CARD_H),dpCard(PAD_CARD_V)); }
   /** Destaque (aviso/voz/mes): veu azul clarinho sem borda, sem virar card. */
   void aplicarCardDestaque(View v){ v.setBackground(fundoLinha(COR_CLARA,false));
-    v.setElevation(0); v.setForeground(rippleCard());
+    v.setElevation(0); v.setForeground(null); v.setPressed(false);
     v.setPadding(dpCard(12),dpCard(PAD_CARD_V),dpCard(12),dpCard(PAD_CARD_V)); }
   LinearLayout.LayoutParams margemCard(){ LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -472,6 +472,7 @@ public class MainActivity extends Activity {
     fundoFolha.setCornerRadii(new float[]{dp(24),dp(24),dp(24),dp(24),0,0,0,0});
     folha.setBackground(fundoFolha);
     folha.setPadding(dp(20),dp(18),dp(20),0);
+    folha.setClipChildren(true); folha.setClipToPadding(true);
     LinearLayout.LayoutParams lpFolha=new LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT,0,1);
     lpFolha.setMargins(dp(10),dp(10),dp(10),0);
@@ -498,6 +499,7 @@ public class MainActivity extends Activity {
     folha.addView(linhaMarca);
     // topo: titulo grande da tela + seletor + botao + redondo
     LinearLayout cab=new LinearLayout(this); cab.setOrientation(LinearLayout.VERTICAL);
+    cab.setBackgroundColor(Color.WHITE); cab.setClipChildren(true); cab.setClipToPadding(true);
     cab.setPadding(0,dp(14),0,0);
     LinearLayout linhaTitulo=new LinearLayout(this); linhaTitulo.setOrientation(LinearLayout.HORIZONTAL);
     linhaTitulo.setGravity(Gravity.CENTER_VERTICAL);
@@ -584,10 +586,13 @@ public class MainActivity extends Activity {
     // grande (conteudo + espacador no desenhar): o falar flutuante
     // NUNCA cobre o ultimo item, nem em lista longa/fonte grande.
     ScrollView rol=new ScrollView(this);
-    rol.setPadding(0,0,0,0); rol.setClipToPadding(false);
+    rol.setPadding(0,0,0,0); rol.setClipToPadding(true);
+    rol.setClipChildren(true); rol.setBackgroundColor(Color.WHITE);
     conteudo=new LinearLayout(this);
     conteudo.setOrientation(LinearLayout.VERTICAL);
-    conteudo.setPadding(0,0,0,dp(110));
+    conteudo.setClipChildren(true); conteudo.setClipToPadding(true);
+    conteudo.setBackgroundColor(Color.WHITE);
+    conteudo.setPadding(0,dp(2),0,dp(24));
     rol.addView(conteudo,new ViewGroup.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT));
     folha.addView(rol,new LinearLayout.LayoutParams(
@@ -685,10 +690,17 @@ public class MainActivity extends Activity {
       if("apertar".equals(acao)){ v.setPressed(true); apertarMic(); }
       else if("soltar".equals(acao)){ v.setPressed(false); soltarMic(); }
       return true; });
-    FrameLayout.LayoutParams lpMic=new FrameLayout.LayoutParams(dp(64),dp(64));
-    lpMic.gravity=Gravity.BOTTOM|Gravity.END;
-    lpMic.setMargins(0,0,dp(30),dp(modoCompras?178:98));
-    quadro.addView(mic,lpMic);
+    LinearLayout faixaMic=new LinearLayout(this);
+    faixaMic.setOrientation(LinearLayout.HORIZONTAL);
+    faixaMic.setGravity(Gravity.CENTER_VERTICAL|Gravity.END);
+    faixaMic.setPadding(dp(16),dp(4),dp(20),dp(4));
+    faixaMic.setBackgroundColor(Color.WHITE);
+    TextView rotuloMic=textoPrevia("Falar item",15,0xFF3F5F78,true);
+    rotuloMic.setPadding(0,0,dp(10),0);
+    faixaMic.addView(rotuloMic);
+    faixaMic.addView(mic,new LinearLayout.LayoutParams(dp(60),dp(60)));
+    // faixa do mic entra ANTES da nav: a rolagem termina acima dela
+    raiz.addView(faixaMic,raiz.getChildCount()-2);
     setContentView(quadro); desenhar();
   }
 
@@ -1021,7 +1033,9 @@ public class MainActivity extends Activity {
     Button b=botaoPrimario(comprandoAqui?"✓ Terminei"
       :"🛒 Cheguei no mercado — iniciar compras"
         +("lista".equals(contexto)
-          ?" (limite "+Logica.fmt(estado.limite())+")":""));
+          ?"\nlimite "+Logica.fmt(estado.limite()):""));
+    b.setSingleLine(false); b.setEllipsize(null);
+    b.setPadding(dp(14),dp(10),dp(14),dp(10));
     b.setTextSize(16*escalaLetra()/Logica.LETRA_MEDIA);
     b.setBackground(fundoBotao(comprandoAqui?0xFF1B7A43:COR,15,0));
     b.setElevation(dp(3));
@@ -1029,8 +1043,10 @@ public class MainActivity extends Activity {
       if(comprandoAqui)terminarModoCompras();
       else { tela=contexto; ultimaLista=contexto; iniciarModoCompras(); } });
     LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(
-      ViewGroup.LayoutParams.MATCH_PARENT,dp(52));
+      ViewGroup.LayoutParams.MATCH_PARENT,
+      ViewGroup.LayoutParams.WRAP_CONTENT);
     lp.topMargin=dp(14); lp.bottomMargin=dp(4);
+    b.setMinHeight(dp(52));
     b.setLayoutParams(lp);
     return b; }
   void desenhar(){
@@ -1133,7 +1149,7 @@ public class MainActivity extends Activity {
     Space respiroFinal=new Space(this);
     conteudo.addView(respiroFinal,new LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT,
-      Math.round(dp(84)*escalaLetra())));
+      Math.round(dp(28)*escalaLetra())));
     emConteudo=false;
   }
   String contextoCabecalho(){
@@ -1377,7 +1393,7 @@ public class MainActivity extends Activity {
     if(pegou){ TextView valor=textoSpec(Logica.fmt(Estado.subtotalItem(i)),18,COR,true);
       valor.setSingleLine(true); valor.setPadding(dp(10),0,0,0); c.addView(valor); }
     else { int comprarDir=estado.quantidadeComprarItem(i);
-      TextView qtdDir=textoSpec(comprarDir<=0?"✓"
+      TextView qtdDir=textoSpec(comprarDir<=0?"comprar 0"
         :Logica.rotuloQuantidade(comprarDir,i.optString("unidade","un")),
         18,COR,true);
       qtdDir.setGravity(Gravity.END); qtdDir.setSingleLine(true);
@@ -1695,7 +1711,7 @@ public class MainActivity extends Activity {
         String idCompra=r.optString("id");
         boolean compraAberta=comprasAbertas.contains(idCompra);
         if(compraAberta&&!mercado.isEmpty()){
-          TextView lapisLocal=texto("✏️",15,CINZA,false);
+          TextView lapisLocal=texto("✏️ Local",14,COR_ESC,true);
           lapisLocal.setContentDescription("Apelido do local "+mercado);
           lapisLocal.setPadding(dp(10),dp(8),dp(2),dp(8));
           lapisLocal.setOnClickListener(v->editarApelidoLocal(mercado));
@@ -1722,18 +1738,18 @@ public class MainActivity extends Activity {
               ||lr[0].startsWith("Pagou igual"))linhaComparacao=lr;
           else if(lr[0].contains("sem item identificado"))linhaSemDono=lr;
           else grade.add(lr); }
-        boolean duasColunas=escalaLetra()<=1.12f;
+        boolean duasColunas=true; // grade 2 por linha aprovada, tambem na letra maior
         for(int k=0;k<grade.size();k+=duasColunas?2:1){
           LinearLayout linhaGrade=new LinearLayout(this);
           linhaGrade.setOrientation(LinearLayout.HORIZONTAL);
           linhaGrade.setPadding(0,dp(4),0,dp(4));
-          TextView celula=texto(grade.get(k)[0],14,CINZA,false);
+          TextView celula=texto(grade.get(k)[0],13.5f,CINZA,false);
           linhaGrade.addView(celula,new LinearLayout.LayoutParams(
             0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
           if(duasColunas&&k+1<grade.size()){
             Space respiroGrade=new Space(this);
             linhaGrade.addView(respiroGrade,new LinearLayout.LayoutParams(dp(16),1));
-            TextView celula2=texto(grade.get(k+1)[0],14,CINZA,false);
+            TextView celula2=texto(grade.get(k+1)[0],13.5f,CINZA,false);
             linhaGrade.addView(celula2,new LinearLayout.LayoutParams(
               0,ViewGroup.LayoutParams.WRAP_CONTENT,1)); }
           else if(duasColunas){ Space respiroGrade=new Space(this);
@@ -3301,10 +3317,12 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
         int unidades=Math.max(1,parseIntSeguro(
           campoUnidades.getText().toString(),Math.max(1,f.optInt("qtd",1))));
         int peso=Math.max(0,parseIntSeguro(campoPeso.getText().toString(),0));
+        d.dismiss(); // fecha ANTES de redesenhar: sem camada fantasma
         String aviso=estado.comprarFalta(f,unidades,peso); mudou();
         Toast.makeText(this,aviso,Toast.LENGTH_LONG).show(); })
       .setNegativeButton("Voltar",null)
       .create();
+    if(dlg.getWindow()!=null)dlg.getWindow().setWindowAnimations(0);
     mostrarComTeclado(dlg,campoUnidades);
   }
   void dialogoEstoque(JSONObject existente){

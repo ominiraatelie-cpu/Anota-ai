@@ -1086,6 +1086,8 @@ const nomeExibicaoPc=i=>{const bruto=i.descricaoNota||i.nome||"";
   const t=tipoProduto(base,marca,i.sabor||i.fragrancia||"");
   let exibicao=t.nome||nomePadrao(base);
   const sabor=t.sabor||i.sabor||i.fragrancia||"";
+  if(semAcento(exibicao)==="suco"&&["tang","mid"].includes(semAcento(marca)))
+    exibicao="Suco em pó";
   if(sabor&&!semAcento(exibicao).includes(semAcento(sabor)))
     exibicao=exibicao+" "+sabor;
   return exibicao;};
@@ -1417,7 +1419,15 @@ function render(){
     ordenacao("falta")==="categoria");
 
   const itens=ativos(estado.itens).filter(i=>!ehFantasma(i)&&!semNome(i));
-  const previstoPc=itens.reduce((t,i)=>t+(i.precoCentavos||0)*(i.qtd||1),0);
+  const previstoPc=itens.reduce((t,i)=>{
+    if(i.status==="faltante"||classeItemPc(i)==="por-fora")return t;
+    if(i.status==="peguei")return t+(i.totalCentavos!=null?i.totalCentavos:(i.precoCentavos||0)*(i.qtd||1));
+    const est=ativos(estado.estoque).find(x=>semAcento(x.nome||"")===semAcento(i.nome||""));
+    const comprar=est&&(est.meta||0)>0?comprarParaMeta(est):Math.max(1,i.qtd||1);
+    if(comprar<=0)return t; // ja tem o bastante: previsto 0
+    const preco=i.precoCentavos||i.precoRefCentavos||0;
+    if(preco>0)return t+comprar*preco;
+    return t+(i.totalCentavos?Math.round(i.totalCentavos*comprar/Math.max(1,i.qtd||1)):0);},0);
   $("lista-hint").textContent="Limite "+fmt(estado.limiteCentavos||30000)+
     (previstoPc?" · previsto "+fmt(previstoPc):"")+" · "+itens.length+" itens";
   agrupado($("lista"),"lista",ordenarItens("lista",itens),

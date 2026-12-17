@@ -7,6 +7,24 @@ public final class Logica {
   public static long parsePrecoDigitado(String s){ if(s==null) return 0; s=s.trim().replace("R$","").replace(" ","");
     if(s.isEmpty()) return 0; s=s.replace(".","").replace(",",".");
     try{ return Math.round(Double.parseDouble(s)*100); }catch(Exception e){ return 0; } }
+  /** Adicionar escrevendo junto, ideia do concorrente vista por
+      dentro: "2 leite 4,50" = qtd 2, nome leite, preco 450.
+      Seguro: preco so com centavos (4,50/4.50/R$ 4,50) no fim,
+      tamanho sem centavos ("molho 300g", "leite 1l") nao vira preco.
+      Devolve {nome, qtd, precoCentavos}. */
+  public static String[] interpretarAdicaoRapida(String texto){
+    String t=texto==null?"":texto.trim().replaceAll("\\s+"," ");
+    if(t.isEmpty())return new String[]{"","1","0"};
+    java.util.regex.Matcher m=java.util.regex.Pattern.compile(
+      "^(?:(\\d{1,3})\\s+)?(.+?)(?:\\s+(?:por\\s+)?(?:R\\$\\s*)?(\\d{1,4}[,.]\\d{2}))?$",
+      java.util.regex.Pattern.CASE_INSENSITIVE).matcher(t);
+    if(!m.matches())return new String[]{t,"1","0"};
+    String nome=m.group(2).trim();
+    if(!nome.matches(".*[A-Za-zÀ-ÿ].*"))return new String[]{t,"1","0"};
+    int qtd=1;
+    if(m.group(1)!=null)qtd=Math.max(1,Integer.parseInt(m.group(1)));
+    long preco=m.group(3)==null?0:parsePrecoDigitado(m.group(3));
+    return new String[]{nome,String.valueOf(qtd),String.valueOf(preco)}; }
   public static long subtotal(int qtd,long precoUnit,Long total,boolean porPeso,int pesoGramas,long precoKg){
     if(porPeso) return Math.round(precoKg*(pesoGramas/1000.0));
     if(total!=null) return total; return qtd*precoUnit; }
@@ -22,6 +40,61 @@ public final class Logica {
       soma+=(c.charAt(i)-'0')*((c.length()-i)%2==0?3:1);
     return (10-(soma%10))%10==c.charAt(c.length()-1)-'0'; }
   public static long faltamLimite(long limite,long carrinho){ return limite-carrinho; }
+
+  // ---- letra do app: MEDIA e o padrao de abertura (Su 17/12/2026) ----
+  public static final float LETRA_MENOR=0.92f;
+  public static final float LETRA_MEDIA=1.08f;
+  public static final float LETRA_MAIOR=1.24f;
+  /** Sem escolha consciente, abre na media. Valor antigo gravado
+      (0,88/1,00/1,18 do ciclo anterior) migra pro nivel mais perto,
+      sem apagar uma escolha dela. */
+  public static float escalaLetraPadrao(Float gravada,boolean escolhida){
+    if(!escolhida||gravada==null)return LETRA_MEDIA;
+    float g=gravada;
+    if(g<=0.96f)return LETRA_MENOR;
+    if(g>=1.16f)return LETRA_MAIOR;
+    return LETRA_MEDIA; }
+  public static float proximaEscalaLetra(float atual){
+    if(atual<1.0f)return LETRA_MEDIA;
+    if(atual<1.16f)return LETRA_MAIOR;
+    return LETRA_MENOR; }
+  public static String rotuloLetra(float escala){
+    if(escala<1.0f)return "Menor";
+    if(escala>=1.16f)return "Maior";
+    return "Média"; }
+  /** Grupos do menu seletor, separados por assunto (Su: o menu
+      "misturou coisa"). A tela inicial tem o grupo Semanal; compra
+      da Mensal e arquivo do Historico nao se misturam com ajustes. */
+  public static String[] gruposMenuSeletor(String tela){
+    // Previa aprovada 17/12/2026: o seletor e SO da tela. Voz/App
+    // moram em Configuracoes (engrenagem), sem misturar no menu.
+    if("falta".equals(tela))
+      return new String[]{"Nesta tela","Semanal"};
+    if("lista".equals(tela)||"historico".equals(tela))
+      return new String[]{"Nesta tela","Compras"};
+    return new String[]{"Nesta tela"}; }
+  /** Compartilhar com a familia (uso eventual, ex. evento): texto
+      pronto pra WhatsApp/compartilhamento do Android. Nao promete
+      tempo real. Divisao so entra com total e pessoas validos;
+      centavos por pessoa arredondados pra cima no ultimo? Nao:
+      valor igual arredondado, honesto e simples. */
+  public static long divisaoPorPessoa(long totalCentavos,int pessoas){
+    if(totalCentavos<=0||pessoas<=0)return 0;
+    return Math.round((double)totalCentavos/pessoas); }
+  public static String textoCompartilharFamilia(String titulo,
+      java.util.List<String> linhas,long totalCentavos,int pessoas){
+    StringBuilder b=new StringBuilder();
+    b.append("🛒 ").append(titulo==null||titulo.trim().isEmpty()
+      ?"Lista de compras":titulo.trim()).append("\n");
+    if(linhas!=null)for(String l:linhas)
+      if(l!=null&&!l.trim().isEmpty())b.append("• ").append(l.trim()).append("\n");
+    if(totalCentavos>0){
+      b.append("\nTotal: ").append(fmt(totalCentavos));
+      if(pessoas>1)b.append("\nDividido por ").append(pessoas)
+        .append(" pessoas: ").append(fmt(divisaoPorPessoa(totalCentavos,pessoas)))
+        .append(" pra cada um"); }
+    b.append("\n\n— Anota Aí, Muse");
+    return b.toString(); }
 
   // ---- permissões: nunca assediar na abertura (reclamação da Su, v1.4) ----
   /** Caixinha de permissão na abertura do app: NUNCA, em nenhuma tela.

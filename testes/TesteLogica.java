@@ -933,5 +933,34 @@ public class TesteLogica{ static int ok=0,falhas=0;
     cacheEstavel&="volume:500".equals(
       Logica.tamanhoEmbalagem("Amaciante Downy 500ml")[3]); }
   eq(true,cacheEstavel,"cache tipo/tamanho estavel 200x");
+  // tela inicial v2.7: letra media padrao + menu agrupado
+  eq("1.08",String.valueOf(Logica.escalaLetraPadrao(null,false)),"letra padrao media sem escolha");
+  eq("1.08",String.valueOf(Logica.escalaLetraPadrao(1f,true)),"letra antiga normal migra media");
+  eq("0.92",String.valueOf(Logica.escalaLetraPadrao(0.88f,true)),"letra menor escolhida preservada");
+  eq("1.24",String.valueOf(Logica.escalaLetraPadrao(1.18f,true)),"letra maior escolhida preservada");
+  eq("Média",Logica.rotuloLetra(Logica.LETRA_MEDIA),"rotulo letra media");
+  eq("1.24",String.valueOf(Logica.proximaEscalaLetra(Logica.LETRA_MEDIA)),"letra media alterna maior");
+  eq("Nesta tela|Semanal",String.join("|",Logica.gruposMenuSeletor("falta")),"menu inicial agrupado");
+  eq("Nesta tela|Compras",String.join("|",Logica.gruposMenuSeletor("lista")),"menu mensal agrupado");
+  eq("Nesta tela",String.join("|",Logica.gruposMenuSeletor("estoque")),"menu estoque agrupado");
+  // previa aprovada v2.8: seletor so da tela + compartilhar familia
+  eq("3000",String.valueOf(Logica.divisaoPorPessoa(9000,3)),"divisao evento 90 por 3");
+  eq("3333",String.valueOf(Logica.divisaoPorPessoa(10000,3)),"divisao arredonda centavo");
+  eq("0",String.valueOf(Logica.divisaoPorPessoa(9000,0)),"divisao sem pessoas zero");
+  String compFam=Logica.textoCompartilharFamilia("Churrasco",
+    java.util.Arrays.asList("🥕 Cenoura — 1","🥛 Leite — 2"),9000,3);
+  eq(true,compFam.contains("🛒 Churrasco"),"compartilhar titulo evento");
+  eq(true,compFam.contains("• 🥕 Cenoura — 1"),"compartilhar item");
+  eq(true,compFam.contains("Total: R$ 90,00"),"compartilhar total");
+  eq(true,compFam.contains("Dividido por 3 pessoas: R$ 30,00 pra cada um"),"compartilhar divisao");
+  String compSem=Logica.textoCompartilharFamilia("",java.util.Arrays.asList("Café — 1"),0,0);
+  eq(true,compSem.contains("Lista de compras")&&!compSem.contains("Total:"),"compartilhar sem total nao inventa");
+  // adicionar escrevendo junto: 2 leite 4,50
+  eq("leite|2|450",String.join("|",Logica.interpretarAdicaoRapida("2 leite 4,50")),"rapido qtd nome preco");
+  eq("leite|1|450",String.join("|",Logica.interpretarAdicaoRapida("leite 4,50")),"rapido nome preco");
+  eq("leite|2|0",String.join("|",Logica.interpretarAdicaoRapida("2 leite")),"rapido qtd nome");
+  eq("molho 300g|1|0",String.join("|",Logica.interpretarAdicaoRapida("molho 300g")),"tamanho nao vira preco");
+  eq("leite 1l|1|0",String.join("|",Logica.interpretarAdicaoRapida("leite 1l")),"litro nao vira preco");
+  eq("cafe|3|1890",String.join("|",Logica.interpretarAdicaoRapida("3 cafe por R$ 18,90")),"rapido por rs");
   System.out.println(ok+" passaram, "+falhas+" falharam"); if(falhas>0)System.exit(1);
  } }

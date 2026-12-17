@@ -17,6 +17,39 @@ public final class Estado {
     return new Estado(r);}catch(Exception e){throw new RuntimeException(e);} }
   public static Estado deJson(String s){ try{return new Estado(new JSONObject(s));}catch(Exception e){return novo();} }
   public String paraJson(){ return raiz.toString(); }
+  /** Organizacao (dedup/auditoria/papel) ja aplicada neste estado:
+      abertura pula a sequencia pesada (travamento v2.4). Estado que
+      volta de servidor antigo sem o carimbo roda uma vez e recarimba. */
+  public boolean organizacaoAtual(){ return raiz.optInt("organizacaoVersao")>=2; }
+  public void marcarOrganizacaoAtual(){
+    try{ raiz.put("organizacaoVersao",2); }catch(Exception e){} }
+  /** JSON com chaves ordenadas: comparar conteudo sem depender da
+      ordem das chaves (ordem diferente nao e mudanca; sem isso a
+      sincronizacao redesenhava e reenviava a cada abertura). */
+  public static String jsonCanonico(Object v){
+    StringBuilder b=new StringBuilder(); jsonCanonico(v,b); return b.toString(); }
+  static void jsonCanonico(Object v,StringBuilder b){
+    if(v==null||v==JSONObject.NULL){ b.append("null"); return; }
+    if(v instanceof JSONObject){ JSONObject o=(JSONObject)v;
+      List<String> chaves=new ArrayList<>();
+      Iterator<String> it=o.keys(); while(it.hasNext())chaves.add(it.next());
+      Collections.sort(chaves); b.append('{');
+      boolean primeiro=true;
+      for(String k:chaves){ if(!primeiro)b.append(','); primeiro=false;
+        b.append(JSONObject.quote(k)).append(':');
+        jsonCanonico(o.opt(k),b); }
+      b.append('}'); return; }
+    if(v instanceof JSONArray){ JSONArray a=(JSONArray)v; b.append('[');
+      for(int k=0;k<a.length();k++){ if(k>0)b.append(',');
+        jsonCanonico(a.opt(k),b); }
+      b.append(']'); return; }
+    if(v instanceof String){ b.append(JSONObject.quote((String)v)); return; }
+    if(v instanceof Number){ double d=((Number)v).doubleValue();
+      if(d==Math.rint(d)&&Math.abs(d)<9.007199254740992E15)
+        b.append(String.valueOf((long)d));
+      else b.append(String.valueOf(d));
+      return; }
+    b.append(String.valueOf(v)); }
   public JSONArray itens(){ return raiz.optJSONArray("itens"); }
   /** Historico bruto, com lapides: gravar compra nova e fusao. */
   public JSONArray historico(){
@@ -1007,8 +1040,9 @@ public final class Estado {
           i.put("atualizadoEm",System.currentTimeMillis());
         }catch(Exception e){}
         mudados++; } }
-    mudados+=garantirAuditoriaEstoque();
-    mudados+=garantirOrganizacao();
+    // auditoria/organizacao NAO moram aqui: rodam uma vez na
+    // abertura/fusao (carimbo organizacaoVersao), nao a cada
+    // redesenho/voz — era o travamento da v2.4 na tela inicial.
     if(mudados>0)tocar();
     return mudados; }
   /** Auditoria 16/12/2026 (Su: "revisa os seus erros, o que voce
@@ -4444,6 +4478,7 @@ public final class Estado {
         r.put("diagnosticos",ds); }
       Estado fundido=new Estado(r); fundido.deduplicar();
       fundido.garantirTipos(); fundido.garantirOrganizacao();
+      fundido.marcarOrganizacaoAtual();
       return fundido;
     }catch(Exception e){ e.printStackTrace(); return local; } }
   /** Marcas da compra-base de 13/12/2026, da tabela da nota (SEFAZ):

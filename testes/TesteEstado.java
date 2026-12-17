@@ -2027,5 +2027,39 @@ public class TesteEstado{ static int ok=0,falhas=0;
         "edicao explicita minimo "+ed[1]+" ciclo "+ciclo);
       eq(14,Estado.temTotalEstoque(sc),
         "edicao explicita tem 14 ciclo "+ciclo); } }
+  // travamento v2.4: carimbo pula organizacao na abertura;
+  // fusao carimba; JSON canonico ignora ordem de chaves
+  Estado carimbo=Estado.deJson("{\"estoque\":[]}");
+  eq(false,carimbo.organizacaoAtual(),"sem carimbo organiza");
+  carimbo.marcarOrganizacaoAtual();
+  eq(true,Estado.deJson(carimbo.paraJson()).organizacaoAtual(),
+    "carimbo sobrevive ao JSON");
+  Estado fundidoCarimbo=Estado.fundir(Estado.deJson("{\"estoque\":[]}"),
+    Estado.deJson("{\"estoque\":[]}"));
+  eq(true,fundidoCarimbo.organizacaoAtual(),"fusao carimba organizacao");
+  eq(Estado.jsonCanonico(Estado.deJson("{\"b\":1,\"a\":[2,{\"y\":3,\"x\":4}]}").raiz),
+     Estado.jsonCanonico(Estado.deJson("{\"a\":[2,{\"x\":4,\"y\":3}],\"b\":1.0}").raiz),
+     "json canonico ordem nao e mudanca");
+  // desempenho com fixture grande equivalente ao estado real:
+  // organizar 2x nao pode explodir (loop/O(n^3) da v2.4)
+  StringBuilder grande=new StringBuilder("{\"estoque\":[");
+  for(int i=0;i<60;i++){ if(i>0)grande.append(",");
+    grande.append("{\"id\":\"e").append(i)
+      .append("\",\"nome\":\"Item ").append(i%20)
+      .append("\",\"meta\":4,\"minimo\":1,\"excluido\":")
+      .append(i%3==0)
+      .append(",\"variantes\":[{\"marca\":\"Marca").append(i%5)
+      .append("\",\"tem\":2,\"excluido\":false}]}"); }
+  grande.append("],\"itens\":[");
+  for(int i=0;i<60;i++){ if(i>0)grande.append(",");
+    grande.append("{\"id\":\"i").append(i)
+      .append("\",\"nome\":\"Item ").append(i%20)
+      .append("\",\"qtd\":1,\"excluido\":").append(i%4==0).append("}"); }
+  grande.append("]}");
+  Estado perf=Estado.deJson(grande.toString());
+  long t0=System.currentTimeMillis();
+  perf.garantirOrganizacao(); perf.garantirOrganizacao();
+  long msPerf=System.currentTimeMillis()-t0;
+  eq(true,msPerf<5000,"organizacao fixture grande sem loop ("+msPerf+"ms)");
   System.out.println(ok+" passaram, "+falhas+" falharam"); if(falhas>0)System.exit(1);
  } }

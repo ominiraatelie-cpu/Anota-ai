@@ -920,5 +920,18 @@ public class TesteLogica{ static int ok=0,falhas=0;
     "Arroz","","","123"),"ean invalido nao forca");
   eq(true,Logica.mesmoProduto("Papel higiênico","","12 rolos","",
     "Papel higiênico","","16 rolos",""),"papel rolos mesmo tipo");
+  // emojis de volta nas linhas (Su 17/12/2026 "tava fofo")
+  eq("☕",Logica.emojiItem("Café","Mercearia"),"emoji cafe linha");
+  eq("🌻",Logica.emojiItem("Óleo de soja","Mercearia"),"emoji oleo soja linha");
+  eq("🫧",Logica.emojiItem("Sabão em pó","Limpeza e higiene"),"emoji sabao em po linha");
+  eq("🥄",Logica.emojiItem("Açúcar","Mercearia"),"emoji acucar nunca bala");
+  eq("🧼",Logica.emojiItem("Sabonete","Limpeza e higiene"),"emoji sabonete linha");
+  // desempenho: cache nao muda resultado (travamento v2.4)
+  boolean cacheEstavel=true;
+  for(int i=0;i<200;i++){
+    cacheEstavel&="Atum".equals(Logica.tipoProduto("Atum sólido Robinson Crusoe 170g"));
+    cacheEstavel&="volume:500".equals(
+      Logica.tamanhoEmbalagem("Amaciante Downy 500ml")[3]); }
+  eq(true,cacheEstavel,"cache tipo/tamanho estavel 200x");
   System.out.println(ok+" passaram, "+falhas+" falharam"); if(falhas>0)System.exit(1);
  } }

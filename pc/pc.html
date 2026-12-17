@@ -36,7 +36,7 @@ body[data-card="grande"]{--row-pad:15px 0;--row-marg:0;--nome-fs:19px;--det-fs:1
 .oculto-msg{color:#567;padding:10px 4px;font-weight:700}
 .resumo-comp{background:#1B6FB5;color:#fff;border-radius:12px;padding:14px 16px;font-size:18px;font-weight:800;margin:12px 0 6px}
 .resumo-comp b{color:#fff}
-.comp-row{cursor:pointer}.comp-emoji{font-size:24px;width:34px;text-align:center;flex:none}
+.comp-row{cursor:pointer}.emoji-item{width:32px;text-align:center;flex:none;font-size:18px;line-height:1}
 .delta{font-weight:800;white-space:nowrap;font-size:18px}.delta.caiu{color:#1B6FB5}.delta.subiu{color:#B45309}.delta.igual{color:#3F5F78}
 .comp-det{display:none;margin:2px 0 10px 44px;font-size:14.5px;color:#345}.comp-det.open{display:block}
 .comp-det div{padding:4px 0;border-bottom:1px solid #eef4fb}
@@ -1286,6 +1286,7 @@ function renderComparativo(){
         +fmt(i.precoAnteriorCentavos)+(i.porPeso?"/kg":"")+" → "
         +fmt(i.precoAtualCentavos)+(i.porPeso?"/kg":"");
       html+=`<div class="row comp-row" data-comp="${esc(chave)}" title="Ver mês a mês">
+        <span class="emoji-item">${emoji(i.nome)}</span>
         <div class="grow"><div class="nome">${esc(i.nome)}</div>
         <div class="det">${detLinha}</div></div>
         <span class="delta ${classe}">${sinal}${fmt(Math.abs(i.diferencaCentavos))}</span></div>
@@ -1325,6 +1326,7 @@ function render(){
   // Semanal funcional: nome · marca, qtd a direita, Lista/Comprei
   const faltas=ordenarItens("falta",ativos(estado.faltas).filter(f=>!semNome(f)));
   agrupado($("faltas"),"falta",faltas,f=>`<div class="row" data-detalhe="${f.id}">
+    <span class="emoji-item">${emoji(f.nome)}</span>
     <div class="grow"><div class="nome">${esc(f.nome)}${f.marcaPreferida?` <span class="marca">· ${esc(f.marcaPreferida)}</span>`:""}${f.porPeso?' <span class="marca">· ⚖️ por peso</span>':""}</div></div>
     <span class="badge">${rotuloQtd(f.qtd||1,f.unidade)}</span>
     <button class="mini" data-falta-lista="${f.id}">🛒 Lista</button>
@@ -1338,6 +1340,7 @@ function render(){
     i=>{const marca=i.marcaPreferida||i.marca||"";
       const pegou=i.status==="peguei";
       return `<div class="row" data-detalhe="${i.id}">
+    <span class="emoji-item">${emoji(i.nome)}</span>
     <div class="grow"><div class="nome"${pegou?' style="text-decoration:line-through;color:#3F5F78"':""}>${esc(i.nome)}${marca?` <span class="marca">· ${esc(marca)}</span>`:""}${i.infiltrado?' <span class="marca">· infiltrado</span>':""}</div>
     ${pegou?`<div class="det">✓ peguei${i.precoCentavos?" · "+fmt(i.precoCentavos)+" cada (gôndola)":""}</div>`:""}</div>
     <span class="badge">${pegou?fmt((i.precoCentavos||0)*(i.qtd||1)):rotuloQtd(i.qtd||1,i.unidade)}</span>
@@ -1373,6 +1376,7 @@ function render(){
           <button data-var-estoque="${i.id}|0|-1">${rolos?"− 1 rolo":"− Usou"}</button>
           <button data-var-estoque="${i.id}|0|1">${rolos?"+ 1 rolo":"+ Repôs"}</button>`:"";
       return `<div class="row" data-detalhe="${i.id}" title="Abrir as marcas">
+      <span class="emoji-item">${emoji(i.nome)}</span>
       <div class="grow"><div class="nome">${esc(i.nome)}</div></div>
       <span class="badge${acabando?" warn":""}">${acabando?"tem "+tem:tem}${rolos?(tem===1?" rolo":" rolos"):""}</span></div>
       <div class="detalhe-item" id="det-${esc(i.id)}">
@@ -1399,8 +1403,8 @@ function render(){
     const ings=(r.ingredientes||[]).map((ing,j)=>
       `<div class="row"><label class="grow" style="cursor:pointer">
        <input type="checkbox" data-ing="${r.id}|${j}"${ing.tem?" checked":""}>
-       ${esc(ing.nome)}</label></div>`).join("");
-    return `<div class="row"><div class="grow"><div class="nome">${esc(r.nome)}${r.exemplo?' <span class="marca">· exemplo</span>':""}</div></div>
+       ${emoji(ing.nome)} ${esc(ing.nome)}</label></div>`).join("");
+    return `<div class="row"><span class="emoji-item">🍳</span><div class="grow"><div class="nome">${esc(r.nome)}${r.exemplo?' <span class="marca">· exemplo</span>':""}</div></div>
       <button class="mini" data-receita-faltas="${r.id}">🏠 Jogar faltas</button>
       <button class="mini" data-receita-editar="${r.id}">✏️ Editar</button>
       <button class="mini" data-receita-excluir="${r.id}">🗑 Excluir</button></div>${ings}`;}).join("")
@@ -1440,7 +1444,7 @@ function render(){
       const localH=h.local||h.mercado||"";
       const tipoH=tipoCompraPc(h)==="por-fora"?"Extra"
         :tipoCompraPc(h)==="mista"?"Mista":"Mensal";
-      const linhas=(h.itens||[]).map(i=>`<div class="marca-linha"><span>${(i.porPeso||i.pesoGramas>0)
+      const linhas=(h.itens||[]).map(i=>`<div class="marca-linha"><span>${emoji(i.nome)} ${(i.porPeso||i.pesoGramas>0)
         ?((i.unidades>0?i.unidades+" un · ":"")+"⚖️ "+fmtPeso(i.pesoGramas||0))
         :(i.qtd||1)+"×"} ${esc(i.nome)}${i.marca?" · "+esc(i.marca):""}${i.descontoCentavos?`<br><span class="desc">🏷️ Desconto no item − ${fmt(i.descontoCentavos)}</span>`:""}${eanItem(i)?`<br><span class="det">EAN ${esc(eanItem(i))}</span>`:""}</span><span class="qtd">${fmt((i.totalCentavos??((i.precoCentavos||0)*(i.qtd||1)))-(i.descontoCentavos||0))}</span></div>`).join("");
       const grade=[h.limiteCentavos?"Limite era "+fmt(h.limiteCentavos):"",

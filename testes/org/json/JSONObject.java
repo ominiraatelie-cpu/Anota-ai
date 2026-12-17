@@ -23,6 +23,8 @@ public class JSONObject {
   public JSONArray optJSONArray(String k){ Object v=mapa.get(k); return v instanceof JSONArray?(JSONArray)v:null; }
   public JSONObject optJSONObject(String k){ Object v=mapa.get(k); return v instanceof JSONObject?(JSONObject)v:null; }
   public Iterator<String> keys(){ return mapa.keySet().iterator(); }
+  public Object opt(String k){ return mapa.get(k); }
+  public static String quote(String s){ return aspas(s==null?"":s); }
   public String toString(){ StringBuilder sb=new StringBuilder("{"); boolean primeiro=true;
     for(Map.Entry<String,Object> e:mapa.entrySet()){ if(!primeiro)sb.append(","); primeiro=false;
       sb.append(aspas(e.getKey())).append(":").append(serializar(e.getValue())); }

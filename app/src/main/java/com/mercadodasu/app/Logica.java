@@ -13,7 +13,7 @@ public final class Logica {
   /** Codigo de barras do produto (EAN-8/UPC/EAN-13) com digito
       verificador: so aceita codigo de verdade, nunca inventa produto. */
   public static String soDigitos(String s){
-    return s==null?"":s.replaceAll("\\D",""); }
+    return s==null?"":P_NAO_DIGITO.matcher(s).replaceAll(""); }
   public static boolean eanValido(String codigo){
     String c=soDigitos(codigo);
     if(c.length()!=8&&c.length()!=12&&c.length()!=13)return false;
@@ -229,7 +229,36 @@ public final class Logica {
     CACHE_NOME=new java.util.concurrent.ConcurrentHashMap<>(),
     CACHE_MARCA=new java.util.concurrent.ConcurrentHashMap<>();
   static final java.util.concurrent.ConcurrentHashMap<String,String[]>
-    CACHE_ITEM_NOTA=new java.util.concurrent.ConcurrentHashMap<>();
+    CACHE_ITEM_NOTA=new java.util.concurrent.ConcurrentHashMap<>(),
+    CACHE_TAMANHO=new java.util.concurrent.ConcurrentHashMap<>();
+  // TRAVAMENTO v2.4 (Su 17/12/2026 "app travando, nem consegui ver"):
+  // tipoProduto/tamanho/emoji eram recalculados milhares de vezes na
+  // abertura/redesenho, com regex compilada a cada chamada. Cache por
+  // entrada (mesmo resultado, teto no doCache) + Pattern precompilado.
+  static final java.util.concurrent.ConcurrentHashMap<String,String>
+    CACHE_TIPO=new java.util.concurrent.ConcurrentHashMap<>(),
+    CACHE_CHAVE_TIPO=new java.util.concurrent.ConcurrentHashMap<>(),
+    CACHE_EMOJI=new java.util.concurrent.ConcurrentHashMap<>(),
+    CACHE_CATEGORIA=new java.util.concurrent.ConcurrentHashMap<>();
+  static final Pattern P_NAO_DIGITO=Pattern.compile("\\D"),
+    P_TOKEN_TAM=Pattern.compile("\\d+(?:[.,]\\d+)?(?:kg|g|gr|mg|ml|l|lt|un|und|m|cm|mm|r)?"),
+    P_TOKEN_C=Pattern.compile("c/\\d+"),
+    P_TOKEN_LV=Pattern.compile("lv\\d+pg\\d+"),
+    P_TOKENS_LIMPAR=Pattern.compile("[^a-z0-9/ ]"),
+    P_TAM_CHAVE=Pattern.compile("(volume|massa|emb|un|rolo|m):\\d+"),
+    P_TAM_LIMPAR=Pattern.compile("[^a-z0-9/., ]"),
+    P_TAM_UNIDADE=Pattern.compile("(\\d+(?:[.,]\\d+)?)\\s*(kg|ml|litros?|lt|l|gr|g)\\b"),
+    P_TAM_CBARRA=Pattern.compile("\\bc/(\\d+)\\b"),
+    P_TAM_LV=Pattern.compile("\\blv(\\d+)pg\\d+\\b"),
+    P_TAM_ROLO=Pattern.compile("\\b(\\d+)\\s*r\\b"),
+    P_TAM_METRO=Pattern.compile("\\b(\\d+(?:[.,]\\d+)?)\\s*m\\b"),
+    P_TAM_UN=Pattern.compile("\\b(\\d+)\\s*(?:un|unidades?)\\b"),
+    P_TAM_CNUM=Pattern.compile("\\bc(\\d{2,})\\b"),
+    P_NUM_SOLTO=Pattern.compile("\\d{2,4}"),
+    P_CAT_LIMPEZA=Pattern.compile(".*\\b(detergente|sabao|amaciante|papel|sabonete|pasta de dente|desinfetante|alvejante|esponja|shampoo|condicionador|bloco sanitario)\\b.*"),
+    P_CAT_FRIOS=Pattern.compile(".*\\b(queijo|mussarela|presunto|manteiga|margarina|requeijao|iogurte|creme de leite|leite condensado|leite|ovo|ovos|frango|carne|peixe|linguica|salsicha|bacon)\\b.*"),
+    P_CAT_MERCEARIA=Pattern.compile(".*\\b(arroz|feijao|macarrao|cafe|acucar|oleo|farinha|fuba|molho|suco|tang|atum|maionese|sazon|tempero|sal|vinagre|bolacha|biscoito|pao|batata palha|pipoca)\\b.*"),
+    P_CAT_HORTI=Pattern.compile(".*\\b(banana|maca|laranja|limao|tomate|cebola|alho|cheiro verde|batata|cenoura|alface|couve|fruta|verdura|mamao|abacaxi|melancia)\\b.*");
   static <V> V doCache(java.util.concurrent.ConcurrentHashMap<String,V> cache,
       String chave,java.util.function.Supplier<V> calcula){
     V v=cache.get(chave); if(v!=null)return v;
@@ -519,6 +548,9 @@ public final class Logica {
   /** Chave de identidade do tipo: tipoProduto sem subtipo padrao
       e Oleo de soja = Oleo (composto continua outro). */
   static String chaveTipoProduto(String nome,String marca){
+    return doCache(CACHE_CHAVE_TIPO,(nome==null?"":nome)+"\u0001"+(marca==null?"":marca),
+      ()->chaveTipoProdutoSemCache(nome,marca)); }
+  static String chaveTipoProdutoSemCache(String nome,String marca){
     String tipo=semAcento(tipoProduto(nome,marca));
     List<String> toks=new ArrayList<>();
     for(String t:tipo.split(" "))
@@ -527,15 +559,17 @@ public final class Logica {
       return "oleo";
     return String.join(" ",toks); }
   static List<String> tokensTipo(String nome){
-    String n=semAcento(nome==null?"":nome).replace("'","")
-      .replaceAll("[^a-z0-9/ ]"," ").replaceAll("\\s+"," ").trim();
+    String n=ESPACOS.matcher(P_TOKENS_LIMPAR.matcher(
+      semAcento(nome==null?"":nome).replace("'","")).replaceAll(" "))
+      .replaceAll(" ").trim();
     List<String> out=new ArrayList<>();
     if(!n.isEmpty())for(String t:n.split(" "))if(!t.isEmpty())out.add(t);
     return out; }
   static boolean tokenTamanho(String t){
     return UNIDADES_TIPO.contains(t)
-      ||t.matches("\\d+(?:[.,]\\d+)?(?:kg|g|gr|mg|ml|l|lt|un|und|m|cm|mm|r)?")
-      ||t.matches("c/\\d+")||t.matches("lv\\d+pg\\d+"); }
+      ||P_TOKEN_TAM.matcher(t).matches()
+      ||P_TOKEN_C.matcher(t).matches()
+      ||P_TOKEN_LV.matcher(t).matches(); }
   /** Sabor do suco em po nos tokens ("guanana" e erro da base p/
       guarana). "" sem sabor conhecido. */
   static String saborNosTokens(List<String> toks){
@@ -576,6 +610,9 @@ public final class Logica {
       Pedro" -> Oleo composto (diferente do de soja). */
   public static String tipoProduto(String nome){ return tipoProduto(nome,""); }
   public static String tipoProduto(String nome,String marca){
+    return doCache(CACHE_TIPO,(nome==null?"":nome)+"\u0001"+(marca==null?"":marca),
+      ()->tipoProdutoSemCache(nome,marca)); }
+  static String tipoProdutoSemCache(String nome,String marca){
     List<String> toks=tokensTipo(nome);
     if(toks.isEmpty())return "";
     if(ehSucoEmPo(toks,marca))return "Suco em pó";
@@ -630,7 +667,7 @@ public final class Logica {
         &&!toks.contains("tang")&&!toks.contains("mid"))return "";
     return saborNosTokens(toks); }
   static String[] tamanhoDeTextoOuChave(String tamanho,String nome){
-    if(tamanho!=null&&tamanho.matches("(volume|massa|emb|un|rolo|m):\\d+")){
+    if(tamanho!=null&&P_TAM_CHAVE.matcher(tamanho).matches()){
       String[] p=tamanho.split(":");
       return new String[]{p[0],p[1],"",tamanho}; }
     String[] t=tamanhoEmbalagem(tamanho==null?"":tamanho);
@@ -670,13 +707,16 @@ public final class Logica {
       dimensao volume (base ml) | massa (base g) | un | rolo | m |
       emb (numero solto da nota: "pouch 500", "d pedro 500"). */
   public static String[] tamanhoEmbalagem(String texto){
+    if(texto==null)return new String[]{"","","",""};
+    // clone: chamador nunca muta o array guardado no cache
+    return doCache(CACHE_TAMANHO,texto,
+      ()->tamanhoEmbalagemSemCache(texto)).clone(); }
+  static String[] tamanhoEmbalagemSemCache(String texto){
     String[] vazio={"","","",""};
-    if(texto==null)return vazio;
-    String d=" "+semAcento(texto).replaceAll("[^a-z0-9/., ]"," ")
-      .replaceAll("\\s+"," ").trim()+" ";
+    String d=" "+ESPACOS.matcher(P_TAM_LIMPAR.matcher(semAcento(texto))
+      .replaceAll(" ")).replaceAll(" ").trim()+" ";
     // com unidade explicita: 500ml, 1,2l, 1,4kg, 300g, 5l, 1l
-    Matcher m=Pattern.compile(
-      "(\\d+(?:[.,]\\d+)?)\\s*(kg|ml|litros?|lt|l|gr|g)\\b").matcher(d);
+    Matcher m=P_TAM_UNIDADE.matcher(d);
     if(m.find()){
       double valor=Double.parseDouble(m.group(1).replace(",","."));
       String un=m.group(2);
@@ -685,26 +725,26 @@ public final class Logica {
       if(un.equals("ml"))return tamanhoVolume(Math.round(valor));
       return tamanhoVolume(Math.round(valor*1000)); }
     // contagem: c/12, lv4pg3 (leve 4), c75 (hastes), 2r (rolos), 30m
-    m=Pattern.compile("\\bc/(\\d+)\\b").matcher(d);
+    m=P_TAM_CBARRA.matcher(d);
     if(m.find())return tamanhoContagem("un",Long.parseLong(m.group(1)),"un");
-    m=Pattern.compile("\\blv(\\d+)pg\\d+\\b").matcher(d);
+    m=P_TAM_LV.matcher(d);
     if(m.find())return tamanhoContagem("un",Long.parseLong(m.group(1)),"un");
-    m=Pattern.compile("\\b(\\d+)\\s*r\\b").matcher(d);
+    m=P_TAM_ROLO.matcher(d);
     if(m.find())return tamanhoContagem("rolo",Long.parseLong(m.group(1)),"rolos");
-    m=Pattern.compile("\\b(\\d+(?:[.,]\\d+)?)\\s*m\\b").matcher(d);
+    m=P_TAM_METRO.matcher(d);
     if(m.find()){
       double valor=Double.parseDouble(m.group(1).replace(",","."));
       String rotulo=fmtQuantidade(valor)+" m";
       return new String[]{"m",String.valueOf(Math.round(valor*100)),
         rotulo,"m:"+Math.round(valor*100)}; }
-    m=Pattern.compile("\\b(\\d+)\\s*(?:un|unidades?)\\b").matcher(d);
+    m=P_TAM_UN.matcher(d);
     if(m.find())return tamanhoContagem("un",Long.parseLong(m.group(1)),"un");
-    m=Pattern.compile("\\bc(\\d{2,})\\b").matcher(d);
+    m=P_TAM_CNUM.matcher(d);
     if(m.find())return tamanhoContagem("un",Long.parseLong(m.group(1)),"un");
     // numero solto de embalagem (50..5000): "cafe caboc pouch 500",
     // "ol misto d pedro 500", "l po itam sc 400 int"
     for(String tok:d.trim().split(" ")){
-      if(tok.matches("\\d{2,4}")){
+      if(P_NUM_SOLTO.matcher(tok).matches()){
         long valor=Long.parseLong(tok);
         if(valor>=50&&valor<=5000)
           return new String[]{"emb",String.valueOf(valor),
@@ -929,20 +969,24 @@ public final class Logica {
     String y=semAcento(tipoProduto(b==null?"":b,""));
     return !x.isEmpty()&&!y.isEmpty()
       &&(x.startsWith(y+" ")||y.startsWith(x+" ")); }
-  public static String categoriaSugerida(String nome){ String n=semAcento(nome);
-    if(n.matches(".*\\b(detergente|sabao|amaciante|papel|sabonete|pasta de dente|desinfetante|alvejante|esponja|shampoo|condicionador|bloco sanitario)\\b.*"))return "Limpeza e higiene";
-    if(n.matches(".*\\b(queijo|mussarela|presunto|manteiga|margarina|requeijao|iogurte|creme de leite|leite condensado|leite|ovo|ovos|frango|carne|peixe|linguica|salsicha|bacon)\\b.*"))return "Frios";
+  public static String categoriaSugerida(String nome){
+    return doCache(CACHE_CATEGORIA,nome==null?"":nome,
+      ()->categoriaSugeridaSemCache(nome)); }
+  static String categoriaSugeridaSemCache(String nome){ String n=semAcento(nome==null?"":nome);
+    if(P_CAT_LIMPEZA.matcher(n).matches())return "Limpeza e higiene";
+    if(P_CAT_FRIOS.matcher(n).matches())return "Frios";
     // mercearia antes do hortifruti: suco de limao e molho de tomate sao
     // corredor da mercearia, nao fruta/verdura (organizacao 15/12/2026)
-    if(n.matches(".*\\b(arroz|feijao|macarrao|cafe|acucar|oleo|farinha|fuba|molho|suco|tang|atum|maionese|sazon|tempero|sal|vinagre|bolacha|biscoito|pao|batata palha|pipoca)\\b.*"))return "Mercearia";
-    if(n.matches(".*\\b(banana|maca|laranja|limao|tomate|cebola|alho|cheiro verde|batata|cenoura|alface|couve|fruta|verdura|mamao|abacaxi|melancia)\\b.*"))return "Hortifruti";
+    if(P_CAT_MERCEARIA.matcher(n).matches())return "Mercearia";
+    if(P_CAT_HORTI.matcher(n).matches())return "Hortifruti";
     return "Outros"; }
   /** Emoji do item pro card visual (desenho da Su 15/12/2026: "Atum
       Solido emoji / Acucar refinado emoji", lista escaneavel). Mapa por
       item, reserva por categoria — nunca fica sem emoji. */
   public static String emojiItem(String nome,String categoria){
-    String n=" "+semAcento(nome==null?"":nome)+" ";
-    String[][] mapa={
+    return doCache(CACHE_EMOJI,(nome==null?"":nome)+"\u0001"+(categoria==null?"":categoria),
+      ()->emojiItemSemCache(nome,categoria)); }
+  static final String[][] MAPA_EMOJI={
       {"papel higienico","🧻"},{"papel toalha","🧻"},{"pasta de dente","🪥"},
       {"bloco sanitario","🚽"},{"sabao em po","🫧"},{"sabonete","🧼"},
       {"detergente","🧴"},{"amaciante","🧴"},{"desinfetante","🧴"},
@@ -962,7 +1006,9 @@ public final class Logica {
       {"bolacha","🍪"},{"biscoito","🍪"},{"chocolate","🍫"},
       {"ovo","🥚"},{"frango","🍗"},{"carne","🥩"},{"presunto","🍖"},
       {"bacon","🥓"},{"linguica","🍖"},{"salsicha","🍖"},{"iogurte","🥛"}};
-    for(String[] par:mapa)
+  static String emojiItemSemCache(String nome,String categoria){
+    String n=" "+semAcento(nome==null?"":nome)+" ";
+    for(String[] par:MAPA_EMOJI)
       if(n.contains(" "+par[0]+" "))return par[1];
     String cat=categoria==null?"":categoria;
     if("Hortifruti".equals(cat))return "🥬";

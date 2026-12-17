@@ -349,3 +349,23 @@ de segurança fora da máquina**, senão atualização futura não instala por c
   falar sem cobrir último item, novembro abrindo a compra real,
   comparativo com tamanho visível). Worker novo aguarda deploy
   aprovado por ela. Testes: 529 + 557 + 349 + 148 + 32 = 1615.
+- **v2.5 + PC v4.4 (17/12/2026)**: correção do travamento relatado
+  pela Su na v2.4 ("app travando, nem consegui ver") + emojis de
+  volta nos itens ("tava fofo") + topo limpo ("não gostei desse
+  monte de emojis na primeira linha"). Causa provada com o estado
+  real: a organização pesada (deduplicar/garantir*) rodava inteira
+  a cada abertura e a cada redesenho da tela inicial, com
+  tipo/tamanho/emoji/categoria recalculados e regex compilada a
+  cada chamada (~1,78 s no desktop frio; no Moto G52, trava).
+  Correção: caches com teto + Pattern pré-compilados, carimbo
+  `organizacaoVersao` (abertura seguinte pula a sequência),
+  redesenho sem garantir*, fusão carimba e comparação de mudança
+  por JSON canônico (ordem de chaves não vira reenvio/redesenho).
+  Emojis antes do nome em Listas/Estoque/Histórico/Comparativo/
+  Receitas/pré-lista e no PC (açúcar 🥄, nunca 🍬). Topo enxuto:
+  título grande + UM seletor ⇅ (ordenar/tamanho/ocultar/atualizar/
+  letra/desfazer/mãos livres/voz e, na Mensal, mercado/QR/
+  pré-lista/local/busca/infiltrado) + botão + redondo; linha de
+  sincronização só aparece se der problema. Sem deploy de Worker
+  (aguarda sim dela), sem apagar dados. Testes: 535 + 562 + 349 +
+  148 + 32 = 1626.

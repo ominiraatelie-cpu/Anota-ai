@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="TemaMercado" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">#2F6FB3</item>
+        <item name="android:navigationBarColor">#DCECF8</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:colorAccent">#2F6FB3</item>
+        <item name="android:colorPrimary">#2F6FB3</item>
+        <item name="android:colorControlActivated">#2F6FB3</item>
+    </style>
+</resources>

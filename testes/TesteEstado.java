@@ -1,0 +1,1792 @@
+import com.mercadodasu.app.*; import org.json.*;
+public class TesteEstado{ static int ok=0,falhas=0;
+ static void eq(Object esp,Object obt,String nome){ if(String.valueOf(esp).equals(String.valueOf(obt))){ok++;}
+   else{falhas++;System.out.println("FALHOU "+nome+": esperado="+esp+" obtido="+obt);} }
+ static int visiveis(Estado e){ int n=0; JSONArray a=e.itens();
+   for(int k=0;k<a.length();k++){JSONObject i=a.optJSONObject(k); if(i!=null&&!i.optBoolean("excluido"))n++;} return n; }
+ public static void main(String[] x) throws Exception{
+  // semente sozinha: 30 itens, R$ 299,02
+  Estado base=Estado.listaBase();
+  eq(30,visiveis(base),"base 30 itens"); eq(29902L,base.totalPrevisto(),"base previsto 299,02");
+  // BUG v1.1: semente local (ids aleatorios antigos) + semente remota fundem
+  Estado local=Estado.listaBase(), remoto=Estado.listaBase();
+  for(int k=0;k<local.itens().length();k++) local.itens().optJSONObject(k).put("id","local-"+k);
+  for(int k=0;k<remoto.itens().length();k++) remoto.itens().optJSONObject(k).put("id","remoto-"+k);
+  Estado fundido=Estado.fundir(local,remoto);
+  eq(30,visiveis(fundido),"fusao sementes nao duplica"); eq(29902L,fundido.totalPrevisto(),"fusao previsto 299,02");
+  eq(30,fundido.progresso()[1],"progresso 30");
+  // deduplicar direto num estado ja dobrado (aparelho dela)
+  Estado dobrado=Estado.listaBase();
+  Estado copia=Estado.listaBase();
+  for(int k=0;k<copia.itens().length();k++){ JSONObject i=copia.itens().optJSONObject(k);
+    i.put("id","copia-"+k); dobrado.itens().put(new JSONObject(i.toString())); }
+  eq(60,visiveis(dobrado),"dobrado 60 antes"); eq(59804L,dobrado.totalPrevisto(),"dobrado 598,04 antes");
+  eq(30,dobrado.deduplicar(),"deduplicar remove 30");
+  eq(30,visiveis(dobrado),"30 depois"); eq(29902L,dobrado.totalPrevisto(),"299,02 depois");
+  eq(0,dobrado.deduplicar(),"deduplicar de novo nao mexe");
+  // item alterado/peguei nunca some; copia intocada da duplicacao sai
+  Estado comPeguei=Estado.listaBase(); Estado copia2=Estado.listaBase();
+  for(int k=0;k<copia2.itens().length();k++){ JSONObject i=copia2.itens().optJSONObject(k);
+    i.put("id","c2-"+k); comPeguei.itens().put(new JSONObject(i.toString())); }
+  JSONObject cafe=comPeguei.acharPorNome("Café");
+  cafe.put("status","peguei"); cafe.put("precoCentavos",1500); cafe.put("totalCentavos",JSONObject.NULL);
+  comPeguei.deduplicar();
+  eq(30,visiveis(comPeguei),"com peguei continua 30");
+  eq(1500L,comPeguei.totalCarrinho(),"carrinho mantem cafe peguei");
+  eq("peguei",comPeguei.acharPorNome("Café").optString("status"),"cafe continua peguei");
+  // voz mudou a quantidade (3 cafés): cópia intocada da semente também sai
+  Estado voz=Estado.listaBase(); Estado copia3=Estado.listaBase();
+  for(int k=0;k<copia3.itens().length();k++){ JSONObject i=copia3.itens().optJSONObject(k);
+    i.put("id","c3-"+k); voz.itens().put(new JSONObject(i.toString())); }
+  JSONObject cafeVoz=voz.acharPorNome("Café");
+  cafeVoz.put("qtd",3); cafeVoz.put("status","peguei"); cafeVoz.put("precoCentavos",1500);
+  cafeVoz.put("totalCentavos",JSONObject.NULL);
+  voz.deduplicar();
+  eq(30,visiveis(voz),"voz 3 cafes continua 30"); eq(4500L,voz.totalCarrinho(),"voz carrinho 45,00");
+  // item novo dela (fora da base) nao e tocado, nem duplicado legitimo fora da assinatura
+  Estado comNovo=Estado.listaBase();
+  comNovo.adicionar(Estado.novoItem("Requeijão","Frios",1,1490));
+  comNovo.adicionar(Estado.novoItem("Requeijão","Frios",1,1490));
+  eq(0,comNovo.deduplicar(),"item fora da base intacto"); eq(32,visiveis(comNovo),"32 com novos");
+  // fantasma de fonetica: "Olhos de soja" ativo (copia antiga) nao
+  // ressuscita na fusao — lapide sempre, lista volta a 30/299,02
+  Estado comFantasma=Estado.listaBase();
+  JSONObject fantasma=Estado.novoItem("Olhos de soja","Outros",2,0);
+  fantasma.put("marcaPreferida","Soya"); fantasma.put("totalCentavos",JSONObject.NULL);
+  fantasma.put("atualizadoEm",System.currentTimeMillis()+60000);
+  comFantasma.adicionar(fantasma);
+  eq(31,visiveis(comFantasma),"fantasma entra 31 antes");
+  Estado fundidoFantasma=Estado.fundir(Estado.listaBase(),comFantasma);
+  eq(30,visiveis(fundidoFantasma),"fusao mata fantasma olhos de soja");
+  eq(29902L,fundidoFantasma.totalPrevisto(),"fantasma fora previsto 299,02");
+  eq(0,fundidoFantasma.deduplicar(),"deduplicar fantasma de novo nao mexe");
+  // item SEM NOME (16/12/2026: PC resetava o form antes de salvar e
+  // alho/cebola/cheiro verde viraram "1x " na Falta): lapide em toda
+  // lista, mesmo com atualizadoEm futuro vencendo na fusao
+  Estado comSemNome=Estado.listaBase();
+  JSONObject faltaVazia=new JSONObject();
+  faltaVazia.put("id","falta-vazia"); faltaVazia.put("nome","");
+  faltaVazia.put("categoria","Outros"); faltaVazia.put("qtd",1);
+  faltaVazia.put("excluido",false);
+  faltaVazia.put("atualizadoEm",System.currentTimeMillis()+60000);
+  comSemNome.faltas().put(faltaVazia);
+  JSONObject itemVazio=Estado.novoItem("  ","Outros",1,0);
+  itemVazio.put("atualizadoEm",System.currentTimeMillis()+60000);
+  comSemNome.adicionar(itemVazio);
+  Estado fundidoSemNome=Estado.fundir(Estado.listaBase(),comSemNome);
+  int faltasVivas=0; JSONArray fsVivas=fundidoSemNome.faltas();
+  for(int k=0;k<fsVivas.length();k++){ JSONObject f=fsVivas.optJSONObject(k);
+    if(f!=null&&!f.optBoolean("excluido"))faltasVivas++; }
+  eq(0,faltasVivas,"fusao mata falta sem nome");
+  eq(30,visiveis(fundidoSemNome),"fusao mata item sem nome, lista 30");
+  eq(0,fundidoSemNome.deduplicar(),"deduplicar sem nome de novo nao mexe");
+  // ids deterministicos: duas sementes novas fundem sem duplicar nem deduplicar
+  Estado f2=Estado.fundir(Estado.listaBase(),Estado.listaBase());
+  eq(30,visiveis(f2),"sementes novas ids iguais"); eq(29902L,f2.totalPrevisto(),"sementes novas previsto");
+  // LOCAL DA COMPRA: definir, fechar usa e limpa, historico guarda, sugestoes
+  Estado comLocal=Estado.listaBase();
+  eq("",comLocal.localCompra(),"local comeca vazio");
+  comLocal.definirLocal("Assaí");
+  eq("Assaí",comLocal.localCompra(),"local definido");
+  eq("Assaí",comLocal.locaisSugeridos().get(0),"sugestao assai");
+  JSONObject cafeL=comLocal.acharPorNome("Café");
+  cafeL.put("status","peguei"); cafeL.put("precoCentavos",1500); cafeL.put("totalCentavos",JSONObject.NULL);
+  JSONObject reg=comLocal.fecharCompra(0);
+  eq("Assaí",reg.optString("local"),"historico guarda local");
+  eq("Assaí",reg.optString("mercado"),"historico mantem mercado p/ compat");
+  eq("",comLocal.localCompra(),"local limpa apos fechar");
+  eq("Assaí",comLocal.locaisSugeridos().get(0),"sugestao fica apos fechar");
+  // fechar com local digitado no fechamento vence o atual
+  Estado local2=Estado.listaBase(); local2.definirLocal("Assaí");
+  JSONObject arroz=local2.acharPorNome("Arroz");
+  arroz.put("status","peguei"); arroz.put("precoCentavos",2129); arroz.put("totalCentavos",JSONObject.NULL);
+  JSONObject reg2=local2.fecharCompra(0,"Atacadão");
+  eq("Atacadão",reg2.optString("local"),"local do fechamento vence");
+  eq("Atacadão",local2.locaisSugeridos().get(0),"sugestao mais recente primeiro");
+  eq(2,local2.locaisSugeridos().size(),"sugestoes sem duplicar");
+  // total por local no mes
+  java.util.Calendar cal=java.util.Calendar.getInstance();
+  java.util.Map<String,long[]> porLocal=comLocal.totalPorLocal(cal.get(java.util.Calendar.YEAR),cal.get(java.util.Calendar.MONTH));
+  eq(1500L,porLocal.get("Assaí")[0],"total por local assai");
+  eq(1L,porLocal.get("Assaí")[1],"compras por local assai");
+  eq(0,comLocal.totalPorLocal(2000,0).size(),"mes sem compra sem local");
+  // fusao: local definido mais recentemente vence
+  Estado locA=Estado.listaBase(), locB=Estado.listaBase();
+  locA.definirLocal("Assaí");
+  Thread.sleep(5); locB.definirLocal("Atacadão");
+  eq("Atacadão",Estado.fundir(locA,locB).localCompra(),"fusao local mais recente vence");
+  eq("Atacadão",Estado.fundir(locB,locA).localCompra(),"fusao local ordem invertida");
+  // deduplicacao da v1.2 continua valendo junto com local
+  Estado dobLocal=Estado.listaBase(); Estado copiaL=Estado.listaBase();
+  for(int k=0;k<copiaL.itens().length();k++){ JSONObject i=copiaL.itens().optJSONObject(k);
+    i.put("id","cl-"+k); dobLocal.itens().put(new JSONObject(i.toString())); }
+  dobLocal.definirLocal("Assaí"); dobLocal.deduplicar();
+  eq(30,visiveis(dobLocal),"dedupe com local 30"); eq("Assaí",dobLocal.localCompra(),"dedupe nao apaga local");
+  // QR: arquivar nota, infiltrado, dedupe por hash e por total+dia (base 13/12)
+  Estado qr=Estado.listaBase();
+  JSONObject nota=new JSONObject();
+  nota.put("emitente","SENDAS DISTRIBUIDORA S/A"); nota.put("local","Assaí");
+  nota.put("data",System.currentTimeMillis()); nota.put("chaveHash","hash-teste-1");
+  nota.put("subtotalCentavos",33663); nota.put("descontoCentavos",1198);
+  nota.put("totalCentavos",32465);
+  JSONArray notaItens=new JSONArray();
+  JSONObject ni1=new JSONObject(); ni1.put("nome","FEIJAO CARIOCA 1KG"); ni1.put("codigo","111");
+  ni1.put("qtd",3); ni1.put("precoCentavos",749); ni1.put("totalCentavos",2247);
+  JSONObject ni2=new JSONObject(); ni2.put("nome","REQUEIJAO CREMOSO 200G"); ni2.put("codigo","999");
+  ni2.put("qtd",1); ni2.put("precoCentavos",1490); ni2.put("totalCentavos",1490);
+  notaItens.put(ni1); notaItens.put(ni2); nota.put("itens",notaItens);
+  JSONObject regQr=qr.arquivarNota(nota,true);
+  eq(true,regQr!=null,"qr arquivou");
+  eq(1490L,regQr.optLong("infiltradosCentavos"),"qr infiltrado separado");
+  eq("Assaí",regQr.optString("local"),"qr local no historico");
+  eq(null,qr.acharPorNome("Feijão"),"qr fechar lista tira comprado do modelo");
+  eq(true,qr.acharPorNome("Arroz")!=null,"qr fechar lista mantem o que faltou");
+  eq(1,qr.historico().length(),"qr historico 1 compra");
+  eq(null,qr.arquivarNota(nota,true),"qr mesmo cupom nao duplica (hash)");
+  eq(1,qr.historico().length(),"qr dedupe historico continua 1");
+  // compra-base importada sem hash: mesmo total+dia reconhece e associa
+  Estado baseHist=Estado.listaBase();
+  JSONObject regBase=new JSONObject(); regBase.put("id","compra-base-2026-12-13");
+  regBase.put("data",nota.optLong("data")); regBase.put("totalCentavos",32465);
+  regBase.put("itens",new JSONArray()); baseHist.historico().put(regBase);
+  eq(true,baseHist.compraJaArquivada(nota)!=null,"base 13/12 reconhecida total+dia");
+  eq(null,baseHist.arquivarNota(nota,true),"base 13/12 nao duplica");
+  eq("hash-teste-1",regBase.optString("chaveHash"),"hash associado a base");
+  // receitas: exemplo, faltas sem duplicar
+  Estado rec=Estado.listaBase();
+  eq(1,rec.receitas().length(),"receita exemplo existe");
+  eq("Bife à parmegiana",rec.receitas().optJSONObject(0).optString("nome"),"exemplo parmegiana");
+  JSONObject parmegiana=rec.receitas().optJSONObject(0);
+  parmegiana.optJSONArray("ingredientes").optJSONObject(0).put("tem",true); // bife tem
+  eq(5,rec.jogarFaltasReceita(parmegiana),"receita joga 5 faltantes");
+  eq(5,rec.jogarFaltasReceita(parmegiana),"receita jogar de novo nao duplica falta");
+  int faltasVisiveis=0; for(int k=0;k<rec.faltas().length();k++)
+    if(!rec.faltas().optJSONObject(k).optBoolean("excluido"))faltasVisiveis++;
+  eq(5,faltasVisiveis,"faltas da receita 5 visiveis");
+  // pre-lista: padrao de dezembro, sem valores, basico presente, aplicar
+  Estado pre=Estado.listaBase();
+  JSONObject compraDez=new JSONObject(); compraDez.put("id","dez");
+  compraDez.put("data",System.currentTimeMillis()); compraDez.put("totalCentavos",32465);
+  JSONArray itsDez=new JSONArray();
+  JSONObject cafeDez=new JSONObject(); cafeDez.put("nome","Café"); cafeDez.put("qtd",1);
+  cafeDez.put("precoCentavos",1889); cafeDez.put("totalCentavos",1889);
+  JSONObject cenDez=new JSONObject(); cenDez.put("nome","Cenoura"); cenDez.put("qtd",1);
+  cenDez.put("infiltrado",true); cenDez.put("precoCentavos",253); cenDez.put("totalCentavos",253);
+  itsDez.put(cafeDez); itsDez.put(cenDez); compraDez.put("itens",itsDez);
+  pre.historico().put(compraDez);
+  JSONObject preLista=pre.gerarPreLista();
+  eq("pendente",preLista.optString("status"),"prelista pendente revisao");
+  boolean temArroz=false,temCafe=false; int qtdFeijao=0;
+  for(int k=0;k<preLista.optJSONArray("itens").length();k++){
+    JSONObject pi=preLista.optJSONArray("itens").optJSONObject(k);
+    if(pi.optString("nome").equals("Arroz"))temArroz=true;
+    if(pi.optString("nome").equals("Café"))temCafe=true;
+    if(pi.optString("nome").equals("Feijão"))qtdFeijao=pi.optInt("qtd"); }
+  eq(true,temArroz&&temCafe,"prelista basico arroz+cafe");
+  eq(3,qtdFeijao,"prelista qtd habitual feijao 3");
+  boolean cenouraPre=false; for(int k=0;k<preLista.optJSONArray("itens").length();k++)
+    if("Cenoura".equals(preLista.optJSONArray("itens").optJSONObject(k).optString("nome")))cenouraPre=true;
+  eq(false,cenouraPre,"prelista infiltrado fora"); eq(0,preLista.optJSONArray("sugestoes").length(),"prelista sem sugestoes");
+  int aplicados=pre.aplicarPreLista();
+  eq(true,aplicados>=30,"prelista aplicada vira lista mensal");
+  eq(0L,pre.totalCarrinho(),"lista mensal nova sem valores no carrinho");
+  // estoque: meta 10 tem 8 comprar 2; cheio fora da pre-lista; fechar soma
+  Estado est=Estado.listaBase();
+  est.definirEstoque("Molho de tomate",8,10);
+  eq(2,Estado.precisaComprar(est.acharEstoque("Molho de tomate")),"meta10 tem8 comprar2");
+  est.definirEstoque("Creme de leite",3,3);
+  eq(0,Estado.precisaComprar(est.acharEstoque("Creme de leite")),"estoque cheio comprar0");
+  est.definirEstoque("Café",5,1);
+  JSONObject preEst=est.gerarPreLista();
+  boolean cafeNaPre=false,cafeCheio=false; int comprarMolho=-1;
+  for(int k=0;k<preEst.optJSONArray("itens").length();k++){
+    JSONObject pi=preEst.optJSONArray("itens").optJSONObject(k);
+    if(pi.optString("nome").equals("Café"))cafeNaPre=true;
+    if(pi.optString("nome").equals("Molho de tomate"))comprarMolho=pi.optInt("qtd"); }
+  if(preEst.optJSONArray("cheios")!=null)
+    for(int k=0;k<preEst.optJSONArray("cheios").length();k++)
+      if(preEst.optJSONArray("cheios").optJSONObject(k).optString("nome").equals("Café"))cafeCheio=true;
+  eq(false,cafeNaPre,"cafe cheio fora da prelista"); eq(true,cafeCheio,"cafe em ja-tem");
+  // conferencia atualizando varios
+  est.definirEstoque("Molho de tomate",2,-1);
+  est.definirEstoque("Creme de leite",1,-1);
+  eq(8,Estado.precisaComprar(est.acharEstoque("Molho de tomate")),"conferencia molho comprar8");
+  eq(2,Estado.precisaComprar(est.acharEstoque("Creme de leite")),"conferencia creme comprar2");
+  // fechar compra soma estoque
+  Estado fecha=Estado.listaBase();
+  fecha.definirEstoque("Arroz",1,2);
+  JSONObject arrozF=fecha.acharPorNome("Arroz");
+  arrozF.put("status","peguei"); arrozF.put("precoCentavos",2129);
+  fecha.fecharCompra(0,"Assaí");
+  eq(2,fecha.acharEstoque("Arroz").optInt("tem"),"fechar soma estoque arroz 1+1");
+  // falta zera estoque
+  fecha.adicionarFalta("Arroz",1);
+  eq(0,fecha.acharEstoque("Arroz").optInt("tem"),"acabou zera estoque");
+  // v1.5 trava QR: confirmada por QR nao edita; manual edita
+  eq(true,Estado.compraTravadaQr(regQr),"qr travada");
+  eq(false,qr.editarCompraManual(regQr,"Outro",0,0),"qr nao edita local/desconto");
+  eq("Assaí",regQr.optString("local"),"qr local intacto");
+  eq(false,qr.removerItemCompraManual(regQr,0),"qr nao remove item");
+  eq(2,regQr.optJSONArray("itens").length(),"qr itens intactos");
+  eq(true,Estado.compraTravadaQr(regBase),"base confirmada por qr trava");
+  Estado manual=Estado.listaBase();
+  JSONObject arrozM=manual.acharPorNome("Arroz");
+  arrozM.put("status","peguei"); arrozM.put("precoCentavos",2129);
+  JSONObject regManual=manual.fecharCompra(0,"Assaí");
+  eq(false,Estado.compraTravadaQr(regManual),"manual nao travada");
+  eq(true,manual.editarCompraManual(regManual,"Atacadão",129,0),"manual edita");
+  eq("Atacadão",regManual.optString("local"),"manual local editado");
+  eq(2000L,regManual.optLong("totalCentavos"),"manual total recalcula desconto");
+  eq(true,manual.removerItemCompraManual(regManual,0),"manual remove item");
+  eq(-129L,regManual.optLong("totalCentavos"),"manual total apos remover");
+  // excluir compra do historico (Su: "Em historico exclui compra
+  // faltou"): manual vira lapide e some de toda leitura; QR recusa;
+  // fusao com copia antiga nao ressuscita
+  eq(false,qr.excluirCompraManual(regQr),"qr nao exclui compra");
+  eq(false,regQr.optBoolean("excluido"),"qr compra intacta");
+  Estado excManual=Estado.listaBase();
+  JSONObject arrozE=excManual.acharPorNome("Arroz");
+  arrozE.put("status","peguei"); arrozE.put("precoCentavos",2129);
+  JSONObject regExc=excManual.fecharCompra(0,"Assaí");
+  eq(1,excManual.historicoVisivel().length(),"historico 1 antes de excluir");
+  Estado copiaAntiga=Estado.deJson(excManual.paraJson());
+  eq(true,excManual.excluirCompraManual(regExc),"manual exclui compra");
+  eq(0,excManual.historicoVisivel().length(),"excluida some do historico visivel");
+  eq(false,excManual.excluirCompraManual(regExc),"excluir de novo recusa");
+  eq(false,excManual.editarCompraManual(regExc,"Outro",0,0),
+    "excluida nao edita");
+  Estado excFundida=Estado.fundir(excManual,copiaAntiga);
+  eq(0,excFundida.historicoVisivel().length(),
+    "compra excluida nao ressuscita na fusao");
+  Estado excFundida2=Estado.fundir(copiaAntiga,excManual);
+  eq(0,excFundida2.historicoVisivel().length(),
+    "compra excluida nao ressuscita fusao invertida");
+  // v1.5 excluir receita (lapide nao ressuscita na fusao)
+  Estado recEx=Estado.listaBase(); recEx.receitas();
+  recEx.excluirReceita(recEx.receitas().optJSONObject(0));
+  eq(true,recEx.receitas().optJSONObject(0).optBoolean("excluido"),"receita excluida");
+  Estado recOutra=Estado.listaBase(); recOutra.receitas();
+  recOutra.receitas().optJSONObject(0).put("atualizadoEm",1L); // copia antiga
+  Estado recFundida=Estado.fundir(recEx,recOutra);
+  boolean exemploVisivel=false;
+  for(int k=0;k<recFundida.receitas().length();k++)
+    if(!recFundida.receitas().optJSONObject(k).optBoolean("excluido"))exemploVisivel=true;
+  eq(false,exemploVisivel,"receita excluida nao ressuscita");
+  // v1.5 categorias em tudo: estoque/falta seguem a lista mensal
+  Estado cats=Estado.listaBase();
+  cats.definirEstoque("Leite",0,2); // na lista e Mercearia, nao Frios
+  eq("Mercearia",cats.acharEstoque("Leite").optString("categoria"),"estoque categoria da lista");
+  cats.definirEstoque("Creme de leite",3,3);
+  eq("Frios",cats.acharEstoque("Creme de leite").optString("categoria"),"creme de leite frios");
+  cats.adicionarFalta("Alho",2);
+  eq("Hortifruti",cats.acharFalta("Alho").optString("categoria"),"falta alho hortifruti");
+  cats.adicionarFalta("Bolacha do Heitor",1);
+  eq("Mercearia",cats.acharFalta("Bolacha do Heitor").optString("categoria"),"falta bolacha mercearia");
+  cats.acharEstoque("Leite").put("categoria","Outros");
+  cats.garantirCategorias();
+  eq("Mercearia",cats.acharEstoque("Leite").optString("categoria"),"garantir categorias corrige");
+  eq(0,Estado.ordemCategoria("Hortifruti"),"ordem corredor hortifruti primeiro");
+  eq(true,Estado.ordemCategoria("Mercearia")<Estado.ordemCategoria("Limpeza e higiene"),"ordem corredor mercearia antes limpeza");
+  // padrao de nome ao arquivar + pre-lista + dedupe por caixa
+  Estado pad=Estado.novo();
+  pad.adicionar(Estado.novoItem("atum","Mercearia",1,1149));
+  eq("Atum",pad.itens().optJSONObject(0).optString("nome"),"arquiva item padrao");
+  pad.adicionarFalta("alho",2);
+  eq("Alho",pad.acharFalta("ALHO").optString("nome"),"arquiva falta padrao");
+  pad.definirEstoque("creme de leite",3,3);
+  eq("Creme de leite",pad.acharEstoque("CREME DE LEITE").optString("nome"),"arquiva estoque padrao");
+  JSONObject recPad=pad.adicionarReceita("bife à parmegiana",
+    java.util.Arrays.asList("bife","queijo mussarela"));
+  eq("Bife à parmegiana",recPad.optString("nome"),"arquiva receita padrao");
+  eq("Queijo mussarela",recPad.optJSONArray("ingredientes").optJSONObject(1).optString("nome"),"arquiva ingrediente padrao");
+  Estado prePad=Estado.novo();
+  JSONObject regPad=new JSONObject(); JSONArray itsPad=new JSONArray();
+  JSONObject itPad=Estado.novoItem("atum","Mercearia",1,1149); itPad.put("nome","atum");
+  itsPad.put(itPad); regPad.put("itens",itsPad); regPad.put("data",System.currentTimeMillis());
+  prePad.historico().put(regPad);
+  JSONObject preGerada=prePad.gerarPreLista();
+  boolean atumPadrao=false;
+  for(int k=0;k<preGerada.optJSONArray("itens").length();k++)
+    if("Atum".equals(preGerada.optJSONArray("itens").optJSONObject(k).optString("nome")))atumPadrao=true;
+  eq(false,atumPadrao,"pre-lista so mensal: historico nao entra");
+  eq(0,preGerada.optJSONArray("sugestoes").length(),"pre-lista sem infiltrado/extra");
+  eq("mensal",preGerada.optString("fonte"),"pre-lista fonte mensal");
+  Estado dupCaixa=Estado.novo();
+  JSONObject d1=Estado.novoItem("atum","Mercearia",1,1149); d1.put("nome","atum");
+  JSONObject d2=Estado.novoItem("Atum","Mercearia",1,1149);
+  dupCaixa.adicionar(d1); dupCaixa.adicionar(d2);
+  eq(1,dupCaixa.deduplicar(),"dedupe atum x Atum");
+  int visiveisDup=0;
+  for(int k=0;k<dupCaixa.itens().length();k++)
+    if(!dupCaixa.itens().optJSONObject(k).optBoolean("excluido"))visiveisDup++;
+  eq(1,visiveisDup,"sobra um atum so");
+  // modo compras: baixa risca, soma no carrinho, comparativo vs ultima vez
+  Estado modo=Estado.listaBase();
+  JSONObject cafeModo=modo.acharPorNome("Café");
+  cafeModo.put("qtd",3); cafeModo.put("precoCentavos",1500);
+  cafeModo.put("status","peguei"); cafeModo.put("totalCentavos",JSONObject.NULL);
+  eq(4500L,modo.totalCarrinho(),"modo carrinho soma cafe");
+  eq(1,modo.progresso()[0],"modo 1 riscado");
+  eq(true,Logica.textoComparacao("Café",1500,1889).contains("caiu"),"modo comparativo caiu");
+  JSONObject detModo=modo.acharPorNome("Detergente");
+  detModo.put("status","faltante");
+  eq(29,modo.progresso()[1],"modo faltante sai dos pendentes");
+  // MARCA: oscilacao separada por marca + comparativo + dedupe item+marca
+  Estado marcas=Estado.listaBase();
+  long dez=1797174000000L, jan=dez+31L*24*3600*1000;
+  JSONObject compraDezM=new JSONObject(); compraDezM.put("id","compra-base-2026-12-13");
+  compraDezM.put("data",dez); compraDezM.put("totalCentavos",32465);
+  compraDezM.put("local","Assaí");
+  JSONArray itsDezM=new JSONArray();
+  JSONObject cafeDezM=new JSONObject(); cafeDezM.put("nome","café"); cafeDezM.put("qtd",1);
+  cafeDezM.put("precoCentavos",1889); cafeDezM.put("totalCentavos",1889);
+  JSONObject cenouraDezM=new JSONObject(); cenouraDezM.put("nome","Cenoura");
+  cenouraDezM.put("qtd",1); cenouraDezM.put("precoCentavos",253);
+  cenouraDezM.put("totalCentavos",253); cenouraDezM.put("infiltrado",true);
+  itsDezM.put(cafeDezM); itsDezM.put(cenouraDezM); compraDezM.put("itens",itsDezM);
+  marcas.historico().put(compraDezM);
+  eq(2,marcas.garantirMarcasBase()>0?2:0,"marcas base preencheu");
+  eq("Caboclo",Estado.marcaDoItem(cafeDezM),"base cafe vira Caboclo");
+  eq("",Estado.marcaDoItem(cenouraDezM),"base cenoura sem marca inventada");
+  eq("Caboclo",Estado.marcaPreferida(marcas.acharPorNome("Café")),"lista cafe preferida Caboclo");
+  eq(1889L,marcas.referencia("Café","Caboclo"),"referencia cafe caboclo");
+  eq(0,marcas.garantirMarcasBase(),"marcas base idempotente");
+  // janeiro: cafe Pilao mais barato, Caboclo subiu
+  JSONObject compraJanM=new JSONObject(); compraJanM.put("id","jan-1");
+  compraJanM.put("data",jan); compraJanM.put("totalCentavos",3290);
+  compraJanM.put("local","Atacadão");
+  JSONArray itsJanM=new JSONArray();
+  JSONObject cafePilao=new JSONObject(); cafePilao.put("nome","Café");
+  cafePilao.put("marca","Pilão"); cafePilao.put("qtd",1);
+  cafePilao.put("precoCentavos",1500); cafePilao.put("totalCentavos",1500);
+  JSONObject cafeCabocloJan=new JSONObject(); cafeCabocloJan.put("nome","Café");
+  cafeCabocloJan.put("marca","Caboclo"); cafeCabocloJan.put("qtd",1);
+  cafeCabocloJan.put("precoCentavos",1990); cafeCabocloJan.put("totalCentavos",1990);
+  // mesmo item+marca duplicado na mesma compra nao quebra a serie (ultimo vence)
+  JSONObject cafeCabocloDup=new JSONObject(cafeCabocloJan.toString());
+  itsJanM.put(cafePilao); itsJanM.put(cafeCabocloJan); itsJanM.put(cafeCabocloDup);
+  compraJanM.put("itens",itsJanM); marcas.historico().put(compraJanM);
+  eq(2,marcas.seriePrecos("Café","Caboclo").size(),"serie caboclo dez+jan");
+  eq(1889L,marcas.seriePrecos("Café","Caboclo").get(0).optLong("precoCentavos"),"serie caboclo dez 18,89");
+  eq(1990L,marcas.seriePrecos("Café","Caboclo").get(1).optLong("precoCentavos"),"serie caboclo jan 19,90");
+  eq(1,marcas.seriePrecos("Café","Pilão").size(),"serie pilao so jan");
+  eq(1500L,marcas.seriePrecos("Café","Pilão").get(0).optLong("precoCentavos"),"serie pilao 15,00");
+  eq(0,marcas.seriePrecos("Café","Melitta").size(),"serie marca sem compra vazia");
+  java.util.List<JSONObject> compMarcas=marcas.comparativoMarcas("Café");
+  eq(2,compMarcas.size(),"comparativo 2 marcas");
+  eq("Pilão",compMarcas.get(0).optString("marca"),"comparativo pilao mais barata");
+  eq(1500L,compMarcas.get(0).optLong("ultimoCentavos"),"comparativo pilao ultimo");
+  eq("Atacadão",compMarcas.get(0).optString("ultimoLocal"),"comparativo onde");
+  eq(1889L,compMarcas.get(1).optLong("menorCentavos"),"comparativo caboclo menor");
+  // QR arquiva com marca extraida da descricao
+  Estado qrMarca=Estado.listaBase();
+  JSONObject notaMarca=new JSONObject();
+  notaMarca.put("local","Assaí"); notaMarca.put("data",jan);
+  notaMarca.put("chaveHash","hash-marca-1"); notaMarca.put("subtotalCentavos",3378);
+  notaMarca.put("descontoCentavos",0); notaMarca.put("totalCentavos",3378);
+  JSONArray itsNota=new JSONArray();
+  JSONObject niCafe=new JSONObject(); niCafe.put("nome","CAFE CABOC POUCH 500");
+  niCafe.put("qtd",1); niCafe.put("precoCentavos",1889); niCafe.put("totalCentavos",1889);
+  JSONObject niMolho=new JSONObject(); niMolho.put("nome","M TOM PREDILECT 300G");
+  niMolho.put("qtd",10); niMolho.put("precoCentavos",159); niMolho.put("totalCentavos",1590);
+  itsNota.put(niCafe); itsNota.put(niMolho); notaMarca.put("itens",itsNota);
+  JSONObject regMarca=qrMarca.arquivarNota(notaMarca,false);
+  eq("Café",regMarca.optJSONArray("itens").optJSONObject(0).optString("nome"),"qr marca cafe item");
+  eq("Caboclo",Estado.marcaDoItem(regMarca.optJSONArray("itens").optJSONObject(0)),"qr marca cafe caboclo");
+  eq("Molho de tomate",regMarca.optJSONArray("itens").optJSONObject(1).optString("nome"),"qr marca molho item");
+  eq("Predilecta",Estado.marcaDoItem(regMarca.optJSONArray("itens").optJSONObject(1)),"qr marca molho predilecta");
+  eq(0L,regMarca.optLong("infiltradosCentavos"),"qr marca casa com a lista sem infiltrado");
+  eq(1889L,qrMarca.referencia("Café","Caboclo"),"qr referencia por marca");
+  // pre-lista mostra marca preferida e aplicar mantem
+  marcas.gerarPreLista();
+  JSONObject preCafe=null;
+  JSONArray preItens=marcas.preLista().optJSONArray("itens");
+  for(int k=0;k<preItens.length();k++){ JSONObject pi=preItens.optJSONObject(k);
+    if("Café".equals(pi.optString("nome")))preCafe=pi; }
+  eq("Caboclo",preCafe.optString("marcaPreferida"),"prelista cafe caboclo");
+  marcas.aplicarPreLista();
+  eq("Caboclo",Estado.marcaPreferida(marcas.acharPorNome("Café")),"aplicar prelista mantem marca");
+
+  // ===== mensal x extra (flag da Su) =====
+  // compra de hoje toda "infiltrada" migra pra Extra, sem tocar valores
+  Estado tipos=Estado.listaBase();
+  JSONObject regHoje=new JSONObject(); regHoje.put("id","qr-hoje");
+  regHoje.put("origem","qr"); regHoje.put("qrConfirmado",true);
+  regHoje.put("data",1797349640000L); regHoje.put("totalCentavos",4378);
+  regHoje.put("subtotalCentavos",4378); regHoje.put("descontoCentavos",0);
+  regHoje.put("infiltradosCentavos",4378); regHoje.put("local","Mercadinho");
+  JSONArray itsHoje=new JSONArray();
+  String[][] hoje={{"Neston","1649"},{"Mini salgados","1181"},
+    {"Biscoito","1198"},{"Milho de pipoca","350"}};
+  for(String[] par:hoje){ JSONObject it=new JSONObject();
+    it.put("nome",par[0]); it.put("qtd",1);
+    it.put("precoCentavos",Long.parseLong(par[1]));
+    it.put("totalCentavos",Long.parseLong(par[1]));
+    it.put("infiltrado",true); it.put("status","peguei"); itsHoje.put(it); }
+  regHoje.put("itens",itsHoje); tipos.historico().put(regHoje);
+  JSONObject regBaseTipo=new JSONObject(); regBaseTipo.put("id","compra-base-2026-12-13");
+  regBaseTipo.put("data",1797174000000L); regBaseTipo.put("totalCentavos",32465);
+  regBaseTipo.put("subtotalCentavos",33663); regBaseTipo.put("descontoCentavos",1198);
+  regBaseTipo.put("infiltradosCentavos",2622); regBaseTipo.put("local","Assaí");
+  JSONArray itsBase=new JSONArray();
+  JSONObject itCafe=new JSONObject(); itCafe.put("nome","Café"); itCafe.put("qtd",1);
+  itCafe.put("precoCentavos",1889); itCafe.put("totalCentavos",1889);
+  itCafe.put("infiltrado",false); itsBase.put(itCafe);
+  JSONObject itCen=new JSONObject(); itCen.put("nome","Cenoura"); itCen.put("qtd",1);
+  itCen.put("precoCentavos",2622); itCen.put("totalCentavos",2622);
+  itCen.put("infiltrado",true); itsBase.put(itCen);
+  JSONObject itResto=new JSONObject(); itResto.put("nome","Arroz"); itResto.put("qtd",1);
+  itResto.put("precoCentavos",29152); itResto.put("totalCentavos",29152);
+  itResto.put("infiltrado",false); itsBase.put(itResto);
+  regBaseTipo.put("itens",itsBase); tipos.historico().put(regBaseTipo);
+  eq(true,tipos.garantirTipos()>=2,"migra 2 compras sem tipo");
+  eq("por-fora",Estado.tipoCompra(regHoje),"hoje vira extra");
+  eq(4378L,Estado.porForaDaCompra(regHoje),"extra hoje 43,78");
+  eq(0L,Estado.mensalDaCompra(regHoje),"mensal hoje zero");
+  eq(0L,regHoje.optLong("infiltradosCentavos"),"extra nao e infiltrado");
+  eq("mensal",Estado.tipoCompra(regBaseTipo),"base continua mensal");
+  eq(32465L,Estado.mensalDaCompra(regBaseTipo),"mensal base 324,65");
+  eq(2622L,regBaseTipo.optLong("infiltradosCentavos"),"infiltrado na mensal mantido");
+  eq(0,tipos.garantirTipos(),"garantirTipos idempotente");
+  long[] splitDez=tipos.totaisDoMes(2026,11);
+  eq(32465L,splitDez[0],"dezembro mensal"); eq(4378L,splitDez[1],"dezembro extra");
+  eq("🧺 Extra",Estado.flagTipo("por-fora"),"flag extra nome da Su");
+  eq("🛒 Mensal",Estado.flagTipo("mensal"),"flag mensal");
+  // QR misto: mensal + extra com desconto rateado, troca manual vence
+  Estado mista=Estado.listaBase();
+  JSONObject notaMista=new JSONObject(); notaMista.put("local","Assaí");
+  notaMista.put("data",1797349640000L); notaMista.put("chaveHash","hash-mista");
+  notaMista.put("subtotalCentavos",10000); notaMista.put("descontoCentavos",1000);
+  notaMista.put("totalCentavos",9000);
+  JSONArray itsMista=new JSONArray();
+  JSONObject niArroz=new JSONObject(); niArroz.put("nome","ARROZ ASSAI CHEF 5kg");
+  niArroz.put("qtd",1); niArroz.put("precoCentavos",6000); niArroz.put("totalCentavos",6000);
+  JSONObject niNeston=new JSONObject(); niNeston.put("nome","NESTON VIT MORANGO");
+  niNeston.put("qtd",1); niNeston.put("precoCentavos",4000); niNeston.put("totalCentavos",4000);
+  // ela trocou de lado na conferencia: extra manual nao vira infiltrado
+  niNeston.put("classe","por-fora"); niNeston.put("classeManual",true);
+  itsMista.put(niArroz); itsMista.put(niNeston); notaMista.put("itens",itsMista);
+  JSONObject regMista=mista.arquivarNota(notaMista,false);
+  eq("mista",Estado.tipoCompra(regMista),"qr misto tipo");
+  eq(5400L,Estado.mensalDaCompra(regMista),"mista mensal rateado");
+  eq(3600L,Estado.porForaDaCompra(regMista),"mista extra rateado");
+  eq(0L,regMista.optLong("infiltradosCentavos"),"extra nao infiltrado na mista");
+  // comparativo unificado: preco extra entra na serie com flag
+  JSONObject itemExtraMista=regMista.optJSONArray("itens").optJSONObject(1);
+  eq(1,mista.seriePrecos(itemExtraMista.optString("nome"),
+    Estado.marcaDoItem(itemExtraMista)).size(),"serie inclui extra");
+  eq("mista",mista.seriePrecos(itemExtraMista.optString("nome"),
+    Estado.marcaDoItem(itemExtraMista)).get(0).optString("tipo"),"serie flag tipo");
+  // promocao: extra repetido 2x pergunta; mensal entra no modelo; nao silencia
+  Estado promo=Estado.listaBase();
+  for(int k=0;k<2;k++){ JSONObject r=new JSONObject();
+    r.put("id","extra-"+k); r.put("data",1797349640000L+k*86400000L);
+    r.put("totalCentavos",1198); r.put("subtotalCentavos",1198);
+    r.put("descontoCentavos",0); r.put("local","Mercadinho");
+    JSONArray its=new JSONArray(); JSONObject it=new JSONObject();
+    it.put("nome","Biscoito"); it.put("marca","Marilan"); it.put("qtd",2);
+    it.put("precoCentavos",599); it.put("totalCentavos",1198);
+    it.put("classe","por-fora"); it.put("origem","desconhecido");
+    it.put("infiltrado",false); its.put(it); r.put("itens",its);
+    Estado.aplicarTipoCompra(r); promo.historico().put(r); }
+  eq(1,promo.candidatosPromocao().size(),"candidato promocao biscoito");
+  promo.definirDestinoItem("Biscoito","mensal");
+  eq(true,promo.acharItemExato("Biscoito")!=null,"promovido entra no modelo");
+  eq(0,promo.candidatosPromocao().size(),"promovido nao pergunta de novo");
+  // reclassificar manual sim, QR nao
+  JSONObject regManualTipo=new JSONObject(); regManualTipo.put("id","manual-1");
+  regManualTipo.put("origem","manual"); regManualTipo.put("data",1797349640000L);
+  regManualTipo.put("totalCentavos",1000); regManualTipo.put("subtotalCentavos",1000);
+  regManualTipo.put("descontoCentavos",0);
+  JSONArray itsMan=new JSONArray(); JSONObject itMan=new JSONObject();
+  itMan.put("nome","Café"); itMan.put("qtd",1); itMan.put("precoCentavos",1000);
+  itMan.put("totalCentavos",1000); itMan.put("classe","mensal"); itsMan.put(itMan);
+  regManualTipo.put("itens",itsMan); Estado.aplicarTipoCompra(regManualTipo);
+  promo.historico().put(regManualTipo);
+  eq(true,promo.reclassificarCompra(regManualTipo,"por-fora"),"reclassifica manual");
+  eq("por-fora",Estado.tipoCompra(regManualTipo),"manual virou extra");
+  // 16/12: Mensal x Extra e decisao da Su mesmo em QR (nota antiga de
+  // novembro era a mensal); so a classificacao muda, valor intacto
+  long totalAntesQr=regHoje.optLong("totalCentavos");
+  eq(true,promo.reclassificarCompra(regHoje,"mensal"),"qr reclassifica so o tipo");
+  eq("mensal",Estado.tipoCompra(regHoje),"qr virou mensal inteira");
+  eq(totalAntesQr,regHoje.optLong("totalCentavos"),"qr total intacto");
+  eq(0L,Estado.porForaDaCompra(regHoje),"qr extra zerado");
+  // escolha na conferencia: nota inteira Mensal/Extra, classeManual vence
+  JSONObject notaEscolha=new JSONObject(); JSONArray itsEsc=new JSONArray();
+  for(String nm:new String[]{"Arroz","Bala"}){ JSONObject itE=new JSONObject();
+    itE.put("nome",nm); itE.put("qtd",1); itE.put("precoCentavos",500);
+    itE.put("totalCentavos",500); itE.put("classe","por-fora");
+    itE.put("infiltrado",true); itsEsc.put(itE); }
+  notaEscolha.put("itens",itsEsc);
+  Estado.definirClasseNota(notaEscolha,"mensal");
+  eq("mensal",itsEsc.optJSONObject(1).optString("classe"),"nota inteira mensal");
+  eq(true,itsEsc.optJSONObject(1).optBoolean("classeManual"),"escolha manual trava");
+  eq(false,itsEsc.optJSONObject(1).optBoolean("infiltrado"),"sem infiltrado na escolha");
+  // print v1.11: compra Extra ja classificada com nomes crus + peso confuso
+  Estado crus=Estado.listaBase();
+  JSONObject regCru=new JSONObject(); regCru.put("id","qr-cru");
+  regCru.put("origem","qr"); regCru.put("qrConfirmado",true);
+  regCru.put("tipo","por-fora"); regCru.put("data",1797349640000L);
+  regCru.put("totalCentavos",4378); regCru.put("subtotalCentavos",4378);
+  regCru.put("descontoCentavos",0); regCru.put("limiteCentavos",30000);
+  JSONArray itsCru=new JSONArray();
+  String[][] crusDados={{"Neston vit mor/pe/b","1","1649","1649"},
+    {"Mini salgados mix kg pad","1","6490","1181"},
+    {"Bisc marilan mantei","2","599","1198"},
+    {"Milho pipoca argent kg","1","798","350"}};
+  for(String[] par:crusDados){ JSONObject it=new JSONObject();
+    it.put("nome",par[0]); it.put("marca",""); it.put("qtd",Integer.parseInt(par[1]));
+    it.put("precoCentavos",Long.parseLong(par[2]));
+    it.put("totalCentavos",Long.parseLong(par[3]));
+    it.put("classe","por-fora"); it.put("infiltrado",false); itsCru.put(it); }
+  itsCru.optJSONObject(3).put("porPeso",true);
+  itsCru.optJSONObject(3).put("pesoGramas",439);
+  itsCru.optJSONObject(3).put("precoKgCentavos",798);
+  regCru.put("itens",itsCru); crus.historico().put(regCru);
+  // exibicao limpa mesmo antes da migracao
+  eq("Biscoito de manteiga · Marilan",
+     Estado.rotuloItem(itsCru.optJSONObject(2)),"rotulo bisc limpo sem migrar");
+  eq("• Mini salgados mix de padaria — 0,182 kg · R$ 64,90/kg =\u00A0R$\u00A011,81",
+     Estado.linhaItemHistorico(itsCru.optJSONObject(1),false),
+     "linha peso kg sem flag no extra");
+  eq("• Milho de pipoca argentino — 0,439 kg · R$ 7,98/kg =\u00A0R$\u00A03,50",
+     Estado.linhaItemHistorico(itsCru.optJSONObject(3),false),"linha milho peso");
+  // valor final nunca orfao: descricao e valor separados pra duas colunas,
+  // e a linha em texto usa espaco inquebravel no "= R$ 11,98"
+  eq("• 2× Biscoito de manteiga · Marilan — R$ 5,99 cada",
+     Estado.descricaoItemHistorico(itsCru.optJSONObject(2),false),
+     "descricao sem valor final");
+  eq("R$ 11,98",Estado.valorItemHistorico(itsCru.optJSONObject(2)),
+     "valor final separado");
+  eq(true,Estado.linhaItemHistorico(itsCru.optJSONObject(2),false)
+     .endsWith("=\u00A0R$\u00A011,98"),"valor inquebravel na linha");
+  eq(false,Estado.linhaItemHistorico(itsCru.optJSONObject(2),false)
+     .contains("= R$"),"sem quebra antes do valor");
+  eq(true,Estado.linhaItemHistorico(itsCru.optJSONObject(2),true)
+     .contains("🧺 Extra"),"flag por item so na mista");
+  eq(false,Estado.linhaItemHistorico(itsCru.optJSONObject(2),false)
+     .contains("🧺"),"sem cesta repetida no extra");
+  crus.garantirTipos();
+  eq("Biscoito de manteiga",itsCru.optJSONObject(2).optString("nome"),"migra nome bisc");
+  eq("Marilan",Estado.marcaDoItem(itsCru.optJSONObject(2)),"migra marca bisc");
+  eq("Bisc marilan mantei",itsCru.optJSONObject(2).optString("descricaoNota"),
+     "descricao original guardada");
+  eq(182,itsCru.optJSONObject(1).optInt("pesoGramas"),"migra peso salgados");
+  eq(4378L,regCru.optLong("totalCentavos"),"migracao nao toca valor da nota");
+  eq(0,crus.garantirTipos(),"migracao nomes idempotente");
+  // ===== resumo do card linha a linha + apelido do local (prints) =====
+  JSONObject regAssai=new JSONObject(); regAssai.put("tipo","mensal");
+  regAssai.put("infiltradosCentavos",2622); regAssai.put("descontoCentavos",1198);
+  regAssai.put("limiteCentavos",30000); regAssai.put("referenciaCentavos",30000);
+  regAssai.put("economiaCentavos",-1139); // campo antigo: nao mostra mais
+  JSONArray itsAssai=new JSONArray();
+  for(int k=0;k<33;k++){ JSONObject it=new JSONObject(); it.put("nome","Item "+k); itsAssai.put(it); }
+  regAssai.put("itens",itsAssai);
+  java.util.List<String[]> resumo=Estado.linhasResumoCompra(regAssai);
+  eq(5,resumo.size(),"resumo assai sem linha confusa do ditado");
+  // ordem exata da Su: limite, desconto, infiltrados, itens, comparacao;
+  // desconto sem discriminacao ganha a linha honesta sem dono (Su 15/12)
+  eq("🎯 Limite era — R$ 300,00",resumo.get(0)[0],"resumo 1 limite juntinho");
+  eq("R$ 300,00",resumo.get(0)[1],"resumo limite valor nao orfao");
+  eq("🏷️ Desconto — −R$ 11,98",resumo.get(1)[0],"resumo 2 desconto juntinho");
+  eq("−R$ 11,98",resumo.get(1)[1],"resumo desconto valor");
+  eq("🏷️ Desconto sem item identificado — −R$ 11,98",resumo.get(2)[0],
+     "resumo desconto sem dono honesto");
+  eq("🧺 Infiltrados — R$ 26,22",resumo.get(3)[0],"resumo 3 infiltrados juntinho");
+  eq("R$ 26,22",resumo.get(3)[1],"resumo infiltrados valor a direita");
+  eq("📦 33 itens",resumo.get(4)[0],"resumo 4 itens com emoji");
+  eq("",resumo.get(4)[1],"resumo itens sem valor");
+  JSONObject regEco=new JSONObject(); regEco.put("tipo","mensal");
+  regEco.put("comparativoPagoCentavos",-1500); regEco.put("comparativoItens",3);
+  regEco.put("itens",new JSONArray());
+  java.util.List<String[]> resumoEco=Estado.linhasResumoCompra(regEco);
+  eq("📦 0 itens",resumoEco.get(0)[0],"resumo eco itens antes da comparacao");
+  eq("▼ Pagou R$ 15,00 a menos que na compra anterior",resumoEco.get(1)[0],"resumo pago a menos");
+  eq("R$ 15,00",resumoEco.get(1)[1],"resumo pago a menos valor");
+  // exemplo da Su: Downy cheio 23,99 pago 17,90; mes que vem pago 22,00
+  // -> comparativo pago x pago = +4,10 (nunca cheio x pago nem ditado)
+  Estado compDowny=Estado.novo();
+  JSONObject nota1=new JSONObject(); nota1.put("chaveHash","hash-downy-1");
+  nota1.put("local","Assaí"); nota1.put("data",System.currentTimeMillis());
+  nota1.put("subtotalCentavos",2399); nota1.put("descontoCentavos",609);
+  nota1.put("totalCentavos",1790);
+  JSONArray itsD1=new JSONArray(); JSONObject itemD1=new JSONObject();
+  itemD1.put("nome","AMAC DOWNY"); itemD1.put("qtd",1); itemD1.put("precoCentavos",2399);
+  itemD1.put("totalCentavos",2399); itemD1.put("descontoCentavos",609); itsD1.put(itemD1);
+  nota1.put("itens",itsD1);
+  JSONObject regD1=compDowny.arquivarNota(nota1,false);
+  eq(0,regD1.optInt("comparativoItens"),"primeira compra sem comparativo");
+  eq(1790L,compDowny.referenciaPagoAnterior("Amaciante","Downy"),
+     "referencia e o pago 17,90, nao o cheio 23,99");
+  eq(0L,compDowny.referenciaGondolaAnterior("Amaciante","Downy"),
+     "nota sozinha nao inventa gondola");
+  // ela dita gondola 17,90 no mercado e a nota vem cheio 25,00 desc 3,00
+  JSONObject itemLista=Estado.novoItem("Amaciante","Limpeza e higiene",1,0,"Downy");
+  itemLista.put("status","peguei"); itemLista.put("precoCentavos",1790);
+  itemLista.put("precoGondolaCentavos",1790); compDowny.adicionar(itemLista);
+  JSONObject nota2=new JSONObject(); nota2.put("chaveHash","hash-downy-2");
+  nota2.put("local","Assaí"); nota2.put("data",System.currentTimeMillis()+86400000L);
+  nota2.put("subtotalCentavos",2500); nota2.put("descontoCentavos",300);
+  nota2.put("totalCentavos",2200);
+  JSONArray itsD2=new JSONArray(); JSONObject itemD2=new JSONObject();
+  itemD2.put("nome","AMAC DOWNY"); itemD2.put("qtd",1); itemD2.put("precoCentavos",2500);
+  itemD2.put("totalCentavos",2500); itemD2.put("descontoCentavos",300); itsD2.put(itemD2);
+  nota2.put("itens",itsD2);
+  Estado.ConferenciaQr confD=compDowny.prepararConferenciaQr(nota2);
+  eq(1790L,confD.gondolaPorNota[0],"conferencia gondola ditada separada");
+  eq(1790L,confD.referenciaPorNota[0],"conferencia pago anterior 17,90");
+  JSONObject regD2=compDowny.arquivarNota(nota2,false);
+  eq(410L,regD2.optLong("comparativoPagoCentavos"),
+     "pago 22,00 x pago anterior 17,90 = +4,10");
+  eq(1,regD2.optInt("comparativoItens"),"comparativo 1 item");
+  eq(1790L,regD2.optJSONArray("itens").optJSONObject(0)
+     .optLong("precoGondolaCentavos"),"gondola guardada separada da nota");
+  eq(1790L,compDowny.referenciaGondolaAnterior("Amaciante","Downy"),
+     "referencia gondola e a ditada");
+  eq(2200L,compDowny.referenciaPagoAnterior("Amaciante","Downy"),
+     "referencia pago atualiza pro pago novo");
+  java.util.List<String[]> resumoD=Estado.linhasResumoCompra(regD2);
+  eq(true,resumoD.get(resumoD.size()-1)[0]
+     .contains("Pagou R$ 4,10 a mais que na compra anterior"),
+     "linha historico pago x pago");
+  // CORACAO: gondola ditada 17,90 x nota cobrou 19,00 = alerta 1,10
+  Estado alertaE=Estado.novo();
+  JSONObject itemAlerta=Estado.novoItem("Amaciante","Limpeza e higiene",1,0,"Downy");
+  itemAlerta.put("status","peguei"); itemAlerta.put("precoCentavos",1790);
+  itemAlerta.put("precoGondolaCentavos",1790); alertaE.adicionar(itemAlerta);
+  JSONObject notaAlerta=new JSONObject(); notaAlerta.put("chaveHash","hash-alerta");
+  notaAlerta.put("local","Assaí"); notaAlerta.put("data",System.currentTimeMillis());
+  notaAlerta.put("subtotalCentavos",1900); notaAlerta.put("descontoCentavos",0);
+  notaAlerta.put("totalCentavos",1900);
+  JSONArray itsAlerta=new JSONArray(); JSONObject itAlerta=new JSONObject();
+  itAlerta.put("nome","AMAC DOWNY"); itAlerta.put("qtd",1);
+  itAlerta.put("precoCentavos",1900); itAlerta.put("totalCentavos",1900);
+  itsAlerta.put(itAlerta); notaAlerta.put("itens",itsAlerta);
+  JSONObject regAlerta=alertaE.arquivarNota(notaAlerta,false);
+  eq(110L,regAlerta.optLong("alertaGondolaCentavos"),"alerta gondola 1,10");
+  eq(true,Estado.textoAlertaGondola(regAlerta)
+     .contains("você pagou R$ 1,10 a mais que a gôndola"),"texto alerta Su");
+  eq(true,Estado.textoAlertaGondola(regAlerta)
+     .contains("gôndola R$ 17,90 · nota R$ 19,00"),"alerta gondola x nota");
+  eq(true,Estado.textoAlertaGondola(regAlerta)
+     .contains("reclamar no mercado"),"alerta manda reclamar");
+  // tolerancia de 1 centavo nao alerta; a menos vira desconto a favor
+  JSONArray tol=new JSONArray(); JSONObject itTol=new JSONObject();
+  itTol.put("nome","Amaciante"); itTol.put("marca","Downy"); itTol.put("qtd",1);
+  itTol.put("precoCentavos",1791); itTol.put("totalCentavos",1791);
+  itTol.put("precoGondolaCentavos",1790); tol.put(itTol);
+  eq(0L,Estado.divergenciasGondola(tol,null,null)[0],"tolerancia 1 centavo");
+  itTol.put("precoCentavos",1700); itTol.put("totalCentavos",1700);
+  eq(90L,Estado.divergenciasGondola(tol,null,null)[1],"a menos 0,90 a favor");
+  JSONObject regExtraResumo=new JSONObject(); regExtraResumo.put("tipo","por-fora");
+  regExtraResumo.put("limiteCentavos",30000); regExtraResumo.put("itens",itsAssai);
+  eq(1,Estado.linhasResumoCompra(regExtraResumo).size(),"extra sem limite no resumo");
+  Estado apelidos=Estado.novo();
+  eq("Ulisses",apelidos.apelidoLocal("Ulisses Alves Domingues E Cia"),"apelido padrao primeiro nome");
+  eq("Assaí",apelidos.apelidoLocal("Assaí"),"apelido local curto inteiro");
+  apelidos.definirApelidoLocal("Ulisses Alves Domingues E Cia","Mercadinho");
+  eq("Mercadinho",apelidos.apelidoLocal("Ulisses Alves Domingues E Cia"),"apelido editavel");
+  apelidos.definirApelidoLocal("Ulisses Alves Domingues E Cia","");
+  eq("Ulisses",apelidos.apelidoLocal("Ulisses Alves Domingues E Cia"),"apelido limpo volta ao padrao");
+  // ===== desconto por item + comparativo pelo valor pago =====
+  JSONObject mac=new JSONObject(); mac.put("nome","Macarrão"); mac.put("marca","Camil");
+  mac.put("qtd",4); mac.put("precoCentavos",299); mac.put("totalCentavos",1196);
+  mac.put("descontoCentavos",200);
+  eq(200L,Estado.descontoItem(mac),"desconto item macarrao");
+  eq(996L,Estado.pagoItemCentavos(mac),"pago macarrao 9,96");
+  eq(249L,Estado.precoPagoUnit(mac),"pagou 2,49 cada");
+  eq("🏷️ Desconto no item \u2212 R$ 2,00 · pagou R$ 2,49 cada",
+     Estado.linhaDescontoItem(mac),"linha desconto igual ao cupom");
+  JSONObject semDesc=new JSONObject(); semDesc.put("nome","Arroz");
+  semDesc.put("qtd",1); semDesc.put("precoCentavos",2129); semDesc.put("totalCentavos",2129);
+  eq("",Estado.linhaDescontoItem(semDesc),"sem desconto sem linha");
+  // desconto sem dono: total - discriminado, sem ratear pra item nenhum
+  JSONObject regSemDono=new JSONObject(); regSemDono.put("descontoCentavos",500);
+  JSONArray itsSemDono=new JSONArray();
+  JSONObject s1=new JSONObject(); s1.put("nome","A"); s1.put("qtd",1);
+  s1.put("precoCentavos",1000); s1.put("totalCentavos",1000); itsSemDono.put(s1);
+  JSONObject s3=new JSONObject(); s3.put("nome","C"); s3.put("qtd",1);
+  s3.put("precoCentavos",2000); s3.put("totalCentavos",2000);
+  s3.put("descontoCentavos",100); itsSemDono.put(s3);
+  regSemDono.put("itens",itsSemDono);
+  eq(400L,Estado.descontoSemDonoCentavos(regSemDono),"sem dono = total - discriminado");
+  eq(0L,Estado.descontoItem(s1),"item sem discriminacao sem desconto");
+  eq(1000L,Estado.precoPagoUnit(s1),"comparativo pelo cheio sem discriminacao");
+  eq("",Estado.linhaDescontoItem(s1),"sem linha de desconto inventado");
+  // migracao compra-base 13/12: so o que a nota diz; resto sem dono
+  Estado baseDesc=Estado.novo();
+  JSONObject regBaseDesc=new JSONObject(); regBaseDesc.put("id","compra-base-2026-12-13");
+  regBaseDesc.put("data",System.currentTimeMillis()); regBaseDesc.put("descontoCentavos",1198);
+  regBaseDesc.put("totalCentavos",32465); regBaseDesc.put("tipo","mensal");
+  JSONArray itsBaseDesc=new JSONArray();
+  JSONObject macBase=new JSONObject(); macBase.put("nome","Macarrão");
+  macBase.put("marca","Camil"); macBase.put("qtd",4);
+  macBase.put("precoCentavos",249); macBase.put("totalCentavos",996); itsBaseDesc.put(macBase);
+  JSONObject molhoBase=new JSONObject(); molhoBase.put("nome","Molho de tomate");
+  molhoBase.put("marca","Predilecta"); molhoBase.put("qtd",10);
+  molhoBase.put("precoCentavos",145); molhoBase.put("totalCentavos",1450); itsBaseDesc.put(molhoBase);
+  JSONObject feijaoBase=new JSONObject(); feijaoBase.put("nome","Feijão");
+  feijaoBase.put("marca","Saboroso"); feijaoBase.put("qtd",3);
+  feijaoBase.put("precoCentavos",749); feijaoBase.put("totalCentavos",2247);
+  feijaoBase.put("descontoRateadoCentavos",858); itsBaseDesc.put(feijaoBase);
+  regBaseDesc.put("itens",itsBaseDesc); baseDesc.historico().put(regBaseDesc);
+  baseDesc.garantirDescontos();
+  eq(299L,macBase.optLong("precoCentavos"),"base macarrao cheio de volta");
+  eq(200L,macBase.optLong("descontoCentavos"),"base macarrao desconto cupom");
+  eq(249L,Estado.precoPagoUnit(macBase),"base macarrao pagou 2,49");
+  eq(159L,molhoBase.optLong("precoCentavos"),"base molho cheio de volta");
+  eq(140L,molhoBase.optLong("descontoCentavos"),"base molho desconto cupom");
+  eq(145L,Estado.precoPagoUnit(molhoBase),"base molho pagou 1,45");
+  long somaDescBase=0;
+  for(int k=0;k<itsBaseDesc.length();k++)somaDescBase+=Estado.descontoItem(itsBaseDesc.optJSONObject(k));
+  eq(340L,somaDescBase,"base so descontos discriminados 3,40");
+  eq(false,feijaoBase.has("descontoRateadoCentavos"),"rateio antigo apagado");
+  eq(749L,Estado.precoPagoUnit(feijaoBase),"feijao volta ao preco cheio");
+  eq(858L,Estado.descontoSemDonoCentavos(regBaseDesc),"resto 8,58 sem dono");
+  eq(1198L,regBaseDesc.optLong("descontoCentavos"),"desconto total intacto 11,98");
+  eq(32465L,regBaseDesc.optLong("totalCentavos"),"total da compra intacto");
+  boolean linhaSemDono=false;
+  for(String[] lr:Estado.linhasResumoCompra(regBaseDesc))
+    if(lr[0].equals("🏷️ Desconto sem item identificado — \u2212R$ 8,58"))linhaSemDono=true;
+  eq(true,linhaSemDono,"card mostra desconto sem item identificado");
+  eq(0,baseDesc.garantirDescontos(),"migracao desconto idempotente");
+  // oscilacao pelo valor pago, com cheio/desconto no ponto
+  java.util.List<JSONObject> serieMac=baseDesc.seriePrecos("Macarrão","Camil");
+  eq(1,serieMac.size(),"serie macarrao um ponto");
+  eq(249L,serieMac.get(0).optLong("precoCentavos"),"oscilacao usa valor pago");
+  eq(299L,serieMac.get(0).optLong("precoCheioCentavos"),"ponto guarda cheio");
+  eq(200L,serieMac.get(0).optLong("descontoCentavos"),"ponto guarda desconto");
+
+  // QR de compra JA arquivada COMPLETA o que faltava (pedido da Su:
+  // "voce nao consegue puxar pelo QR code?"): base 13/12 com 3,40
+  // discriminados e 8,58 sem dono; reler o cupom fecha os 11,98
+  Estado compQr=Estado.listaBase();
+  JSONObject regComp=new JSONObject(); regComp.put("id","compra-base-2026-12-13");
+  regComp.put("data",nota.optLong("data")); regComp.put("totalCentavos",32465);
+  regComp.put("subtotalCentavos",33663); regComp.put("descontoCentavos",1198);
+  regComp.put("local","Assaí"); regComp.put("tipo","mensal");
+  JSONArray itsComp=new JSONArray();
+  JSONObject macComp=new JSONObject(); macComp.put("nome","Macarrão");
+  macComp.put("marca","Camil"); macComp.put("qtd",4);
+  macComp.put("precoCentavos",299); macComp.put("totalCentavos",1196);
+  macComp.put("descontoCentavos",200); itsComp.put(macComp);
+  JSONObject molhoComp=new JSONObject(); molhoComp.put("nome","Molho de tomate");
+  molhoComp.put("marca","Predilecta"); molhoComp.put("qtd",10);
+  molhoComp.put("precoCentavos",159); molhoComp.put("totalCentavos",1590);
+  molhoComp.put("descontoCentavos",140); itsComp.put(molhoComp);
+  JSONObject feijaoComp=new JSONObject(); feijaoComp.put("nome","Feijão");
+  feijaoComp.put("marca","Saboroso"); feijaoComp.put("qtd",3);
+  feijaoComp.put("precoCentavos",749); feijaoComp.put("totalCentavos",2247);
+  itsComp.put(feijaoComp);
+  JSONObject arrozComp=new JSONObject(); arrozComp.put("nome","Arroz");
+  arrozComp.put("qtd",1); arrozComp.put("precoCentavos",2129);
+  arrozComp.put("totalCentavos",2129); itsComp.put(arrozComp);
+  regComp.put("itens",itsComp); compQr.historico().put(regComp);
+  JSONObject notaComp=new JSONObject();
+  notaComp.put("local","Assaí"); notaComp.put("data",nota.optLong("data"));
+  notaComp.put("chaveHash","hash-assai-13"); notaComp.put("subtotalCentavos",33663);
+  notaComp.put("descontoCentavos",1198); notaComp.put("totalCentavos",32465);
+  JSONArray itsNotaComp=new JSONArray();
+  String[][] dadosNotaComp={
+    {"MAC CAMIL 500G PARAF","4","299","1196","200","7896024210111"},
+    {"M TOM PREDILECT 300G","10","159","1590","140","7896"},
+    {"FEIJ CAR SABOROSO 1K","3","749","2247","500","7896584300079"},
+    {"ARROZ ASSAI CHEF 5KG","1","2129","2129","358","7897844303380"}};
+  for(String[] d:dadosNotaComp){ JSONObject ni=new JSONObject();
+    ni.put("nome",d[0]); ni.put("qtd",Integer.parseInt(d[1]));
+    ni.put("precoCentavos",Long.parseLong(d[2]));
+    ni.put("totalCentavos",Long.parseLong(d[3]));
+    ni.put("descontoCentavos",Long.parseLong(d[4]));
+    ni.put("codigo",d[5]); itsNotaComp.put(ni); }
+  notaComp.put("itens",itsNotaComp);
+  JSONObject planoComp=compQr.planoCompletarCompraQr(notaComp);
+  eq(true,planoComp!=null,"plano completar existe p/ base");
+  eq(2,planoComp.optInt("descontosNovos"),"plano 2 descontos novos");
+  eq(858L,planoComp.optLong("valorDescontosNovosCentavos"),"plano novos somam 8,58");
+  eq(858L,planoComp.optLong("descontoSemDonoAntesCentavos"),"plano sem dono antes 8,58");
+  eq(0L,planoComp.optLong("descontoSemDonoDepoisCentavos"),"plano sem dono depois 0");
+  eq(true,planoComp.optBoolean("fechaDesconto"),"plano fecha desconto");
+  eq(true,planoComp.optString("resumo").contains("agora fecha os"),
+    "resumo fecha os 11,98");
+  eq(0L,Estado.descontoItem(feijaoComp),"plano nao aplica nada ainda");
+  JSONObject aplicadoComp=compQr.completarCompraQr(notaComp);
+  eq(true,aplicadoComp!=null,"completar aplicou");
+  eq(1,compQr.historico().length(),"completar nao duplica compra");
+  eq(32465L,regComp.optLong("totalCentavos"),"completar nao muda total");
+  eq(1198L,regComp.optLong("descontoCentavos"),"completar desconto total intacto");
+  eq(0L,Estado.descontoSemDonoCentavos(regComp),"completar fecha sem dono");
+  eq(500L,Estado.descontoItem(feijaoComp),"feijao desconto discriminado entrou");
+  eq(582L,Estado.precoPagoUnit(feijaoComp),"feijao comparativo pelo pago");
+  eq("Assaí Chef",Estado.marcaDoItem(arrozComp),"arroz marca completada");
+  eq("hash-assai-13",regComp.optString("chaveHash"),"completar associa hash");
+  eq(true,regComp.optBoolean("qrConfirmado"),"completar trava como QR");
+  JSONObject planoDeNovo=compQr.planoCompletarCompraQr(notaComp);
+  eq(0,planoDeNovo.optJSONArray("atualizacoes").length(),
+    "reler de novo nao tem nada novo");
+  // preco guardado era o ja pago: completar restaura o cheio
+  Estado compCheio=Estado.listaBase();
+  JSONObject regCheio=new JSONObject(); regCheio.put("id","compra-x");
+  regCheio.put("data",nota.optLong("data")); regCheio.put("totalCentavos",996);
+  regCheio.put("descontoCentavos",200); regCheio.put("tipo","mensal");
+  JSONArray itsCheio=new JSONArray();
+  JSONObject macCheio=new JSONObject(); macCheio.put("nome","Macarrão");
+  macCheio.put("marca","Camil"); macCheio.put("qtd",4);
+  macCheio.put("precoCentavos",249); macCheio.put("totalCentavos",996);
+  itsCheio.put(macCheio); regCheio.put("itens",itsCheio);
+  compCheio.historico().put(regCheio);
+  JSONObject notaCheio=new JSONObject();
+  notaCheio.put("data",nota.optLong("data")); notaCheio.put("chaveHash","hash-x");
+  notaCheio.put("totalCentavos",996); notaCheio.put("descontoCentavos",200);
+  JSONArray itsNotaCheio=new JSONArray();
+  JSONObject niCheio=new JSONObject(); niCheio.put("nome","MAC CAMIL 500G PARAF");
+  niCheio.put("qtd",4); niCheio.put("precoCentavos",299);
+  niCheio.put("totalCentavos",1196); niCheio.put("descontoCentavos",200);
+  itsNotaCheio.put(niCheio); notaCheio.put("itens",itsNotaCheio);
+  compCheio.completarCompraQr(notaCheio);
+  eq(299L,macCheio.optLong("precoCentavos"),"completar restaura preco cheio");
+  eq(1196L,macCheio.optLong("totalCentavos"),"completar restaura total cheio item");
+  eq(249L,Estado.precoPagoUnit(macCheio),"pago continua 2,49");
+  eq(996L,regCheio.optLong("totalCentavos"),"total compra continua igual");
+
+  // reconhecimento da base SEM hash mesmo com total bruto na pagina,
+  // data do escaneamento e emitente diferente do local (print da Su:
+  // caiu como compra nova na v1.17)
+  Estado compRec=Estado.listaBase();
+  JSONObject regRec=new JSONObject(); regRec.put("id","compra-base-2026-12-13");
+  regRec.put("data",nota.optLong("data")); regRec.put("totalCentavos",32465);
+  regRec.put("subtotalCentavos",33663); regRec.put("descontoCentavos",1198);
+  regRec.put("local","Assaí"); regRec.put("tipo","mensal");
+  regRec.put("infiltradosCentavos",2622);
+  JSONArray itsRec=new JSONArray();
+  String[][] dadosRec={
+    {"Macarrão","Camil","4","299","1196","200","false"},
+    {"Molho de tomate","Predilecta","10","159","1590","140","false"},
+    {"Feijão","Saboroso","3","749","2247","0","false"},
+    {"Arroz","","1","2129","2129","0","false"},
+    {"Suco baunilha e limão","Mid","3","99","297","0","false"},
+    {"Cenoura","","1","253","253","0","true"},
+    {"Margarina","Supreme","1","879","879","0","true"},
+    {"Requeijão","Vigor","1","1490","1490","0","true"}};
+  for(String[] d:dadosRec){ JSONObject it=new JSONObject();
+    it.put("nome",d[0]); if(!d[1].isEmpty())it.put("marca",d[1]);
+    it.put("qtd",Integer.parseInt(d[2]));
+    it.put("precoCentavos",Long.parseLong(d[3]));
+    it.put("totalCentavos",Long.parseLong(d[4]));
+    it.put("descontoCentavos",Long.parseLong(d[5]));
+    it.put("infiltrado",Boolean.parseBoolean(d[6]));
+    it.put("classe","mensal"); itsRec.put(it); }
+  regRec.put("itens",itsRec); compRec.historico().put(regRec);
+  JSONObject notaRec=new JSONObject();
+  notaRec.put("emitente","SENDAS DISTRIBUIDORA S/A"); notaRec.put("local","");
+  notaRec.put("data",nota.optLong("data")+2L*86400000L); // dia do escaneamento
+  notaRec.put("chaveHash","hash-assai-13");
+  notaRec.put("subtotalCentavos",33663); notaRec.put("descontoCentavos",1198);
+  notaRec.put("totalCentavos",33663); // pagina trouxe o bruto como total
+  JSONArray itsNotaRec=new JSONArray();
+  String[][] dadosNotaRec={
+    {"MAC CAMIL 500G PARAF","4","299","1196","200"},
+    {"M TOM PREDILECT 300G","10","159","1590","140"},
+    {"FEIJ CAR SABOROSO 1K","3","749","2247","500"},
+    {"ARROZ ASSAI CHEF 5KG","1","2129","2129","358"},
+    {"REF MID BAUN/LIM","3","99","297","0"},
+    {"CENOURA KG","1","253","253","0"},
+    {"MARG SUPREME 500G","1","879","879","0"},
+    {"REQ VIGOR 200G","1","1490","1490","0"}};
+  for(String[] d:dadosNotaRec){ JSONObject ni=new JSONObject();
+    ni.put("nome",d[0]); ni.put("qtd",Integer.parseInt(d[1]));
+    ni.put("precoCentavos",Long.parseLong(d[2]));
+    ni.put("totalCentavos",Long.parseLong(d[3]));
+    ni.put("descontoCentavos",Long.parseLong(d[4]));
+    itsNotaRec.put(ni); }
+  notaRec.put("itens",itsNotaRec);
+  eq(true,compRec.compraJaArquivada(notaRec)==regRec,
+    "base reconhecida por bruto+desconto+itens sem hash");
+  JSONObject planoRec=compRec.planoCompletarCompraQr(notaRec);
+  eq(2,planoRec.optInt("descontosNovos"),"reconhecida plano 2 descontos novos");
+  eq(true,planoRec.optBoolean("fechaDesconto"),"reconhecida plano fecha 11,98");
+  compRec.completarCompraQr(notaRec);
+  eq(1,compRec.historico().length(),"reconhecida completar nao duplica");
+  eq(2622L,regRec.optLong("infiltradosCentavos"),
+    "infiltrados da base mantidos 26,22");
+  eq(false,itsRec.optJSONObject(4).optBoolean("infiltrado"),
+    "ref mid continua item da lista, nao infiltrado");
+  // foto do cupom inteiro (SEFAZ falhou): fusao preserva a aguardando e a
+  // lapide processada (sem base64) nao ressuscita
+  Estado comFoto=Estado.listaBase(), semFoto=Estado.listaBase();
+  JSONArray fotosA=new JSONArray(); JSONObject fotoA=new JSONObject();
+  fotoA.put("id","foto-1"); fotoA.put("data",1000L);
+  fotoA.put("atualizadoEm",1000L); fotoA.put("status","aguardando");
+  fotoA.put("jpegBase64","QUJD"); fotosA.put(fotoA);
+  comFoto.raiz.put("fotosCupom",fotosA);
+  Estado fundFoto=Estado.fundir(comFoto,semFoto);
+  eq(1,fundFoto.raiz.optJSONArray("fotosCupom").length(),
+    "fusao preserva foto do cupom aguardando");
+  Estado lida=Estado.listaBase();
+  JSONArray fotosB=new JSONArray(); JSONObject fotoB=new JSONObject();
+  fotoB.put("id","foto-1"); fotoB.put("data",1000L);
+  fotoB.put("atualizadoEm",2000L); fotoB.put("status","processada");
+  fotoB.put("jpegBase64",""); fotosB.put(fotoB);
+  lida.raiz.put("fotosCupom",fotosB);
+  Estado fundLida=Estado.fundir(comFoto,lida);
+  eq("processada",fundLida.raiz.optJSONArray("fotosCupom")
+    .optJSONObject(0).optString("status"),"foto lida nao ressuscita");
+  eq("",fundLida.raiz.optJSONArray("fotosCupom")
+    .optJSONObject(0).optString("jpegBase64"),"foto lida sem base64");
+  // cupom em PARTES (33 itens nao cabem numa foto): fusao junta as
+  // partes do mesmo grupo na ordem, mesmo chegando embaralhadas, e a
+  // lapide de uma parte lida nao ressuscita nem apaga as outras
+  Estado partesLocal=Estado.listaBase(), partesRemoto=Estado.listaBase();
+  JSONArray fpL=new JSONArray();
+  for(int parte:new int[]{3,1}){ JSONObject f=new JSONObject();
+    f.put("id","cupom-parte-"+parte); f.put("grupo","cupom-1");
+    f.put("parte",parte); f.put("totalPartes",3);
+    f.put("data",5000L); f.put("atualizadoEm",5000L);
+    f.put("status","aguardando"); f.put("jpegBase64","QUJD"); fpL.put(f); }
+  partesLocal.raiz.put("fotosCupom",fpL);
+  JSONArray fpR=new JSONArray(); JSONObject fp2=new JSONObject();
+  fp2.put("id","cupom-parte-2"); fp2.put("grupo","cupom-1");
+  fp2.put("parte",2); fp2.put("totalPartes",3);
+  fp2.put("data",5000L); fp2.put("atualizadoEm",6000L);
+  fp2.put("status","processada"); fp2.put("jpegBase64",""); fpR.put(fp2);
+  partesRemoto.raiz.put("fotosCupom",fpR);
+  Estado fundPartes=Estado.fundir(partesLocal,partesRemoto);
+  JSONArray fpF=fundPartes.raiz.optJSONArray("fotosCupom");
+  eq(3,fpF.length(),"fusao junta as 3 partes do cupom");
+  eq(1,fpF.optJSONObject(0).optInt("parte"),"partes ordenadas: 1a");
+  eq(2,fpF.optJSONObject(1).optInt("parte"),"partes ordenadas: 2a");
+  eq(3,fpF.optJSONObject(2).optInt("parte"),"partes ordenadas: 3a");
+  eq("processada",fpF.optJSONObject(1).optString("status"),
+    "parte lida nao ressuscita na fusao");
+  eq("aguardando",fpF.optJSONObject(0).optString("status"),
+    "parte nao lida continua aguardando");
+  // ANR 15/12 (cupom Assai, 33 itens): conferencia preparada UMA vez em
+  // background; lista do que sera preenchido limpa (codigo resumido numa
+  // linha, nada de "codigo da nota guardado" repetido item a item)
+  Estado comp33=Estado.listaBase();
+  JSONObject reg33=new JSONObject(); reg33.put("id","compra-33");
+  reg33.put("data",nota.optLong("data")); reg33.put("totalCentavos",3300);
+  reg33.put("subtotalCentavos",3300); reg33.put("descontoCentavos",0);
+  reg33.put("local","Assaí"); reg33.put("tipo","mensal");
+  reg33.put("chaveHash","hash-33");
+  JSONArray its33=new JSONArray(), itsNota33=new JSONArray();
+  for(int k=0;k<33;k++){
+    JSONObject it=new JSONObject(); it.put("nome","Produto"+k);
+    it.put("qtd",1); it.put("precoCentavos",100); it.put("totalCentavos",100);
+    it.put("classe","mensal"); its33.put(it);
+    JSONObject ni=new JSONObject(); ni.put("nome","PRODUTO"+k);
+    ni.put("qtd",1); ni.put("precoCentavos",100); ni.put("totalCentavos",100);
+    ni.put("descontoCentavos",0); ni.put("codigo","7890000000"+k);
+    itsNota33.put(ni); }
+  reg33.put("itens",its33); comp33.historico().put(reg33);
+  JSONObject nota33=new JSONObject(); nota33.put("local","Assaí");
+  nota33.put("data",nota.optLong("data")); nota33.put("chaveHash","hash-33");
+  nota33.put("subtotalCentavos",3300); nota33.put("descontoCentavos",0);
+  nota33.put("totalCentavos",3300); nota33.put("itens",itsNota33);
+  long iniPreparo=System.currentTimeMillis();
+  Estado.ConferenciaQr conf33=comp33.prepararConferenciaQr(nota33);
+  long msPreparo=System.currentTimeMillis()-iniPreparo;
+  eq(true,conf33.existente==reg33,"preparo reconhece compra arquivada");
+  eq(33,conf33.pares.size(),"preparo casa os 33 itens uma vez");
+  eq(33,conf33.existentePorNota.size(),"preparo existente por item pronto");
+  eq(33,conf33.nomePorNota.length,"preparo nomes prontos p/ tela");
+  eq(true,msPreparo<2000,"preparo 33 itens rapido ("+msPreparo+"ms)");
+  eq(33,conf33.plano.optInt("codigosGuardados"),"plano conta 33 codigos");
+  eq(true,conf33.plano.optString("resumoTecnico").contains("33 itens"),
+    "resumo tecnico numa linha so");
+  eq(true,conf33.plano.optBoolean("temNovidade"),"plano tem novidade (codigos)");
+  boolean codigoNaLista=false;
+  JSONArray at33=conf33.plano.optJSONArray("atualizacoes");
+  for(int k=0;k<at33.length();k++){
+    JSONArray mud=at33.optJSONObject(k).optJSONArray("mudancas");
+    for(int j=0;j<mud.length();j++)
+      if(mud.optString(j).contains("código da nota"))codigoNaLista=true; }
+  eq(false,codigoNaLista,"sem codigo repetido na lista do plano");
+  // aplicar reaproveitando o preparo (sem reconhecer/casar de novo)
+  comp33.completarCompraQr(nota33,conf33.existente,conf33.pares,conf33.plano);
+  eq("78900000000",its33.optJSONObject(0).optString("codigoNota"),
+    "completar pelo preparo guarda codigo");
+  eq(3300L,reg33.optLong("totalCentavos"),"completar pelo preparo total igual");
+  eq(1,comp33.historico().length(),"completar pelo preparo nao duplica");
+  // plano HONESTO (15/12/2026): pagina-resumo da SEFAZ nao discrimina
+  // desconto; completar so guarda codigos e 8,58 ficam sem dono —
+  // resumo tem que avisar, nunca "completa" silenciosa
+  Estado compHon=Estado.listaBase();
+  JSONObject regHon=new JSONObject(); regHon.put("id","compra-base-2026-12-13");
+  regHon.put("data",nota.optLong("data")); regHon.put("totalCentavos",32465);
+  regHon.put("subtotalCentavos",33663); regHon.put("descontoCentavos",1198);
+  regHon.put("local","Assaí"); regHon.put("tipo","mensal");
+  regHon.put("origem","qr"); regHon.put("qrConfirmado",true);
+  JSONArray itsHon=new JSONArray();
+  JSONObject macHon=new JSONObject(); macHon.put("nome","Macarrão");
+  macHon.put("marca","Camil"); macHon.put("qtd",4);
+  macHon.put("precoCentavos",299); macHon.put("totalCentavos",1196);
+  macHon.put("descontoCentavos",200); itsHon.put(macHon);
+  JSONObject molhoHon=new JSONObject(); molhoHon.put("nome","Molho de tomate");
+  molhoHon.put("marca","Predilecta"); molhoHon.put("qtd",10);
+  molhoHon.put("precoCentavos",159); molhoHon.put("totalCentavos",1590);
+  molhoHon.put("descontoCentavos",140); itsHon.put(molhoHon);
+  JSONObject feijaoHon=new JSONObject(); feijaoHon.put("nome","Feijão");
+  feijaoHon.put("marca","Saboroso"); feijaoHon.put("qtd",3);
+  feijaoHon.put("precoCentavos",749); feijaoHon.put("totalCentavos",2247);
+  itsHon.put(feijaoHon); regHon.put("itens",itsHon);
+  compHon.historico().put(regHon);
+  JSONObject notaHon=new JSONObject(); // resumo SEFAZ: sem desconto por item
+  notaHon.put("local","Assaí"); notaHon.put("data",nota.optLong("data"));
+  notaHon.put("chaveHash","hash-assai-13"); notaHon.put("subtotalCentavos",33663);
+  notaHon.put("descontoCentavos",1198); notaHon.put("totalCentavos",32465);
+  JSONArray itsNotaHon=new JSONArray();
+  String[][] dadosHon={
+    {"MAC CAMIL 500G PARAF","4","299","1196","7896024210111"},
+    {"M TOM PREDILECT 300G","10","159","1590","7896"},
+    {"FEIJ CAR SABOROSO 1K","3","749","2247","7896584300079"}};
+  for(String[] d:dadosHon){ JSONObject ni=new JSONObject();
+    ni.put("nome",d[0]); ni.put("qtd",Integer.parseInt(d[1]));
+    ni.put("precoCentavos",Long.parseLong(d[2]));
+    ni.put("totalCentavos",Long.parseLong(d[3]));
+    ni.put("descontoCentavos",0); ni.put("codigo",d[4]);
+    itsNotaHon.put(ni); }
+  notaHon.put("itens",itsNotaHon);
+  JSONObject planoHon=compHon.planoCompletarCompraQr(notaHon);
+  eq(0,planoHon.optInt("descontosNovos"),"honesto nenhum desconto novo da SEFAZ");
+  eq(858L,planoHon.optLong("faltaDescontoCentavos"),"honesto faltam 8,58");
+  eq(true,planoHon.optString("resumo").contains("ainda ficam")
+    ||planoHon.optString("resumo").contains("Ainda ficam"),
+    "honesto resumo avisa que ainda ficam 8,58");
+  eq(true,planoHon.optString("resumo").contains("SEFAZ"),
+    "honesto resumo explica pagina da SEFAZ");
+  eq(false,planoHon.optString("resumo").contains("já está completa"),
+    "honesto nunca diz completa faltando desconto");
+  // print da Su: conferencia de compra JA arquivada comparava o
+  // Macarrao com ele mesmo ("subiu 0,50 vs ultima vez": nota bruta
+  // 2,99 x referencia 2,49, que veio do desconto dela mesma)
+  compHon.raiz.optJSONObject("referencias").put("macarrao",249);
+  Estado.ConferenciaQr confHon=compHon.prepararConferenciaQr(notaHon);
+  eq(0L,confHon.referenciaPorNota[0],
+    "conferencia arquivada sem comparacao consigo mesma");
+  // nota NOVA continua comparando com a ultima vez
+  Estado compNova=Estado.listaBase();
+  compNova.raiz.optJSONObject("referencias")
+    .put(Logica.chaveReferencia("Macarrão","Camil"),249);
+  JSONObject notaNova=new JSONObject(notaHon.toString());
+  notaNova.put("chaveHash","hash-outra-compra");
+  notaNova.put("data",nota.optLong("data")+86400000L);
+  notaNova.put("totalCentavos",1000); notaNova.put("subtotalCentavos",1000);
+  notaNova.put("descontoCentavos",0);
+  Estado.ConferenciaQr confNova=compNova.prepararConferenciaQr(notaNova);
+  eq(249L,confNova.referenciaPorNota[0],
+    "nota nova mantem vs ultima vez");
+  compHon.completarCompraQr(notaHon);
+  eq(858L,Estado.descontoSemDonoCentavos(regHon),
+    "completar sem discriminacao mantem 8,58 sem dono");
+  JSONObject planoHon2=compHon.planoCompletarCompraQr(notaHon);
+  eq(false,planoHon2.optBoolean("temNovidade"),"reler sem novidade");
+  eq(true,planoHon2.optString("resumo").contains("sem item identificado"),
+    "reler continua avisando falta, sem fingir completa");
+  // fusao nunca desfaz o completar (local novo x servidor travado antigo
+  // e o contrario): desconto discriminado e uniao
+  JSONObject regNovo=new JSONObject(regHon.toString());
+  regNovo.put("atualizadoEm",2000L);
+  regNovo.optJSONArray("itens").optJSONObject(2)
+    .put("descontoCentavos",500);
+  regNovo.optJSONArray("itens").optJSONObject(2)
+    .put("atualizadoEm",2000L);
+  JSONObject regVelho=new JSONObject(regHon.toString());
+  regVelho.put("atualizadoEm",1000L);
+  Estado estNovo=Estado.listaBase(); estNovo.historico().put(regNovo);
+  Estado estVelho=Estado.listaBase(); estVelho.historico().put(regVelho);
+  Estado fundA=Estado.fundir(estNovo,estVelho);
+  eq(500L,Estado.descontoItem(fundA.historico().optJSONObject(0)
+    .optJSONArray("itens").optJSONObject(2)),
+    "fusao local completado vence servidor travado antigo");
+  Estado fundB=Estado.fundir(estVelho,estNovo);
+  eq(500L,Estado.descontoItem(fundB.historico().optJSONObject(0)
+    .optJSONArray("itens").optJSONObject(2)),
+    "fusao servidor completado nao e desfeito pelo local antigo");
+  eq(true,fundB.historico().optJSONObject(0).optBoolean("qrConfirmado"),
+    "fusao mantem trava QR");
+
+  // conferencia de compra arquivada usa classificacao ARQUIVADA
+  // (video v1.24: infiltrados 31,57 na conferencia x 26,22 historico)
+  Estado compConf=Estado.listaBase();
+  JSONObject regConf=new JSONObject(); regConf.put("id","compra-conf");
+  regConf.put("data",nota.optLong("data")); regConf.put("totalCentavos",32465);
+  regConf.put("subtotalCentavos",33663); regConf.put("descontoCentavos",1198);
+  regConf.put("local","Assaí"); regConf.put("tipo","mensal");
+  regConf.put("infiltradosCentavos",2622);
+  JSONArray itsConf=new JSONArray();
+  String[][] dadosConf={
+    {"Suco Tang guaraná","Tang","3","94","282","false"},
+    {"Tempero Sazón nordeste","Sazón","1","625","625","false"},
+    {"Cenoura","","1","253","253","true"},
+    {"Margarina","Supreme","1","879","879","true"},
+    {"Requeijão","Vigor","1","1490","1490","true"}};
+  for(String[] d:dadosConf){ JSONObject it=new JSONObject();
+    it.put("nome",d[0]); if(!d[1].isEmpty())it.put("marca",d[1]);
+    it.put("qtd",Integer.parseInt(d[2]));
+    it.put("precoCentavos",Long.parseLong(d[3]));
+    it.put("totalCentavos",Long.parseLong(d[4]));
+    it.put("infiltrado",Boolean.parseBoolean(d[5]));
+    it.put("classe","mensal"); itsConf.put(it); }
+  regConf.put("itens",itsConf); compConf.historico().put(regConf);
+  JSONObject notaConf=new JSONObject();
+  notaConf.put("emitente","SENDAS DISTRIBUIDORA S/A");
+  notaConf.put("local","Assaí"); notaConf.put("data",nota.optLong("data"));
+  notaConf.put("chaveHash","hash-conf");
+  notaConf.put("subtotalCentavos",33663); notaConf.put("descontoCentavos",1198);
+  notaConf.put("totalCentavos",32465);
+  JSONArray itsNotaConf=new JSONArray();
+  String[][] dadosNotaConf={
+    {"REF TANG GUARANA 25G","3","94","282"},
+    {"SAZON NORDESTE 60G","1","625","625"},
+    {"CENOURA KG","1","253","253"},
+    {"MARG SUPREME 500G","1","879","879"},
+    {"REQ VIGOR 200G","1","1490","1490"},
+    {"ITEM SEM PAR NA NOTA","1","535","535"}};
+  for(String[] d:dadosNotaConf){ JSONObject ni=new JSONObject();
+    ni.put("nome",d[0]); ni.put("qtd",Integer.parseInt(d[1]));
+    ni.put("precoCentavos",Long.parseLong(d[2]));
+    ni.put("totalCentavos",Long.parseLong(d[3]));
+    itsNotaConf.put(ni); }
+  notaConf.put("itens",itsNotaConf);
+  Estado.ConferenciaQr confArq=compConf.prepararConferenciaQr(notaConf);
+  eq(true,confArq.existente==regConf,"conferencia reconhece arquivada");
+  long infConf=0;
+  for(int k=0;k<itsNotaConf.length();k++)
+    if(itsNotaConf.optJSONObject(k).optBoolean("infiltrado"))
+      infConf+=itsNotaConf.optJSONObject(k).optLong("totalCentavos");
+  eq(2622L,infConf,"conferencia infiltrados arquivados 26,22 nao 31,57");
+  eq(false,itsNotaConf.optJSONObject(0).optBoolean("infiltrado"),
+    "tang da lista nao vira infiltrado na nota relida");
+  eq(false,itsNotaConf.optJSONObject(5).optBoolean("infiltrado"),
+    "item sem par nao vira infiltrado por chute");
+  eq("Suco Tang guaraná",confArq.nomePorNota[0],"conferencia nome tang limpo");
+  eq("Tempero Sazón nordeste",confArq.nomePorNota[1],"conferencia nome sazon limpo");
+  eq("Ajinomoto",confArq.marcaPorNota[1],"conferencia sazon marca ajinomoto");
+  // estoque nasce VAZIO (decisao da Su): sem semear da lista/compras
+  Estado vazio=Estado.listaBase();
+  eq(0,vazio.garantirEstoqueDaLista(),"estoque nao semeia da lista");
+  eq(0,vazio.estoque().length(),"estoque nasce vazio");
+  JSONObject arrozV=vazio.acharPorNome("Arroz");
+  arrozV.put("status","peguei"); arrozV.put("precoCentavos",2129);
+  vazio.fecharCompra(0,"Assaí");
+  eq(true,vazio.acharEstoque("Arroz")==null,"fechar compra nao inventa estoque");
+  vazio.definirEstoque("Arroz",1,2);
+  JSONObject arrozV2=Estado.novoItem("Arroz","Mercearia",1,2129);
+  arrozV2.put("status","peguei"); vazio.adicionar(arrozV2);
+  vazio.fecharCompra(0,"Assaí");
+  eq(2,vazio.acharEstoque("Arroz").optInt("tem"),"fechar soma estoque que ela adicionou");
+  // lapide do estoque limpo nao ressuscita; readicionar revive
+  Estado limpo=Estado.listaBase(); limpo.definirEstoque("Café",0,1);
+  limpo.acharEstoque("Café").put("excluido",true);
+  limpo.acharEstoque("Café"); // null esperado abaixo via fusao
+  Estado antigo=Estado.listaBase(); antigo.definirEstoque("Café",0,1);
+  limpo.estoque().optJSONObject(0).put("atualizadoEm",System.currentTimeMillis()+100000);
+  Estado fundLimpo=Estado.fundir(limpo,antigo);
+  eq(true,fundLimpo.acharEstoque("Café")==null,"estoque limpo nao ressuscita na fusao");
+  fundLimpo.definirEstoque("Café",3,6);
+  eq(3,fundLimpo.acharEstoque("Café").optInt("tem"),"readicionar revive lapide tem");
+  eq(6,fundLimpo.acharEstoque("Café").optInt("meta"),"readicionar revive lapide meta");
+  // diagnostico direto pra Muse: guarda sanitizado, fusao com
+  // lapide de lido, teto de 10
+  Estado comDiag=Estado.novo();
+  String idDiag=comDiag.adicionarDiagnostico(
+    "Diagnóstico:\n1. Consulta — HTTP 200 · sem imagem "
+    +"35261234567890123456789012345678901234567890","1.29",
+    "consulta-completa");
+  eq(1,comDiag.diagnosticos().length(),"diagnostico guardado");
+  eq("aguardando",comDiag.diagnosticos().optJSONObject(0)
+    .optString("status"),"diagnostico aguardando");
+  eq(false,comDiag.diagnosticos().optJSONObject(0)
+    .optString("texto").contains("35261234567890123456789012345678901234567890"),
+    "diagnostico sem chave no estado");
+  Estado diagLido=Estado.deJson(comDiag.paraJson());
+  diagLido.diagnosticos().optJSONObject(0).put("status","lido");
+  diagLido.diagnosticos().optJSONObject(0)
+    .put("atualizadoEm",System.currentTimeMillis()+100000);
+  Estado fundDiag=Estado.fundir(comDiag,diagLido);
+  eq("lido",fundDiag.diagnosticos().optJSONObject(0)
+    .optString("status"),"diagnostico lido nao ressuscita");
+  eq(idDiag,fundDiag.diagnosticos().optJSONObject(0).optString("id"),
+    "diagnostico id preservado na fusao");
+  Estado muitosDiag=Estado.novo();
+  for(int k=0;k<12;k++)muitosDiag.adicionarDiagnostico(
+    "diag "+k,"1.29","qr");
+  eq(10,muitosDiag.diagnosticos().length(),"diagnosticos teto 10");
+  // estoque agrupado por item, variantes por marca (exemplo so em teste)
+  Estado arm=Estado.novo();
+  arm.definirVarianteEstoque("Creme de leite","Itambé",3,6);
+  arm.definirVarianteEstoque("Creme de leite","Batavo",2,-1);
+  JSONObject creme=arm.acharEstoque("Creme de leite");
+  eq(5,Estado.temTotalEstoque(creme),"estoque agrupado total 3+2");
+  eq(5,creme.optInt("tem"),"estoque tem sincronizado com variantes");
+  eq(1,Estado.precisaComprar(creme),"estoque meta total 6 comprar 1");
+  eq(3,Estado.acharVarianteEstoque(creme,"Itambé").optInt("tem"),"variante itambe 3");
+  eq(2,Estado.acharVarianteEstoque(creme,"Batavo").optInt("tem"),"variante batavo 2");
+  arm.definirVarianteEstoque("Creme de leite","Itambé",4,-1);
+  eq(6,Estado.temTotalEstoque(arm.acharEstoque("Creme de leite")),
+    "recontar variante define, nao soma de novo");
+  eq(0,Estado.precisaComprar(arm.acharEstoque("Creme de leite")),"estoque cheio por variantes");
+  // baixa "usei tal coisa": sem marca = variante com mais; com marca =
+  // aquela; nunca abaixo de zero; item fora do armario = null
+  Estado uso=Estado.novo();
+  uso.definirVarianteEstoque("Molho de tomate","Predilecta",8,10);
+  uso.definirVarianteEstoque("Molho de tomate","Quero",2,-1);
+  JSONObject baixa=uso.baixarEstoque("Molho de tomate","",1);
+  eq(1,baixa.optInt("baixado"),"baixa sem marca baixado");
+  eq("Predilecta",baixa.optString("marcaBaixada"),"baixa sem marca maior variante");
+  eq(9,baixa.optInt("totalDepois"),"baixa total depois");
+  baixa=uso.baixarEstoque("Molho de tomate","Quero",5);
+  eq(5,baixa.optInt("baixado"),"baixa espalha variantes");
+  eq(4,baixa.optInt("totalDepois"),"baixa espalha total");
+  eq(0,Estado.acharVarianteEstoque(uso.acharEstoque("Molho de tomate"),"Quero").optInt("tem"),"baixa marca falada zera ela");
+  baixa=uso.baixarEstoque("Molho de tomate","",99);
+  eq(4,baixa.optInt("baixado"),"baixa nunca abaixo de zero");
+  eq(0,baixa.optInt("totalDepois"),"baixa zerou total");
+  baixa=uso.baixarEstoque("Molho de tomate","",1);
+  eq(0,baixa.optInt("baixado"),"baixa ja zerado nada");
+  eq(true,uso.baixarEstoque("Inexistente","",1)==null,"baixa item fora null");
+  arm.excluirVarianteEstoque("Creme de leite","Batavo");
+  eq(4,Estado.temTotalEstoque(arm.acharEstoque("Creme de leite")),"excluir variante baixa total");
+  // excluir item inteiro do armario (botao que faltava): lapide,
+  // falta automatica sai junto, fusao nao ressuscita
+  Estado exc=Estado.novo();
+  exc.definirVarianteEstoque("Sabonete","Albany",1,6);
+  eq(true,exc.acharFalta("Sabonete")!=null,"minimo jogou pra falta");
+  eq(true,exc.excluirItemEstoque("Sabonete"),"excluir item estoque");
+  eq(true,exc.acharEstoque("Sabonete")==null,"item excluido some");
+  eq(true,exc.acharFalta("Sabonete")==null,"falta automatica sai junto");
+  eq(false,exc.excluirItemEstoque("Sabonete"),"excluir de novo nao");
+  Estado excFus=Estado.fundir(exc,Estado.novo());
+  eq(true,excFus.acharEstoque("Sabonete")==null,"fusao nao ressuscita excluido");
+  // preco por marca: historico sintetico, sem preco = 0 (em branco)
+  Estado hist=Estado.deJson("{\"historico\":[{\"id\":\"h1\",\"data\":"
+    +System.currentTimeMillis()+",\"local\":\"Mercado\",\"itens\":["
+    +"{\"nome\":\"Suco Tang uva\",\"marca\":\"Tang\",\"qtd\":5,\"precoCentavos\":50},"
+    +"{\"nome\":\"Suco\",\"marca\":\"Mid\",\"qtd\":5,\"precoCentavos\":70}]}]}");
+  eq(50L,hist.ultimoPrecoMarca("Suco","Tang"),"preco marca tang 0,50");
+  eq(70L,hist.ultimoPrecoMarca("Suco","Mid"),"preco marca mid 0,70");
+  eq(0L,hist.ultimoPrecoMarca("Suco","Itambé"),"marca sem preco fica em branco");
+  eq(0L,hist.ultimoPrecoMarca("Suco",""),"sem marca sem preco inventado");
+  // compra fechada soma na variante da marca comprada, sem inventar item
+  Estado fechaVar=Estado.listaBase();
+  fechaVar.definirVarianteEstoque("Café","Caboclo",1,3);
+  JSONObject cafeVar=fechaVar.acharPorNome("Café");
+  cafeVar.put("status","peguei"); cafeVar.put("marca","Pilão");
+  cafeVar.put("precoCentavos",1500); cafeVar.put("totalCentavos",JSONObject.NULL);
+  fechaVar.fecharCompra(0);
+  JSONObject cafeEst=fechaVar.acharEstoque("Café");
+  eq(1,Estado.acharVarianteEstoque(cafeEst,"Caboclo").optInt("tem"),"fechar nao mexe outra marca");
+  eq(1,Estado.acharVarianteEstoque(cafeEst,"Pilão").optInt("tem"),"fechar soma variante comprada");
+  eq(2,Estado.temTotalEstoque(cafeEst),"fechar total soma variantes");
+  // fusao: variantes em uniao, mais nova de cada marca vence
+  Estado fusA=Estado.novo(); fusA.definirVarianteEstoque("Creme de leite","Itambé",3,6);
+  Estado fusB=Estado.novo(); fusB.definirVarianteEstoque("Creme de leite","Batavo",2,6);
+  Estado fusAB=Estado.fundir(fusA,fusB);
+  eq(5,Estado.temTotalEstoque(fusAB.acharEstoque("Creme de leite")),
+    "fusao variantes uniao total 5");
+  // fusao suco em po: mesma marca, sabores diferentes NAO colapsam
+  Estado fusSaborA=Estado.deJson("{\"estoque\":[{\"id\":\"suco-po\",\"nome\":\"Suco em pó\",\"tem\":14,\"meta\":15,\"excluido\":false,\"atualizadoEm\":2000,\"variantes\":[{\"marca\":\"Mid\",\"sabor\":\"baunilha e limão\",\"tem\":3,\"excluido\":false,\"atualizadoEm\":2000},{\"marca\":\"Mid\",\"sabor\":\"maracujá\",\"tem\":2,\"excluido\":false,\"atualizadoEm\":2000},{\"marca\":\"Tang\",\"sabor\":\"limão\",\"tem\":3,\"excluido\":false,\"atualizadoEm\":2000},{\"marca\":\"Tang\",\"sabor\":\"guaraná\",\"tem\":3,\"excluido\":false,\"atualizadoEm\":2000},{\"marca\":\"Tang\",\"sabor\":\"uva\",\"tem\":3,\"excluido\":false,\"atualizadoEm\":2000}]}]}");
+  Estado fusSaborB=Estado.deJson("{\"estoque\":[{\"id\":\"suco-po\",\"nome\":\"Suco em pó\",\"tem\":5,\"meta\":15,\"excluido\":false,\"atualizadoEm\":1000,\"variantes\":[{\"marca\":\"Mid\",\"sabor\":\"maracujá\",\"tem\":2,\"excluido\":false,\"atualizadoEm\":1000},{\"marca\":\"Tang\",\"sabor\":\"uva\",\"tem\":3,\"excluido\":false,\"atualizadoEm\":1000}]}]}");
+  JSONObject sucoPo=Estado.fundir(fusSaborA,fusSaborB).acharEstoque("Suco em pó");
+  eq(14,Estado.temTotalEstoque(sucoPo),"fusao sabores mesma marca tem 14");
+  eq(5,Estado.variantesEstoque(sucoPo).length(),"fusao sabores 5 variantes");
+  // legado sem variantes migra p/ variante da marca preferida
+  Estado legado=Estado.deJson("{\"estoque\":[{\"nome\":\"Café\",\"tem\":2,"
+    +"\"meta\":3,\"marcaPreferida\":\"Caboclo\",\"excluido\":false}]}");
+  eq(2,Estado.temTotalEstoque(legado.acharEstoque("Café")),"legado tem total");
+  eq(2,Estado.acharVarianteEstoque(legado.acharEstoque("Café"),"Caboclo")
+    .optInt("tem"),"legado vira variante da preferida");
+  // card estoque v1.37: preco PAGO (cenoura peso, desconto discriminado)
+  Estado estPreco=Estado.deJson("{\"historico\":[{\"id\":\"h9\",\"data\":"
+    +System.currentTimeMillis()+",\"itens\":["
+    +"{\"nome\":\"Cenoura\",\"qtd\":1,\"porPeso\":true,\"pesoGramas\":390,"
+    +"\"precoKgCentavos\":649,\"totalCentavos\":253,\"descontoCentavos\":59},"
+    +"{\"nome\":\"Amaciante\",\"marca\":\"Downy\",\"qtd\":1,"
+    +"\"precoCentavos\":2399,\"totalCentavos\":2399,\"descontoCentavos\":609}]}]}");
+  eq(194L,estPreco.ultimoPrecoEstoque("Cenoura","")[0],"estoque cenoura pagou 1,94 nao cheio");
+  eq(1L,estPreco.ultimoPrecoEstoque("Cenoura","")[1],"estoque cenoura por peso");
+  eq(1790L,estPreco.ultimoPrecoEstoque("Amaciante","Downy")[0],"estoque amaciante pagou 17,90");
+  // desempenho ao toque (v1.48): mapa de precos numa passada so tem
+  // que dar EXATAMENTE o mesmo que a consulta um a um, inclusive
+  // item pelo nome da nota, marca errada e item sem preco
+  java.util.Map<String,long[]> mapaPrecos=estPreco.mapaUltimosPrecosEstoque();
+  eq(194L,estPreco.precoEstoqueDoMapa(mapaPrecos,"Cenoura","")[0],
+    "mapa precos cenoura igual um a um");
+  eq(1L,estPreco.precoEstoqueDoMapa(mapaPrecos,"Cenoura","")[1],
+    "mapa precos cenoura por peso");
+  eq(1790L,estPreco.precoEstoqueDoMapa(mapaPrecos,"Amaciante","Downy")[0],
+    "mapa precos amaciante igual um a um");
+  eq(0L,estPreco.precoEstoqueDoMapa(mapaPrecos,"Amaciante","Comfort")[0],
+    "mapa precos marca errada sem preco");
+  eq(0L,estPreco.precoEstoqueDoMapa(mapaPrecos,"Arroz","")[0],
+    "mapa precos item sem compra em branco");
+  eq(estPreco.ultimoPrecoEstoque("Amaciante","Downy")[0],
+    estPreco.precoEstoqueDoMapa(mapaPrecos,"amaciante","downy")[0],
+    "mapa precos ignora caixa/acento igual um a um");
+  // fusao: desconto discriminado nunca desfeito por estado antigo,
+  // mesmo com total do item diferente (cheio x pago)
+  Estado descNovo=Estado.deJson("{\"historico\":[{\"id\":\"c1\",\"data\":1,"
+    +"\"atualizadoEm\":100,\"totalCentavos\":32465,\"descontoCentavos\":609,"
+    +"\"itens\":[{\"nome\":\"Amaciante\",\"marca\":\"Downy\",\"qtd\":1,"
+    +"\"totalCentavos\":2399,\"descontoCentavos\":609,\"atualizadoEm\":100}]}]}");
+  Estado descVelho=Estado.deJson("{\"historico\":[{\"id\":\"c1\",\"data\":1,"
+    +"\"atualizadoEm\":999,\"totalCentavos\":32465,\"descontoCentavos\":609,"
+    +"\"itens\":[{\"nome\":\"Amaciante\",\"marca\":\"Downy\",\"qtd\":1,"
+    +"\"totalCentavos\":1790,\"atualizadoEm\":50}]}]}");
+  Estado descFundido=Estado.fundir(descVelho,descNovo);
+  JSONObject regFund=descFundido.historico().optJSONObject(0);
+  eq(609L,regFund.optJSONArray("itens").optJSONObject(0).optLong("descontoCentavos"),
+    "fusao desconto discriminado nao some");
+  // sem-dono some quando discriminado fecha o total
+  boolean temSemDono=false;
+  for(String[] lr:Estado.linhasResumoCompra(regFund))
+    if(lr[0].contains("sem item identificado"))temSemDono=true;
+  eq(false,temSemDono,"resumo sem linha sem-dono quando fecha");
+  // zerou no armario -> Falta automatica (Su 15/12/2026); repoe -> sai
+  Estado auto=Estado.novo();
+  auto.definirEstoque("Café",1,1,"Caboclo");
+  eq(null,auto.acharFalta("Café"),"auto com estoque sem falta");
+  auto.baixarEstoque("Café","Caboclo",1);
+  eq(true,auto.acharFalta("Café")!=null,"auto zerou baixa vai pra falta");
+  eq(true,auto.acharFalta("Café").optBoolean("automatica"),"auto falta marcada automatica");
+  eq(1,auto.acharFalta("Café").optInt("qtd"),"auto falta qtd comprar");
+  auto.definirVarianteEstoque("Café","Caboclo",0,-1);
+  int nAuto=0; for(int k=0;k<auto.faltas().length();k++){
+    JSONObject f=auto.faltas().optJSONObject(k);
+    if(f!=null&&!f.optBoolean("excluido"))nAuto++; }
+  eq(1,nAuto,"auto zerado de novo nao duplica");
+  auto.definirVarianteEstoque("Café","Caboclo",2,-1);
+  eq(null,auto.acharFalta("Café"),"auto repoe falta automatica sai");
+  // retroativo: ja zerado com meta (cenoura/cafe) entra ao reconciliar
+  Estado retro=Estado.deJson("{\"estoque\":[{\"nome\":\"Cenoura\",\"tem\":0,\"meta\":1,\"categoria\":\"Hortifruti\",\"excluido\":false,\"variantes\":[{\"marca\":\"\",\"tem\":0,\"excluido\":false}]},"
+    +"{\"nome\":\"Café\",\"tem\":0,\"meta\":1,\"categoria\":\"Mercearia\",\"marcaPreferida\":\"Caboclo\",\"excluido\":false,\"variantes\":[{\"marca\":\"Caboclo\",\"tem\":0,\"excluido\":false}]}],\"faltas\":[]}");
+  eq(2,retro.reconciliarFaltasEstoque(),"retroativo cenoura e cafe entram");
+  eq(0,retro.reconciliarFaltasEstoque(),"retroativo de novo nao duplica");
+  eq("Caboclo",retro.acharFalta("Café").optString("marcaPreferida"),"retroativo marca preferida");
+  // meta 0 nao joga; falta manual fica ao repor
+  Estado manualF=Estado.novo();
+  manualF.definirEstoque("Açúcar",0,0,null);
+  eq(null,manualF.acharFalta("Açúcar"),"meta zero nao vai pra falta");
+  manualF.definirEstoque("Leite",1,2,"Assaí Chef");
+  manualF.adicionarFalta("Leite",1,"Assaí Chef");
+  manualF.definirVarianteEstoque("Leite","Assaí Chef",2,-1);
+  eq(true,manualF.acharFalta("Leite")!=null,"falta manual fica ao repor");
+  eq(false,manualF.acharFalta("Leite").optBoolean("automatica"),"falta manual nao automatica");
+  // "Comprei" na falta automatica (Su: "cliquei em comprei e nao fez
+  // nada"): sai da Falta, repoe no armario e a reconciliacao NAO recria
+  Estado comp=Estado.novo();
+  comp.definirEstoque("Café",1,1,"Caboclo");
+  comp.baixarEstoque("Café","Caboclo",1);
+  eq(true,comp.acharFalta("Café")!=null,"comprei antes falta automatica existe");
+  String avisoComp=comp.comprarFalta(comp.acharFalta("Café"));
+  eq(true,avisoComp.contains("Comprou 1× Café"),"comprei aviso confirma");
+  eq(null,comp.acharFalta("Café"),"comprei sai da falta");
+  eq(1,Estado.temTotalEstoque(comp.acharEstoque("Café")),"comprei repoe no armario");
+  comp.reconciliarFaltasEstoque();
+  eq(null,comp.acharFalta("Café"),"comprei reconciliacao nao recria falta");
+  // sem marca (cenoura): repoe na variante existente sem marca
+  Estado comp2=Estado.novo();
+  comp2.definirEstoque("Cenoura",0,1,null);
+  comp2.reconciliarFaltasEstoque();
+  comp2.comprarFalta(comp2.acharFalta("Cenoura"));
+  eq(1,Estado.temTotalEstoque(comp2.acharEstoque("Cenoura")),"comprei cenoura repoe");
+  eq(null,comp2.acharFalta("Cenoura"),"comprei cenoura sai da falta");
+  // falta manual sem item no armario: so sai da falta
+  Estado comp3=Estado.novo();
+  comp3.adicionarFalta("Bolacha",2,"");
+  comp3.comprarFalta(comp3.acharFalta("Bolacha"));
+  eq(null,comp3.acharFalta("Bolacha"),"comprei manual sem estoque sai");
+  eq(null,comp3.acharEstoque("Bolacha"),"comprei manual nao inventa estoque");
+  // item por peso (Su: "em nota vai aparece em gramas, mas tem qt
+  // algumas coisas"): unidades em casa + gramas da nota, os dois
+  Estado peso=Estado.novo();
+  peso.definirEstoque("Cenoura",0,3,null);
+  JSONObject notaPeso=new JSONObject();
+  notaPeso.put("chaveHash","hashpeso1"); notaPeso.put("local","Assaí");
+  notaPeso.put("subtotalCentavos",194); notaPeso.put("descontoCentavos",0);
+  notaPeso.put("totalCentavos",194); notaPeso.put("data",System.currentTimeMillis());
+  JSONArray itsPeso=new JSONArray(); JSONObject niPeso=new JSONObject();
+  niPeso.put("nome","Cenoura"); niPeso.put("qtd",1); niPeso.put("unidade","KG");
+  niPeso.put("porPeso",true); niPeso.put("pesoGramas",390);
+  niPeso.put("unidades",3); // "quantas vieram?" respondido na conferencia
+  niPeso.put("precoCentavos",497); niPeso.put("totalCentavos",194);
+  itsPeso.put(niPeso); notaPeso.put("itens",itsPeso);
+  peso.arquivarNota(notaPeso,false);
+  eq(3,Estado.temTotalEstoque(peso.acharEstoque("Cenoura")),"peso qr repoe unidades");
+  eq(390,Estado.pesoTotalEstoque(peso.acharEstoque("Cenoura")),"peso qr repoe gramas");
+  eq(true,peso.nomePorPeso("Cenoura"),"peso nome reconhecido");
+  eq(3,peso.historico().optJSONObject(0).optJSONArray("itens")
+    .optJSONObject(0).optInt("unidades"),"peso historico guarda unidades");
+  peso.baixarEstoque("Cenoura","",1);
+  eq(2,Estado.temTotalEstoque(peso.acharEstoque("Cenoura")),"peso baixa unidade");
+  eq(260,Estado.pesoTotalEstoque(peso.acharEstoque("Cenoura")),"peso baixa gramas proporcional");
+  peso.baixarEstoque("Cenoura","",2);
+  eq(0,Estado.pesoTotalEstoque(peso.acharEstoque("Cenoura")),"peso zerou gramas zeram");
+  eq(true,peso.acharFalta("Cenoura")!=null,"peso zerou vai pra falta");
+  eq(true,peso.acharFalta("Cenoura").optBoolean("porPeso"),"peso falta marcada porPeso");
+  String avisoPeso=peso.comprarFalta(peso.acharFalta("Cenoura"),4,520);
+  eq(true,avisoPeso.contains("4× Cenoura (520 g)"),"peso comprei aviso unidades+gramas");
+  eq(4,Estado.temTotalEstoque(peso.acharEstoque("Cenoura")),"peso comprei repoe unidades");
+  eq(520,Estado.pesoTotalEstoque(peso.acharEstoque("Cenoura")),"peso comprei repoe gramas");
+  eq(null,peso.acharFalta("Cenoura"),"peso comprei sai da falta");
+  peso.reconciliarFaltasEstoque();
+  eq(null,peso.acharFalta("Cenoura"),"peso reconciliacao nao recria");
+  // qr sem responder unidades: entra so o peso, nao inventa, e a
+  // falta automatica nao volta (tem peso em casa)
+  Estado peso2=Estado.novo();
+  peso2.definirEstoque("Batata",0,2,null);
+  peso2.reconciliarFaltasEstoque();
+  JSONObject notaPeso2=new JSONObject(notaPeso.toString());
+  notaPeso2.put("chaveHash","hashpeso2");
+  JSONObject niPeso2=notaPeso2.optJSONArray("itens").optJSONObject(0);
+  niPeso2.put("nome","Batata"); niPeso2.put("unidades",0); niPeso2.put("pesoGramas",800);
+  peso2.arquivarNota(notaPeso2,false);
+  eq(0,Estado.temTotalEstoque(peso2.acharEstoque("Batata")),"peso sem unidades nao inventa");
+  eq(800,Estado.pesoTotalEstoque(peso2.acharEstoque("Batata")),"peso sem unidades guarda gramas");
+  peso2.reconciliarFaltasEstoque();
+  eq(null,peso2.acharFalta("Batata"),"peso em casa falta nao volta");
+
+  // aba Comparativo: duas ultimas MENSAIS (extra no meio nao entra),
+  // preco pago com desconto discriminado, item+marca repetido
+  Estado compAba=Estado.deJson("{\"itens\":[],\"historico\":["
+    +"{\"data\":1794827476000,\"tipo\":\"mensal\",\"local\":\"Assaí\",\"totalCentavos\":29518,\"itens\":["
+    +"{\"nome\":\"Café\",\"marca\":\"Caboclo\",\"categoria\":\"Mercearia\",\"qtd\":1,\"precoCentavos\":2589,\"totalCentavos\":2589,\"classe\":\"mensal\"},"
+    +"{\"nome\":\"Molho de tomate\",\"marca\":\"Predilecta\",\"categoria\":\"Mercearia\",\"qtd\":10,\"precoCentavos\":175,\"totalCentavos\":1750,\"descontoCentavos\":160,\"classe\":\"mensal\"},"
+    +"{\"nome\":\"Fubá\",\"marca\":\"Yoki\",\"descricaoNota\":\"Milho pip yoki 400g\",\"categoria\":\"Mercearia\",\"qtd\":1,\"precoCentavos\":499,\"totalCentavos\":499,\"classe\":\"mensal\"},"
+    +"{\"nome\":\"Papel toalha\",\"marca\":\"\",\"categoria\":\"Limpeza e higiene\",\"qtd\":1,\"precoCentavos\":459,\"totalCentavos\":459,\"classe\":\"mensal\"}]},"
+    +"{\"data\":1797000000000,\"tipo\":\"por-fora\",\"local\":\"Ulisses\",\"totalCentavos\":4009,\"itens\":["
+    +"{\"nome\":\"Café\",\"marca\":\"Caboclo\",\"qtd\":1,\"precoCentavos\":999,\"totalCentavos\":999,\"classe\":\"por-fora\"}]},"
+    +"{\"data\":1797174000000,\"tipo\":\"mensal\",\"local\":\"Assaí\",\"totalCentavos\":32465,\"itens\":["
+    +"{\"nome\":\"Café\",\"marca\":\"Caboclo\",\"categoria\":\"Mercearia\",\"qtd\":1,\"precoCentavos\":1889,\"totalCentavos\":1889,\"classe\":\"mensal\"},"
+    +"{\"nome\":\"Molho de tomate\",\"marca\":\"Predilecta\",\"categoria\":\"Mercearia\",\"qtd\":10,\"precoCentavos\":159,\"totalCentavos\":1590,\"descontoCentavos\":140,\"classe\":\"mensal\"},"
+    +"{\"nome\":\"Fubá\",\"marca\":\"Yoki\",\"categoria\":\"Mercearia\",\"qtd\":1,\"precoCentavos\":649,\"totalCentavos\":649,\"classe\":\"mensal\"},"
+    +"{\"nome\":\"Papel toalha\",\"marca\":\"\",\"categoria\":\"Limpeza e higiene\",\"qtd\":1,\"precoCentavos\":549,\"totalCentavos\":549,\"classe\":\"mensal\"}]}]}");
+  JSONObject compJson=compAba.comparativoUltimasMensais();
+  eq(2,compJson.optInt("compras"),"comparativo duas mensais");
+  eq("2026-11",compJson.optString("mesAnterior"),"comparativo mes anterior nov");
+  eq("2026-12",compJson.optString("mesAtual"),"comparativo mes atual dez");
+  eq("Assaí",compJson.optString("localAtual"),"comparativo local assai");
+  eq(3,compJson.optJSONArray("itens").length(),"comparativo repetidos sem fuba/milho");
+  long difCafe=0,difMolho=0,difPapel=0;
+  for(int k=0;k<compJson.optJSONArray("itens").length();k++){
+    JSONObject li=compJson.optJSONArray("itens").optJSONObject(k);
+    if("Café".equals(li.optString("nome")))difCafe=li.optLong("diferencaCentavos");
+    if("Molho de tomate".equals(li.optString("nome")))difMolho=li.optLong("diferencaCentavos");
+    if("Papel toalha".equals(li.optString("nome")))difPapel=li.optLong("diferencaCentavos"); }
+  eq(-700L,difCafe,"comparativo cafe caiu 7,00");
+  eq(-14L,difMolho,"comparativo molho pago 1,59->1,45");
+  eq(90L,difPapel,"comparativo papel subiu 0,90");
+  // codigo da nota PRIMEIRO: mesmo codigo casa nome diferente
+  Estado compCod=Estado.deJson("{\"itens\":[],\"historico\":["
+    +"{\"data\":1794827476000,\"tipo\":\"mensal\",\"local\":\"Assaí\",\"itens\":["
+    +"{\"nome\":\"Det limpol mac\",\"descricaoNota\":\"Det limpol 500ml mac\",\"qtd\":1,\"precoCentavos\":219,\"totalCentavos\":219,\"classe\":\"mensal\",\"codigoNota\":\"674\"}]},"
+    +"{\"data\":1797174000000,\"tipo\":\"mensal\",\"local\":\"Assaí\",\"itens\":["
+    +"{\"nome\":\"Detergente\",\"marca\":\"Limpol\",\"qtd\":1,\"precoCentavos\":199,\"totalCentavos\":199,\"classe\":\"mensal\",\"codigoNota\":\"674\"}]}]}");
+  JSONObject compCodJson=compCod.comparativoUltimasMensais();
+  eq(1,compCodJson.optJSONArray("itens").length(),"codigo casa nome diferente");
+  eq(true,compCodJson.optJSONArray("itens").optJSONObject(0)
+    .optBoolean("casouPorCodigo"),"casou por codigo");
+  eq(-20L,compCodJson.optJSONArray("itens").optJSONObject(0)
+    .optLong("diferencaCentavos"),"codigo diferenca");
+  eq(0,Estado.novo().comparativoUltimasMensais().optInt("compras"),"comparativo sem compras");
+  // TAMANHO (Su 16/12/2026): Downy nov 500ml R$10,49 x dez 1,2L
+  // pago R$17,90 — "comparar 500 por 500": tamanho diferente NAO
+  // entra no comparativo (sem delta, nada de por litro), vai pra
+  // separados; cafe mesmo codigo herda tamanho; idem detergente
+  Estado compTam=Estado.deJson("{\"itens\":[],\"historico\":["
+    +"{\"data\":1794827476000,\"tipo\":\"mensal\",\"local\":\"Assaí\",\"itens\":["
+    +"{\"nome\":\"Amac dow c v t\",\"descricaoNota\":\"Amac dow c 500ml v t\",\"categoria\":\"Limpeza e higiene\",\"qtd\":1,\"precoCentavos\":1049,\"totalCentavos\":1049,\"classe\":\"mensal\",\"codigoNota\":\"1274805\"},"
+    +"{\"nome\":\"Café\",\"marca\":\"Caboclo\",\"descricaoNota\":\"Café caboc pouch 500\",\"qtd\":1,\"precoCentavos\":2589,\"totalCentavos\":2589,\"classe\":\"mensal\",\"codigoNota\":\"1147765\"},"
+    +"{\"nome\":\"Detergente\",\"marca\":\"Limpol\",\"descricaoNota\":\"Det limpol 500ml mac\",\"qtd\":3,\"precoCentavos\":219,\"totalCentavos\":657,\"classe\":\"mensal\",\"codigoNota\":\"674\"}]},"
+    +"{\"data\":1797174000000,\"tipo\":\"mensal\",\"local\":\"Assaí\",\"itens\":["
+    +"{\"nome\":\"Amaciante\",\"marca\":\"Downy\",\"tamanhoEmbalagem\":\"1,2 L\",\"categoria\":\"Limpeza e higiene\",\"qtd\":1,\"precoCentavos\":2399,\"totalCentavos\":2399,\"descontoCentavos\":609,\"classe\":\"mensal\",\"codigoNota\":\"1437633\"},"
+    +"{\"nome\":\"Café\",\"marca\":\"Caboclo\",\"descricaoNota\":\"café\",\"qtd\":1,\"precoCentavos\":1889,\"totalCentavos\":1889,\"classe\":\"mensal\",\"codigoNota\":\"1147765\"},"
+    +"{\"nome\":\"Detergente\",\"marca\":\"Limpol\",\"descricaoNota\":\"detergente\",\"qtd\":3,\"precoCentavos\":199,\"totalCentavos\":597,\"classe\":\"mensal\",\"codigoNota\":\"999\"}]}]}");
+  JSONObject compTamJson=compTam.comparativoUltimasMensais();
+  JSONObject linhaDowny=null,linhaCafeTam=null;
+  for(int k=0;k<compTamJson.optJSONArray("itens").length();k++){
+    JSONObject li=compTamJson.optJSONArray("itens").optJSONObject(k);
+    if("Amaciante".equals(li.optString("nome")))linhaDowny=li;
+    if("Café".equals(li.optString("nome")))linhaCafeTam=li; }
+  eq(true,linhaDowny==null,"downy tamanho diferente nao compara");
+  eq(-700L,linhaCafeTam.optLong("diferencaCentavos"),"cafe mesmo codigo compara");
+  eq(2,compTamJson.optJSONArray("tamanhosDiferentes").length(),
+    "downy e detergente separam por tamanho");
+  JSONObject sepDowny=null;
+  for(int k=0;k<compTamJson.optJSONArray("tamanhosDiferentes").length();k++){
+    JSONObject li=compTamJson.optJSONArray("tamanhosDiferentes").optJSONObject(k);
+    if("Amaciante".equals(li.optString("nome")))sepDowny=li; }
+  eq(true,sepDowny!=null,"downy vai pra tamanho diferente");
+  eq("500 ml",sepDowny.optString("tamanhoAnterior"),"downy tamanho nov");
+  eq("1,2 L",sepDowny.optString("tamanhoAtual"),"downy tamanho dez");
+  eq(1049L,sepDowny.optLong("precoAnteriorCentavos"),"downy preco nov sem delta");
+  eq(1790L,sepDowny.optLong("precoAtualCentavos"),"downy preco dez sem delta");
+  // serie do Downy: dois pontos, cada um com seu tamanho/preco
+  java.util.List<JSONObject> serieDowny=compTam.seriePrecos("Amaciante","Downy");
+  eq(2,serieDowny.size(),"serie downy dois meses");
+  eq("500 ml",serieDowny.get(0).optString("tamanho"),"serie downy tamanho nov");
+  eq("1,2 L",serieDowny.get(1).optString("tamanho"),"serie downy tamanho dez");
+  eq(1790L,serieDowny.get(1).optLong("precoCentavos"),"serie downy dez preco pago");
+  // comparativo entre marcas: linha por marca+tamanho, sem por litro
+  java.util.List<JSONObject> marcasDowny=compTam.comparativoMarcas("Amaciante");
+  eq(2,marcasDowny.size(),"marcas downy uma linha por tamanho");
+  // menor preco UNICO (Su 16/12/2026): cafe nov "pouch 500" x dez
+  // sem tamanho, mesmo codigo = mesmo tamanho, menor R$18,89 so
+  java.util.List<JSONObject> serieCafeTam=
+    compTam.seriePrecos("Café","Caboclo");
+  eq(2,serieCafeTam.size(),"serie cafe dois meses");
+  eq(serieCafeTam.get(0).optString("tamanhoChave"),
+     serieCafeTam.get(1).optString("tamanhoChave"),
+     "serie cafe mesmo tamanho herdado pelo codigo");
+  java.util.List<JSONObject> marcasCafe=compTam.comparativoMarcas("Café");
+  eq(1,marcasCafe.size(),"marcas cafe uma linha so (menor unico)");
+  eq(1889L,marcasCafe.get(0).optLong("menorCentavos"),"cafe menor 18,89");
+  // referencia de um tamanho nao compara com outro
+  Estado refTam=Estado.novo();
+  refTam.gravarReferencia("Amaciante","Downy",1049,"volume:500");
+  eq(0L,refTam.referenciaPagoAnterior("Amaciante","Downy","volume:1200"),
+    "referencia 500ml nao vale pro 1,2l");
+  eq(1049L,refTam.referenciaPagoAnterior("Amaciante","Downy","volume:500"),
+    "referencia mesmo tamanho vale");
+  // busca por codigo de barras nas compras dela primeiro
+  Estado prodCod=Estado.novo();
+  try{
+    JSONObject compraCod=new JSONObject();
+    JSONArray itensCod=new JSONArray();
+    JSONObject itemCod=new JSONObject();
+    itemCod.put("nome","Creme restaurador para os pés");
+    itemCod.put("marca","Hidramais");
+    itemCod.put("codigoBarras","7896369163981");
+    itemCod.put("tamanhoEmbalagem","220 g");
+    itensCod.put(itemCod); compraCod.put("itens",itensCod);
+    prodCod.historico().put(compraCod);
+  }catch(Exception e){}
+  JSONObject achadoCod=prodCod.produtoPorCodigo("7896369163981");
+  eq(true,achadoCod!=null&&achadoCod.optBoolean("encontrado"),
+     "produto por codigo achado no historico");
+  eq("Hidramais",achadoCod==null?"":achadoCod.optString("marca"),
+     "produto por codigo marca");
+  eq(true,prodCod.produtoPorCodigo("7891000100103")==null,
+     "produto por codigo desconhecido nao inventa");
+  // molho cru pelo EAN junta no Molho de tomate como variante
+  Estado molho=Estado.novo();
+  molho.definirEstoque("Molho de tomate",17,10,"Predilecta");
+  molho.definirEstoque(
+    "Molho de tomate tradicional stella doro sache 300g",1,1,"STELLA DORO");
+  try{ JSONObject cru=molho.acharEstoque(
+      "Molho de tomate tradicional stella doro sache 300g");
+    cru.put("codigoBarras","7898930142197");
+    cru.put("tamanhoEmbalagem","300 g"); }catch(Exception e){}
+  molho.garantirPapelRolos();
+  JSONObject molhoItem=molho.acharEstoque("Molho de tomate");
+  eq(18,Estado.temTotalEstoque(molhoItem),"molho stella junta tem 18");
+  eq(true,molho.acharEstoque(
+    "Molho de tomate tradicional stella doro sache 300g")==null,
+    "molho cru duplicado sai");
+  JSONObject achadoMolho=molho.produtoPorCodigo("7898930142197");
+  eq("Stella Doro",achadoMolho==null?"":achadoMolho.optString("marca"),
+    "ean da variante acha stella doro");
+  // enriquecimento pelos codigos nov/dez + papel em rolos
+  eq("Aurora",Logica.itemMarcaDaNota("Suc aur int 750ml uv")[1],"regra aurora");
+  eq("Familiar",Logica.itemMarcaDaNota("P h fam fd 30m c/12")[1],"regra familiar");
+  eq("Assim",Logica.itemMarcaDaNota("T man assim bca 80g")[1],"regra assim");
+  eq("Suprema",Logica.itemMarcaDaNota("Agua sanit suprem 5l")[1],"regra suprema");
+  Estado papel=Estado.novo();
+  papel.definirEstoque("Papel higiênico",1,1,"Hyris");
+  eq(true,papel.garantirPapelRolos()>=1,"papel migra pra rolos");
+  JSONObject papelItem=papel.acharEstoque("Papel higiênico");
+  eq(12,Estado.temTotalEstoque(papelItem),"1 pacote = 12 rolos");
+  eq(12,papelItem.optInt("meta"),"meta 12 rolos");
+  eq(0,papel.garantirPapelRolos(),"papel idempotente");
+  JSONObject baixaPapel=papel.baixarEstoque("Papel higiênico","",1);
+  eq(11,baixaPapel.optInt("totalDepois"),"usei 1 rolo baixa 1");
+  try{ JSONObject faltaPapel=new JSONObject();
+    faltaPapel.put("nome","Papel higiênico"); faltaPapel.put("qtd",12);
+    faltaPapel.put("marcaPreferida","Hyris"); faltaPapel.put("excluido",false);
+    papel.faltas().put(faltaPapel);
+    papel.comprarFalta(faltaPapel); }catch(Exception e){}
+  eq(23,Estado.temTotalEstoque(papel.acharEstoque("Papel higiênico")),
+     "comprou pacote soma 12 rolos");
+  eq(true,Estado.rotuloEstoque(papel.acharEstoque("Papel higiênico"))
+     .contains("rolos"),"rotulo papel em rolos");
+  // meta x minimo (Su 16/12/2026): meta lista, minimo alerta
+  Estado mm=Estado.novo();
+  mm.definirEstoque("Papel toalha",2,1,"");
+  mm.garantirPapelRolos();
+  JSONObject toalha=mm.acharEstoque("Papel toalha");
+  eq(2,toalha.optInt("meta"),"toalha meta 1 pacote = 2 rolos");
+  eq(1,Estado.minimoEstoque(toalha),"toalha minimo 1 rolo");
+  eq(2,Estado.temTotalEstoque(toalha),"toalha tem 2 rolos");
+  eq(false,Estado.abaixoMinimo(toalha),"toalha cheia nao alerta");
+  mm.baixarEstoque("Papel toalha","",1);
+  eq(true,Estado.abaixoMinimo(mm.acharEstoque("Papel toalha")),
+     "toalha usou 1 = minimo alerta");
+  eq(1,Estado.comprarParaMeta(mm.acharEstoque("Papel toalha")),
+     "toalha comprar 1 pacote");
+  eq(true,mm.acharFalta("Papel toalha")!=null,"toalha no minimo vai pra Falta");
+  mm.baixarEstoque("Papel higiênico","",0);
+  Estado mm2=Estado.novo();
+  mm2.definirEstoque("Papel higiênico",11,12,"Hyris");
+  try{ mm2.acharEstoque("Papel higiênico").put("unidadeEstoque","rolos");
+    mm2.acharEstoque("Papel higiênico").put("unidadesPorPacote",12);
+  }catch(Exception e){}
+  mm2.garantirPapelRolos();
+  eq(3,Estado.minimoEstoque(mm2.acharEstoque("Papel higiênico")),
+     "higienico minimo 3");
+  eq(false,Estado.abaixoMinimo(mm2.acharEstoque("Papel higiênico")),
+     "higienico 11/12 abaixo da meta sem alerta");
+  eq(true,mm2.acharFalta("Papel higiênico")==null,
+     "higienico 11/12 nao vai pra Falta");
+  eq(true,Estado.rotuloEstoque(mm2.acharEstoque("Papel higiênico"))
+     .contains("faltam 1"),"rotulo faltam pra meta sem alarme");
+  eq(0,Estado.minimoPadrao(1),"meta1 minimo0");
+  eq(4,Estado.minimoPadrao(15),"meta15 minimo4");
+  // auditoria: suco colapsado restaura sabores das lapides 1 vez
+  Estado aud=Estado.novo();
+  aud.definirEstoque("Suco em pó",6,15,"Mid");
+  try{ JSONObject sc=aud.acharEstoque("Suco em pó");
+    JSONArray vsAud=Estado.variantesEstoque(sc);
+    vsAud.optJSONObject(0).put("sabor","baunilha e limão");
+    vsAud.optJSONObject(0).put("tem",3);
+    JSONObject vTang=new JSONObject(); vTang.put("marca","Tang");
+    vTang.put("sabor","guaraná"); vTang.put("tem",3);
+    vTang.put("excluido",false); vsAud.put(vTang);
+    String[][] lap={{"Suco de maracujá","2"},{"Suco Tang limão","3"},
+      {"Suco Tang uva","3"}};
+    for(String[] l:lap){ JSONObject lapX=new JSONObject();
+      lapX.put("nome",l[0]); lapX.put("excluido",true);
+      lapX.put("tem",Integer.parseInt(l[1]));
+      JSONArray vx=new JSONArray(); JSONObject vv=new JSONObject();
+      vv.put("marca",""); vv.put("tem",Integer.parseInt(l[1]));
+      vv.put("excluido",false); vx.put(vv); lapX.put("variantes",vx);
+      aud.estoque().put(lapX); }
+    sc.put("tem",6);
+  }catch(Exception e){}
+  aud.garantirAuditoriaEstoque();
+  eq(14,Estado.temTotalEstoque(aud.acharEstoque("Suco em pó")),
+     "auditoria suco volta a 14");
+  aud.baixarEstoque("Suco em pó","",1);
+  aud.garantirAuditoriaEstoque();
+  eq(13,Estado.temTotalEstoque(aud.acharEstoque("Suco em pó")),
+     "auditoria nao ressuscita sabor usado");
+  // colapso DE NOVO com flag ligada: sabor sumido restaura sempre
+  try{ JSONObject sc2=aud.acharEstoque("Suco em pó");
+    JSONArray vs2=Estado.variantesEstoque(sc2);
+    JSONArray soDois=new JSONArray();
+    for(int j=0;j<vs2.length();j++){ JSONObject v=vs2.optJSONObject(j);
+      if(v!=null&&("maracujá".equals(v.optString("sabor",""))
+          ||"uva".equals(v.optString("sabor",""))))soDois.put(v); }
+    sc2.put("variantes",soDois); sc2.put("saboresRestaurados",true);
+    sc2.put("tem",5);
+  }catch(Exception e){}
+  aud.garantirAuditoriaEstoque();
+  eq(true,Estado.temTotalEstoque(aud.acharEstoque("Suco em pó"))>=8,
+     "auditoria restaura sabor sumido mesmo com flag");
+  // EAN embaixo da sua marca: molho Predilecta x Stella Doro
+  Estado em=Estado.novo();
+  try{ JSONObject molhoE=new JSONObject();
+    molhoE.put("nome","Molho de tomate"); molhoE.put("meta",10);
+    molhoE.put("excluido",false); molhoE.put("marcaPreferida","Predilecta");
+    molhoE.put("codigoBarras","7896292333000");
+    molhoE.put("tamanhoEmbalagem","300 g");
+    JSONArray vm=new JSONArray();
+    JSONObject vp=new JSONObject(); vp.put("marca","Predilecta");
+    vp.put("tem",17); vp.put("excluido",false); vm.put(vp);
+    JSONObject vst=new JSONObject(); vst.put("marca","Stella Doro");
+    vst.put("tem",1); vst.put("excluido",false);
+    vst.put("codigoBarras","7898930142197"); vm.put(vst);
+    molhoE.put("variantes",vm); molhoE.put("tem",18);
+    em.estoque().put(molhoE);
+  }catch(Exception e){}
+  em.garantirAuditoriaEstoque();
+  eq("7896292333000",Estado.variantesEstoque(
+      em.acharEstoque("Molho de tomate")).optJSONObject(0)
+      .optString("codigoBarras",""),
+     "ean do molho vai pra variante Predilecta");
+  // requeijao duplicado pelo EAN agrupa sem dobrar (Su 16/12/2026)
+  Estado rq=Estado.novo();
+  try{ JSONObject r1=new JSONObject(); r1.put("nome","Requeijão");
+    r1.put("meta",1); r1.put("excluido",false);
+    r1.put("marcaPreferida","Vigor"); r1.put("tamanhoEmbalagem","400 g");
+    JSONArray vr1=new JSONArray(); JSONObject vv1=new JSONObject();
+    vv1.put("marca","Vigor"); vv1.put("tem",1); vv1.put("excluido",false);
+    vr1.put(vv1); r1.put("variantes",vr1); r1.put("tem",1);
+    rq.estoque().put(r1);
+    JSONObject r2=new JSONObject(); r2.put("nome","Requeijao cremoso");
+    r2.put("meta",1); r2.put("excluido",false);
+    r2.put("marcaPreferida","Vigor");
+    r2.put("codigoBarras","7896625211401");
+    r2.put("tamanhoEmbalagem","400 g");
+    JSONArray vr2=new JSONArray();
+    JSONObject vsm=new JSONObject(); vsm.put("marca","");
+    vsm.put("tem",1); vsm.put("excluido",false); vr2.put(vsm);
+    JSONObject vv2=new JSONObject(); vv2.put("marca","Vigor");
+    vv2.put("tem",1); vv2.put("excluido",false);
+    vv2.put("codigoBarras","7896625211401"); vr2.put(vv2);
+    r2.put("variantes",vr2); r2.put("tem",2); rq.estoque().put(r2);
+    JSONObject papelL=new JSONObject(); papelL.put("id","papel-lista");
+    papelL.put("nome","Papel toalha"); papelL.put("excluido",false);
+    papelL.put("marcaPreferida","Kitchen"); rq.itens().put(papelL);
+    JSONObject papelE=new JSONObject(); papelE.put("nome","Papel toalha");
+    papelE.put("meta",2); papelE.put("excluido",false);
+    papelE.put("marcaPreferida","Kitchen");
+    JSONArray vpE=new JSONArray(); JSONObject vk=new JSONObject();
+    vk.put("marca","Kitchen"); vk.put("tem",1); vk.put("excluido",false);
+    vk.put("codigoBarras","7896061920202"); vpE.put(vk);
+    papelE.put("variantes",vpE); papelE.put("tem",1); rq.estoque().put(papelE);
+  }catch(Exception e){}
+  rq.garantirAuditoriaEstoque();
+  eq(1,Estado.temTotalEstoque(rq.acharEstoque("Requeijão")),
+     "requeijao agrupa sem dobrar");
+  eq("7896625211401",Estado.variantesEstoque(
+      rq.acharEstoque("Requeijão")).optJSONObject(0)
+      .optString("codigoBarras",""),"ean do requeijao na variante Vigor");
+  eq(true,rq.acharEstoque("Requeijao cremoso")==null
+      ||rq.acharEstoque("Requeijao cremoso").optBoolean("excluido"),
+     "duplicado requeijao cremoso sai");
+  eq("7896061920202",rq.itens().optJSONObject(0)
+      .optString("codigoBarras",""),"ean estoque chega na lista");
+  // fusao: copia nova sem EAN nao apaga o codigo (variante e item)
+  Estado comEan=Estado.novo(), semEan=Estado.novo();
+  try{ for(Estado e:new Estado[]{comEan,semEan}){
+      JSONObject fe=new JSONObject(); fe.put("nome","Feijão");
+      fe.put("meta",4); fe.put("excluido",false);
+      JSONArray vf=new JSONArray(); JSONObject vsab=new JSONObject();
+      vsab.put("marca","Saboroso"); vsab.put("tem",3);
+      vsab.put("excluido",false);
+      if(e==comEan){ vsab.put("codigoBarras","7896584300079");
+        vsab.put("atualizadoEm",100); fe.put("atualizadoEm",100); }
+      else { vsab.put("atualizadoEm",200); fe.put("atualizadoEm",200); }
+      vf.put(vsab); fe.put("variantes",vf); fe.put("tem",3);
+      e.estoque().put(fe); } }catch(Exception e){}
+  Estado fusEan=Estado.fundir(semEan,comEan);
+  eq("7896584300079",Estado.variantesEstoque(
+      fusEan.acharEstoque("Feijão")).optJSONObject(0)
+      .optString("codigoBarras",""),"fusao variante nao perde ean");
+  // Atum x Atum solido (Su 17/12/2026): junta sem dobrar
+  Estado atumDup=Estado.novo();
+  try{ for(String nomeAtum:new String[]{"Atum","Atum sólido"}){
+      JSONObject ea=new JSONObject(); ea.put("nome",nomeAtum);
+      ea.put("meta",1); ea.put("excluido",false);
+      ea.put("marcaPreferida","Robinson Crusoe");
+      JSONArray va=new JSONArray(); JSONObject vra=new JSONObject();
+      vra.put("marca","Robinson Crusoe"); vra.put("tem",1);
+      vra.put("excluido",false); va.put(vra);
+      ea.put("variantes",va); ea.put("tem",1);
+      atumDup.estoque().put(ea);
+      JSONObject ia=new JSONObject(); ia.put("id",nomeAtum);
+      ia.put("nome",nomeAtum); ia.put("qtd",1); ia.put("excluido",false);
+      ia.put("marcaPreferida","Robinson Crusoe");
+      atumDup.itens().put(ia); } }catch(Exception e){}
+  atumDup.garantirOrganizacao();
+  int atumEst=0,atumLista=0;
+  for(int k=0;k<atumDup.estoque().length();k++)
+    if(!atumDup.estoque().optJSONObject(k).optBoolean("excluido"))atumEst++;
+  for(int k=0;k<atumDup.itens().length();k++)
+    if(!atumDup.itens().optJSONObject(k).optBoolean("excluido"))atumLista++;
+  eq(1,atumEst,"atum estoque um so");
+  eq(1,Estado.temTotalEstoque(atumDup.acharEstoque("Atum")),"atum nao dobra");
+  eq(1,atumLista,"atum lista um so");
+  System.out.println(ok+" passaram, "+falhas+" falharam"); if(falhas>0)System.exit(1);
+ } }

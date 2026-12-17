@@ -1,0 +1,1961 @@
+package com.mercadodasu.app;
+import java.io.*; import java.text.Normalizer; import java.util.*; import java.util.regex.*;
+/** Regras puras (sem Android): dinheiro em centavos, parser de voz pt-BR. */
+public final class Logica {
+  private Logica(){}
+  public static String fmt(long cent){ long a=Math.abs(cent); return (cent<0?"-":"")+"R$ "+(a/100)+","+String.format("%02d",a%100); }
+  public static long parsePrecoDigitado(String s){ if(s==null) return 0; s=s.trim().replace("R$","").replace(" ","");
+    if(s.isEmpty()) return 0; s=s.replace(".","").replace(",",".");
+    try{ return Math.round(Double.parseDouble(s)*100); }catch(Exception e){ return 0; } }
+  public static long subtotal(int qtd,long precoUnit,Long total,boolean porPeso,int pesoGramas,long precoKg){
+    if(porPeso) return Math.round(precoKg*(pesoGramas/1000.0));
+    if(total!=null) return total; return qtd*precoUnit; }
+  /** Codigo de barras do produto (EAN-8/UPC/EAN-13) com digito
+      verificador: so aceita codigo de verdade, nunca inventa produto. */
+  public static String soDigitos(String s){
+    return s==null?"":s.replaceAll("\\D",""); }
+  public static boolean eanValido(String codigo){
+    String c=soDigitos(codigo);
+    if(c.length()!=8&&c.length()!=12&&c.length()!=13)return false;
+    int soma=0;
+    for(int i=0;i<c.length()-1;i++)
+      soma+=(c.charAt(i)-'0')*((c.length()-i)%2==0?3:1);
+    return (10-(soma%10))%10==c.charAt(c.length()-1)-'0'; }
+  public static long faltamLimite(long limite,long carrinho){ return limite-carrinho; }
+
+  // ---- permissões: nunca assediar na abertura (reclamação da Su, v1.4) ----
+  /** Caixinha de permissão na abertura do app: NUNCA, em nenhuma tela.
+      A escolha do aviso dia 30 mora na tela Estoque do armário. */
+  public static boolean mostrarPermissaoNaAbertura(String escolhaGravada,
+      boolean temPermissao,int sdk){ return false; }
+  /** Estado do aviso dia 30 p/ a tela do estoque:
+      "ligado" | "desligado" (ela escolheu não) | "ligar" (falta permissão/escolha). */
+  public static String estadoAvisoDia30(String escolhaGravada,
+      boolean temPermissao,int sdk){
+    if("nao".equals(escolhaGravada)) return "desligado";
+    if(sdk<33||temPermissao) return "ligado";
+    return "ligar"; }
+  /** Ao tocar Falar/Mãos livres sem microfone:
+      "escutar" | "pedir" (Android ainda mostra o pedido) |
+      "configuracoes" (negado de vez: só libera nas configurações do app). */
+  public static String acaoMicrofone(boolean temPermissao,boolean jaPediu,
+      boolean androidMostraPedido){
+    if(temPermissao) return "escutar";
+    if(jaPediu&&!androidMostraPedido) return "configuracoes";
+    return "pedir"; }
+  // ---- push-to-talk: segurar = ouvir, soltar = anotar (pedido da Su) ----
+  /** Abaixo disso foi toque rapido, nao fala: mostra a dica, nao processa. */
+  public static final long TOQUE_CURTO_MS=500;
+  /** Ao APERTAR e segurar o botao de voz:
+      "ouvir" (comeca na hora) | "pedir" (pede o microfone neste gesto) |
+      "configuracoes" (negado de vez). Maos livres nao muda o gesto:
+      segurar manda, e o maos livres retoma depois de soltar. */
+  public static String acaoAoApertar(boolean temPermissao,boolean jaPediu,
+      boolean androidMostraPedido){
+    String a=acaoMicrofone(temPermissao,jaPediu,androidMostraPedido);
+    return "escutar".equals(a)?"ouvir":a; }
+  /** Ao SOLTAR: "processar" o que ela falou | "dica" (soltou rapido demais
+      e nada foi ouvido: ensina o gesto, sem travar nem escutar infinito). */
+  /** Toque no botao segurar-e-falar (codigos MotionEvent: 0=DOWN,1=UP,
+      2=MOVE,3=CANCEL): so UP de verdade solta. CANCEL espurio (rolagem,
+      redesenho, pai interceptando) e MOVE nunca soltam enquanto ela segura. */
+  public static String acaoToqueMic(int acao){
+    if(acao==0)return "apertar"; if(acao==1)return "soltar"; return "segurar"; }
+  /** Botao fixo "+ Adicionar" digitando (Su: "e onde vou incluir item,
+      caso eu queira digitar??"): visivel e obvio em cada tela de
+      inclusao, fora da rolagem — nunca escondido no fim da lista.
+      Historico/QR nao tem inclusao digitada: rotulo vazio esconde. */
+  public static String rotuloAdicionar(String tela){
+    if("falta".equals(tela))return "+ Adicionar falta";
+    if("lista".equals(tela))return "+ Adicionar item";
+    if("estoque".equals(tela))return "+ Adicionar item do armário";
+    if("receitas".equals(tela))return "+ Nova receita";
+    return ""; }
+  /** Seletor de ordenacao (Su: "sabe o que faltou?? SELETOR kkkk"):
+      opcoes {chave, rotulo} por tela, rotulo simples e legivel tambem
+      pra mae dela. Estoque tem o conjunto completo; lista/falta
+      corredor ou nome; historico data/valor/local. */
+  public static String[][] opcoesOrdenacao(String tela){
+    if("estoque".equals(tela))return new String[][]{
+      {"categoria","🛒 Corredor"},{"nome","🔤 Nome A–Z"},
+      {"quantidade","🔢 Quantidade: mais primeiro"},
+      {"preco","💰 Preço: maior primeiro"},
+      {"abaixo","⚠️ Acabando primeiro (mínimo)"}};
+    if("historico".equals(tela))return new String[][]{
+      {"data","📅 Data: mais recente primeiro"},
+      {"valor","💰 Valor: maior primeiro"},
+      {"local","📍 Local A–Z"}};
+    if("lista".equals(tela)||"falta".equals(tela))return new String[][]{
+      {"categoria","🛒 Corredor"},{"nome","🔤 Nome A–Z"}};
+    if("comparativo".equals(tela))return new String[][]{
+      {"variacao","📈 Maior mudança primeiro"},{"nome","🔤 Nome A–Z"}};
+    return new String[0][]; }
+  /** Escolha gravada valida pra tela; invalida/ausente volta ao padrao
+      (corredor nas listas, data no historico). */
+  public static String ordenacaoValida(String tela,String gravada){
+    String[][] ops=opcoesOrdenacao(tela);
+    if(ops.length==0)return "";
+    if(gravada!=null)for(String[] op:ops)if(op[0].equals(gravada))return gravada;
+    return ops[0][0]; }
+  public static String rotuloOrdenacao(String tela,String chave){
+    for(String[] op:opcoesOrdenacao(tela))if(op[0].equals(chave))return op[1];
+    return ""; }
+  /** Rotulo curto pra pilula do seletor a direita do titulo. */
+  public static String rotuloOrdenacaoCurto(String chave){
+    if("categoria".equals(chave))return "Corredor";
+    if("nome".equals(chave))return "Nome";
+    if("quantidade".equals(chave))return "Qtd";
+    if("preco".equals(chave))return "Preço";
+    if("abaixo".equals(chave))return "Mínimo";
+    if("data".equals(chave))return "Data";
+    if("valor".equals(chave))return "Valor";
+    if("local".equals(chave))return "Local";
+    if("variacao".equals(chave))return "Ordenar";
+    return ""; }
+  /** O seletor tambem diminui/aumenta o CARD (Su: "o seletor e pra
+      diminuir o card tbem"): compacto = card baixinho, mais itens na
+      tela; grande = letra maior, pensando na mae dela. Escolha unica
+      gravada, vale pra todas as listas. */
+  public static String[][] opcoesTamanhoCard(){
+    return new String[][]{
+      {"compacto","▦ Compacto: mais itens na tela"},
+      {"normal","▦ Normal"},
+      {"grande","▦ Grande: letra maior"}}; }
+  public static String tamanhoCardValido(String gravado){
+    if(gravado!=null)for(String[] op:opcoesTamanhoCard())
+      if(op[0].equals(gravado))return gravado;
+    return "normal"; }
+  public static String rotuloTamanhoCard(String chave){
+    for(String[] op:opcoesTamanhoCard())if(op[0].equals(chave))
+      return op[1].replace("▦ ","").split(":")[0];
+    return "Normal"; }
+  /** Fator da letra dentro do card. */
+  public static float escalaFonteCard(String chave){
+    if("compacto".equals(chave))return 0.86f;
+    if("grande".equals(chave))return 1.2f;
+    return 1f; }
+  /** Fator do respiro do card (padding/margem): compacto aperta mais
+      que a letra, pra caber item de verdade na tela. */
+  public static float escalaRespiroCard(String chave){
+    if("compacto".equals(chave))return 0.6f;
+    if("grande".equals(chave))return 1.3f;
+    return 1f; }
+  /** Unidade escolhida no formulario de adicionar (Su: "to sentindo
+      falta de escolher a unidade/peso/quantidade e etc"): quantidade
+      + unidade gravadas e mostradas na linha ("2 pacotes", "500 g"). */
+  public static final String[] UNIDADES={"un","pacote","kg","g","litro",
+    "ml","caixa","dúzia","lata","garrafa","saco","pote"};
+  public static String unidadeValida(String u){
+    if(u==null)return "un";
+    String x=semAcento(u.trim().toLowerCase(java.util.Locale.ROOT));
+    if(x.isEmpty()||x.equals("un")||x.equals("unidade")
+        ||x.equals("unidades"))return "un";
+    for(String op:UNIDADES)if(semAcento(op).equals(x)
+        ||(semAcento(op)+"s").equals(x))return op;
+    return "un"; }
+  /** "2 pacotes", "500 g", "1 dúzia"; unidade simples mostra so o numero. */
+  public static String rotuloQuantidade(int qtd,String unidade){
+    String u=unidadeValida(unidade);
+    if("un".equals(u))return ""+qtd;
+    if("kg".equals(u)||"g".equals(u)||"ml".equals(u))return qtd+" "+u;
+    return qtd+" "+u+(qtd==1?"":"s"); }
+  /** Segurou falando = "processar"; toque rapido = "travar" (igual audio
+      do chat: toca, trava, fala com calma, toca em Enviar; Cancelar descarta). */
+  public static String acaoAoSoltar(long duracaoMs,boolean ouviuAlgo){
+    if(duracaoMs<TOQUE_CURTO_MS&&!ouviuAlgo) return "travar";
+    return "processar"; }
+  public static String tempoGravacao(long ms){ long seg=Math.max(0,ms/1000);
+    return (seg/60)+":"+String.format("%02d",seg%60); }
+  /** Erro do reconhecedor durante o push-to-talk (codigos do Android:
+      1/2 rede, 6 silencio, 7 nao casou, 8 ocupado, 9 permissao):
+      segurando + silencio/ocupado = "continuar" (rearma, ela ainda fala);
+      soltou + tem parcial = "processar_parcial" (aproveita o que ouviu);
+      permissao = "permissao"; rede = "sem_internet"; resto = "nao_entendi". */
+  public static String acaoErroPushToTalk(int erro,boolean segurando,
+      boolean temParcial){
+    if(erro==9) return "permissao";
+    if(segurando&&(erro==6||erro==7||erro==8)) return "continuar";
+    if(temParcial) return "processar_parcial";
+    if(erro==1||erro==2) return "sem_internet";
+    return "nao_entendi"; }
+  /** Junta os trechos ouvidos enquanto ela segura (o Android corta em
+      pausas): um comando so, sem repetir trecho igual ao anterior. */
+  public static String juntarTrechos(String acumulado,String trecho){
+    String a=acumulado==null?"":acumulado.trim();
+    String t=trecho==null?"":trecho.trim();
+    if(t.isEmpty()) return a;
+    if(a.isEmpty()) return t;
+    if(semAcento(a).endsWith(semAcento(t))) return a;
+    return a+" "+t; }
+  /** Mesmo raciocínio p/ notificação, ao tocar "Ligar aviso dia 30" no estoque. */
+  public static String acaoNotificacao(boolean temPermissao,boolean jaPediu,
+      boolean androidMostraPedido,int sdk){
+    if(sdk<33||temPermissao) return "ligado";
+    if(jaPediu&&!androidMostraPedido) return "configuracoes";
+    return "pedir"; }
+
+  public static final class Comando{
+    public String tipo="ADICIONAR"; public String nome=""; public String marca=""; public int qtd=1; public String unidade="";
+    public long precoUnit=0; public Long total=null; public boolean porPeso=false;
+    public int pesoGramas=0; public long precoKg=0; public boolean infiltrado=false;
+    public int meta=-1; // estoque: "tenho 3 creme de leite, meta 6"
+    public long subtotal(){ return Logica.subtotal(qtd,precoUnit,total,porPeso,pesoGramas,precoKg); }
+    public String resumo(){ if("FALTANTE".equals(tipo)) return nome+" → próxima lista";
+      if("FALTA_CASA".equals(tipo)) return nome+" → falta em casa 🏠";
+      if("LIMITE".equals(tipo)) return "Limite agora é "+fmt(total==null?0:total);
+      if("MERCADO".equals(tipo)) return "Local da compra: "+nome;
+      if("ESTOQUE".equals(tipo)) return "No armário: "+qtd+"× "+nomeComMarca(nome,marca)+" \uD83D\uDDC4";
+      if("BAIXA_ESTOQUE".equals(tipo)) return "Baixa no armário: −"+qtd+"× "+nomeComMarca(nome,marca)+" \uD83D\uDDC4";
+      if("META".equals(tipo)) return "Meta de "+nome+": "+qtd;
+      if("MINIMO".equals(tipo)) return "Mínimo de "+nome+": "+qtd;
+      if("RECEITA".equals(tipo)) return "Receita: "+nome+" \uD83C\uDF73";
+      if("MODO_COMPRAS".equals(tipo)) return "Modo compras ligado \uD83D\uDED2";
+      if("FIM_COMPRAS".equals(tipo)) return "Compras terminadas \u2713";
+      if("MARCA".equals(tipo)) return "Marca: "+marca;
+      String rotulo=nomeComMarca(nome,marca);
+      if(porPeso) return rotulo+" "+pesoGramas+" g × "+fmt(precoKg)+"/kg = "+fmt(subtotal());
+      if(total!=null) return qtd+"× "+rotulo+" = "+fmt(total)+" (total)";
+      if(precoUnit>0) return qtd+"× "+rotulo+" — "+fmt(precoUnit)+" cada = "+fmt(subtotal());
+      return qtd+"× "+rotulo; }
+  }
+  // ---- desempenho ao toque (Su 15/12/2026: "demorando pra responder
+  // ao toque"): Normalizer+regex por chamada era o maior custo de cada
+  // redesenho (milhares de semAcento/nomePadrao por tela). Cache com
+  // teto: nome repetido sai do mapa, sem mudar nenhum resultado.
+  static final Pattern MARCAS_ACENTO=Pattern.compile("\\p{M}");
+  static final Pattern ESPACOS=Pattern.compile("\\s+");
+  static final java.util.concurrent.ConcurrentHashMap<String,String>
+    CACHE_SEM_ACENTO=new java.util.concurrent.ConcurrentHashMap<>(),
+    CACHE_NOME=new java.util.concurrent.ConcurrentHashMap<>(),
+    CACHE_MARCA=new java.util.concurrent.ConcurrentHashMap<>();
+  static final java.util.concurrent.ConcurrentHashMap<String,String[]>
+    CACHE_ITEM_NOTA=new java.util.concurrent.ConcurrentHashMap<>();
+  static <V> V doCache(java.util.concurrent.ConcurrentHashMap<String,V> cache,
+      String chave,java.util.function.Supplier<V> calcula){
+    V v=cache.get(chave); if(v!=null)return v;
+    v=calcula.get();
+    if(cache.size()>4000)cache.clear(); // teto: nunca cresce sem fim
+    cache.put(chave,v); return v; }
+  static String semAcento(String s){ return doCache(CACHE_SEM_ACENTO,s,
+    ()->MARCAS_ACENTO.matcher(Normalizer.normalize(
+      s.toLowerCase(Locale.ROOT),Normalizer.Form.NFD)).replaceAll("")); }
+  static final Map<String,Integer> NUM=new HashMap<>();
+  static{ String[] w={"zero","um","dois","tres","quatro","cinco","seis","sete","oito","nove","dez","onze","doze","treze","quatorze","catorze","quinze","dezesseis","dezessete","dezoito","dezenove","vinte","trinta","quarenta","cinquenta","sessenta","setenta","oitenta","noventa","cem"};
+    int[] v={0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,14,15,16,17,18,19,20,30,40,50,60,70,80,90,100};
+    for(int i=0;i<w.length;i++)NUM.put(w[i],v[i]); NUM.put("uma",1); NUM.put("duas",2); }
+  /** Lê número por extenso no início dos tokens; retorna {valor, tokensConsumidos} ou null. */
+  static int[] numeroExtenso(String[] t,int i){ if(i>=t.length||!NUM.containsKey(t[i]))return null;
+    int val=NUM.get(t[i]); int n=1;
+    if(val>=20&&val<100&&i+2<t.length&&t[i+1].equals("e")&&NUM.containsKey(t[i+2])&&NUM.get(t[i+2])<10){val+=NUM.get(t[i+2]);n=3;}
+    return new int[]{val,n}; }
+
+  static int numeroPalavra(String p){
+    switch(p){ case "um": case "uma": return 1; case "dois": case "duas": return 2;
+      case "tres": return 3; case "quatro": return 4; case "cinco": return 5;
+      case "seis": return 6; case "sete": return 7; case "oito": return 8;
+      case "nove": return 9; case "dez": return 10; case "onze": return 11;
+      case "doze": return 12; default: return 1; } }
+  /** Nome falado -> nome + marca no comando ("cafe caboclo" -> Cafe/Caboclo). */
+  static void aplicarMarca(Comando c,String nomeBruto){
+    String[] em=extrairMarca(nomeBruto); c.nome=em[0]; c.marca=em[1]; }
+  public static Comando interpretar(String fraseOriginal){
+    Comando c=new Comando(); if(fraseOriginal==null) return c;
+    String s=" "+semAcento(fraseOriginal).replaceAll("[.!?;]"," ").replaceAll("\\s+"," ").trim()+" ";
+    s=s.replaceFirst("^\\s*(muse|muze|musi)[,\\s]+",""); s=s.trim();
+    s=s.replaceFirst("^anota ai[:,\\s]+",""); s=s.replaceFirst("^(muse|muze|musi)[,\\s]+","");
+    // fonetica de mercado: "olhos de soja" ouvido = oleo de soja (nunca olhos)
+    s=s.replaceAll("\\bolhos? de (soja|girassol|milho|canola)\\b","oleo de $1")
+       .replaceAll("\\bolhos? composto\\b","oleo composto");
+    if(s.startsWith("infiltrado")){c.infiltrado=true;c.tipo="PEGUEI";s=s.replaceFirst("^infiltrado[:,\\s]*","");}
+    // resposta a "qual a marca?": "marca caboclo" / "e caboclo" nao; so explicito
+    Matcher mmarca=Pattern.compile("^(?:a\\s+)?marca\\s+(?:e\\s+|eh\\s+)?(.+)$").matcher(s);
+    if(mmarca.matches()){ c.tipo="MARCA"; c.marca=marcaPadrao(mmarca.group(1));
+      c.nome="Marca"; return c; }
+    // modo compras: "cheguei no mercado, vamos fazer compras" / "terminei as compras"
+    if(s.matches(".*\\b(cheguei|chegamos|estou|to|tou)\\b.*\\bmercado\\b.*")
+        ||s.contains("vamos fazer compras")||s.contains("modo compras")
+        ||s.contains("comecar as compras")||s.contains("comecar a comprar")){
+      c.tipo="MODO_COMPRAS"; c.nome="Modo compras"; return c; }
+    if(s.matches(".*\\b(terminei|acabei|finalizei|encerrei)\\b.*\\b(compras|compra|mercado)\\b.*")
+        ||s.contains("fim das compras")){
+      c.tipo="FIM_COMPRAS"; c.nome="Fim das compras"; return c; }
+
+
+    // estoque com meta na mesma frase: "tenho 3 creme de leite, meta 6"
+    int metaVoz=-1;
+    Matcher mmetaVoz=Pattern.compile("^(.*?)\\s*,?\\s*meta\\s+(?:de\\s+)?(\\d+|um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze)\\s*$").matcher(s);
+    if(mmetaVoz.matches()&&(mmetaVoz.group(1).startsWith("tenho")||mmetaVoz.group(1).startsWith("temos")
+        ||mmetaVoz.group(1).startsWith("sobrou")||mmetaVoz.group(1).startsWith("sobraram"))){
+      String mv=mmetaVoz.group(2);
+      metaVoz=mv.matches("\\d+")?Integer.parseInt(mv):numeroPalavra(mv);
+      s=mmetaVoz.group(1).trim(); }
+    // estoque do armario: "tenho 3 creme de leite" / "meta do molho e 10"
+    Matcher mmeta=Pattern.compile("^meta\\s+(?:do|da|de|dos|das)?\\s*(.+?)\\s+(?:e|eh|de)?\\s*(\\d+)\\s*$").matcher(s);
+    if(s.startsWith("meta")&&mmeta.matches()){ c.tipo="META";
+      aplicarMarca(c,mmeta.group(1)); c.qtd=Integer.parseInt(mmeta.group(2)); return c; }
+    // minimo = alerta de acabando (Su 16/12/2026): "minimo do papel toalha e 1"
+    Matcher mmin=Pattern.compile("^(?:estoque\\s+)?minimo\\s+(?:do|da|de|dos|das)?\\s*(.+?)\\s+(?:e|eh|de)?\\s*(\\d+)\\s*$").matcher(s);
+    if(s.contains("minimo")&&mmin.matches()){ c.tipo="MINIMO";
+      aplicarMarca(c,mmin.group(1)); c.qtd=Integer.parseInt(mmin.group(2)); return c; }
+    // "tenho oito molho" -> numero por extenso vira digito
+    Matcher mext=Pattern.compile("^(tenho|temos|sobrou|sobraram)\\s+(um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze)\\s+(.+)$").matcher(s);
+    if(mext.matches()){ c.tipo="ESTOQUE";
+      c.qtd=numeroPalavra(mext.group(2)); c.meta=metaVoz;
+      aplicarMarca(c,mext.group(3)); return c; }
+    Matcher mest=Pattern.compile("^(?:tenho|temos|sobrou|sobraram)\\s+(\\d+)\\s+(?:pacotes?|caixas?|unidades?|latas?|garrafas?|sacos?)?\\s*(?:de\\s+)?(.+)$").matcher(s);
+    if(mest.matches()){ c.tipo="ESTOQUE"; c.qtd=Integer.parseInt(mest.group(1)); c.meta=metaVoz;
+      aplicarMarca(c,mest.group(2)); return c; }
+    Matcher mest2=Pattern.compile("^(?:tenho|temos)\\s+(?:um|uma)\\s+(.+)$").matcher(s);
+    if(mest2.matches()){ c.tipo="ESTOQUE"; c.qtd=1; c.meta=metaVoz;
+      aplicarMarca(c,mest2.group(1)); return c; }
+    // baixa do estoque (fluxo da Su: "sempre que eu usar alguma coisa
+    // do estoque eu vou te falar Muse usei tal coisa, voce vai la no
+    // estoque e da baixa"): "usei 1 molho de tomate",
+    // "usei o ultimo cafe", "usei dois pacotes de cafe caboclo"
+    Matcher muso=Pattern.compile("^(?:usei|usamos|gastei|gastamos|abri|abrimos)\\s+(.+)$").matcher(s);
+    if(muso.matches()){ c.tipo="BAIXA_ESTOQUE"; String resto=muso.group(1).trim();
+      resto=resto.replaceFirst("^(?:o |a )?(?:ultimo|ultima)\\s+","");
+      resto=resto.replaceFirst("^(?:o |a )","");
+      Matcher mq=Pattern.compile("^(\\d+|um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez)\\s+(?:pacotes?|caixas?|unidades?|latas?|garrafas?|sacos?|potes?)?\\s*(?:de\\s+)?(.+)$").matcher(resto);
+      if(mq.matches()){ String q=mq.group(1);
+        c.qtd=q.matches("\\d+")?Integer.parseInt(q):numeroPalavra(q);
+        resto=mq.group(2); }
+      aplicarMarca(c,resto); return c; }
+    // receita por voz: "quero fazer bife a parmegiana"
+    Matcher mr=Pattern.compile("^(?:quero fazer|vou fazer|receita de|receita do|receita da|fazer)\\s+(.+)$").matcher(s);
+    if(mr.matches()){ c.tipo="RECEITA"; c.nome=capitalizar(mr.group(1).trim()); return c; }
+    // local da compra por voz (nao anota item): "compra no Assai",
+    // "local da compra: Atacadao", "estou no Assai", "mercado Assai"
+    Matcher mm=Pattern.compile("^(?:local da compra|local|mercado|no mercado|fechei no|fechei na|compra no|compra na|comprando no|comprando na|estou no|estou na|to no|to na|tou no|tou na|fui no|fui na|vou no|vou na)\\s*(?:e\\s+|eh\\s+)?(?:o\\s+|a\\s+)?(.+)$").matcher(s);
+    if(mm.matches()&&!mm.group(1).trim().isEmpty()){ c.tipo="MERCADO";
+      c.nome=capitalizarLocal(mm.group(1)); return c; }
+    // limite por voz: "meu limite agora e 400 reais" / "aumenta meu limite pra 350"
+    Matcher ml=Pattern.compile(".*\\blimite\\b.*?(\\d+)(?:[,.](\\d{2}))?\\s*(?:reais|real)?\\s*$").matcher(s);
+    if(s.contains("limite")&&ml.matches()){ c.tipo="LIMITE";
+      c.total=Long.parseLong(ml.group(1))*100+(ml.group(2)==null?0:Long.parseLong(ml.group(2)));
+      c.nome="Limite"; return c; }
+    // falta em casa: "acabou o cafe" / "falta detergente em casa" / "ta faltando acucar"
+    Matcher mfc=Pattern.compile("^(?:acabou|terminou|falta|faltando|ta faltando|esta faltando|estamos sem|to sem|ficamos sem)\\s+(?:o |a |os |as )?(.+?)(?:\\s+em casa)?$").matcher(s);
+    if(mfc.matches()){ c.tipo="FALTA_CASA"; String resto=mfc.group(1).trim();
+      Matcher mq=Pattern.compile("^(\\d+)\\s+(?:pacotes?|caixas?|unidades?|latas?|garrafas?|sacos?)?\\s*(?:de\\s+)?(.+)$").matcher(resto);
+      if(mq.matches()){ c.qtd=Integer.parseInt(mq.group(1)); resto=mq.group(2); }
+      aplicarMarca(c,resto); return c; }
+    // faltante
+    Matcher mf=Pattern.compile("^(?:muse\\s+)?nao tem\\s+(?:o |a |os |as )?(.+)$").matcher(s);
+    Matcher md=Pattern.compile("^deixa\\s+(?:o |a )?(.+?)\\s+(?:pra|para) (?:a )?proxima.*$").matcher(s);
+    if(mf.matches()){c.tipo="FALTANTE";aplicarMarca(c,mf.group(1));return c;}
+    if(md.matches()){c.tipo="FALTANTE";aplicarMarca(c,md.group(1));return c;}
+    boolean peguei=s.matches(".*\\b(peguei|comprei|pegando)\\b.*");
+    s=s.replaceAll("\\b(peguei|comprei|adiciona|adicionar|coloca|anota|anotar|poe)\\b"," ").replaceAll("\\s+"," ").trim();
+    // peso
+    Matcher mp=Pattern.compile("^(meio quilo|meia|\\d+\\s*gramas?|\\d+(?:,\\d+)?\\s*quilos?|um quilo)\\s+de\\s+(.+)$").matcher(s);
+    if(mp.matches()){ c.porPeso=true;c.tipo="PEGUEI"; String p=mp.group(1); String resto=mp.group(2);
+      if(p.startsWith("meio")||p.startsWith("meia"))c.pesoGramas=500;
+      else if(p.contains("grama"))c.pesoGramas=Integer.parseInt(p.replaceAll("\\D",""));
+      else if(p.startsWith("um"))c.pesoGramas=1000;
+      else c.pesoGramas=(int)Math.round(Double.parseDouble(p.replaceAll("[^0-9,]","").replace(",","."))*1000);
+      long[] pr=extrairPreco(resto); if(pr!=null){c.precoKg=pr[0]; resto=resto.substring(0,(int)pr[1]);}
+      aplicarMarca(c,resto); return c; }
+    // preço (cláusula final)
+    long[] pr=extrairPreco(s); String resto=s;
+    if(pr!=null){ resto=s.substring(0,(int)pr[1]).trim();
+      String cauda=s.substring((int)pr[1]);
+      if(cauda.contains("total")) c.total=pr[0]; else c.precoUnit=pr[0];
+      c.tipo="PEGUEI"; }
+    else if(peguei) c.tipo="PEGUEI";
+    // quantidade + unidade + nome
+    String[] t=resto.split("\\s+"); int i=0;
+    if(t.length>0&&t[0].matches("\\d+")){c.qtd=Integer.parseInt(t[0]);i=1;}
+    else { int[] n=numeroExtenso(t,0); if(n!=null&&t.length>n[1]){c.qtd=n[0];i=n[1];} }
+    Set<String> unidades=new HashSet<>(Arrays.asList("pacote","pacotes","caixa","caixas","unidade","unidades","lata","latas","garrafa","garrafas","saco","sacos","pote","potes","vidro","vidros","bandeja","bandejas","duzia","duzias"));
+    if(i<t.length&&unidades.contains(t[i])){c.unidade=t[i].replaceAll("s$","");i++; if(i<t.length&&t[i].equals("de"))i++;}
+    StringBuilder nome=new StringBuilder(); for(;i<t.length;i++){if(nome.length()>0)nome.append(' ');nome.append(t[i]);}
+    aplicarMarca(c,nome.toString());
+    return c;
+  }
+  /** Voz com contexto da tela aberta: no Estoque, item falado sem "tenho"
+      e sem preco e levantamento do armario (nao vai pra lista mensal);
+      na Falta, item falado e falta em casa. Comando explicito manda. */
+  public static Comando interpretarNaTela(String frase,String tela){
+    Comando c=interpretar(frase);
+    if("ADICIONAR".equals(c.tipo)&&!c.nome.isEmpty()){
+      if("estoque".equals(tela)) c.tipo="ESTOQUE";
+      else if("falta".equals(tela)) c.tipo="FALTA_CASA"; }
+    return c; }
+  static String limparNome(String n){ return n.replaceAll("\\b(por|a|cada|no total|o quilo|reais|real|centavos)\\b.*$","")
+      .replaceAll("[,]+$","").replaceAll("\\s+"," ").trim()
+      .replaceFirst("^(o|a|os|as)\\s+",""); }
+  static final Map<String,String> ACENTOS=new HashMap<>();
+  static{ ACENTOS.put("cafe","café");ACENTOS.put("feijao","feijão");ACENTOS.put("sabao","sabão");ACENTOS.put("acucar","açúcar");
+    ACENTOS.put("oleo","óleo");ACENTOS.put("pao","pão");ACENTOS.put("limao","limão");ACENTOS.put("mamao","mamão");
+    ACENTOS.put("maca","maçã");ACENTOS.put("po","pó");ACENTOS.put("maracuja","maracujá");ACENTOS.put("guarana","guaraná"); ACENTOS.put("assai","Assaí"); ACENTOS.put("atacadao","Atacadão");
+    ACENTOS.put("mercadinho","mercadinho"); ACENTOS.put("macarrao","macarrão");
+    ACENTOS.put("sazon","sazón"); ACENTOS.put("fuba","fubá"); ACENTOS.put("solido","sólido"); }
+  static String capitalizarLocal(String n){ n=limparNome(n).replaceAll("^[:\\s]+","").trim();
+    String[] t=n.split(" ");
+    for(int i=0;i<t.length;i++){ if(ACENTOS.containsKey(t[i]))t[i]=ACENTOS.get(t[i]);
+      if(i==0&&!t[i].isEmpty()) t[i]=Character.toUpperCase(t[i].charAt(0))+t[i].substring(1); }
+    return String.join(" ",t); }
+  /** PADRAO DE NOME (cobranca da Su: "uma coisa com letra maiuscula, outra
+      minusculas"): primeira letra maiuscula, resto como ela escreveu —
+      sem gritar tudo em maiuscula e sem quebrar marca/nome proprio com
+      maiuscula no meio ("Tang limao", "Suco de guarana"). Vale na exibicao
+      de TODAS as telas e ao arquivar item novo ditado/digitado. */
+  public static String nomePadrao(String n){
+    if(n==null)return "";
+    return doCache(CACHE_NOME,n,()->{
+      String s=ESPACOS.matcher(n).replaceAll(" ").trim(); if(s.isEmpty())return s;
+      String[] t=s.split(" ");
+      for(int i=0;i<t.length;i++){ String chave=semAcento(t[i]);
+        // palavra conhecida sem acento ganha o acento ("oleo" -> "oleo" c/ acento)
+        if(ACENTOS.containsKey(chave)
+            &&(t[i].equals(t[i].toLowerCase(Locale.ROOT))
+               ||t[i].equals(t[i].toUpperCase(Locale.ROOT))))
+          t[i]=ACENTOS.get(chave); }
+      s=String.join(" ",t);
+      return Character.toUpperCase(s.charAt(0))+s.substring(1); }); }
+  static String capitalizar(String n){ return nomePadrao(n); }
+  /** Nome canonico unico (Su 17/12/2026: "Atum / Atum solido" em
+      3 segundos): alias conhecido vira UM item so em toda tela. */
+  public static String nomeCanonico(String n){
+    String x=semAcento(n==null?"":n).trim();
+    if(x.equals("atum solido"))return "Atum";
+    if(x.equals("tempero sazon"))return "Tempero";
+    if(x.equals("requeijao cremoso"))return "Requeijão";
+    // suco em po NAO entra aqui: exibicao sem campo sabor perderia
+    // o sabor; quem renomeia e a organizacao, gravando o sabor
+    return nomePadrao(n==null?"":n); }
+
+  // ---------- MARCA (ponto da Su: oscilacao so faz sentido por item+marca) ----------
+  /** Marcas conhecidas: chave sem acento (como ela fala / como vem na nota)
+      -> marca no padrao de exibicao. Cafe Caboclo != cafe Pilao. */
+  static final Map<String,String> MARCAS=new LinkedHashMap<>();
+  static{ String[][] pares={
+    {"assai chef","Assaí Chef"},{"dom pedro","Dom Pedro"},{"d pedro","Dom Pedro"},
+    {"oral b","Oral-B"},{"oral-b","Oral-B"},{"3 coracoes","3 Corações"},
+    {"tres coracoes","3 Corações"},{"hellmanns","Hellmann's"},{"hellmann's","Hellmann's"},
+    {"gomes da costa","Gomes da Costa"},{"robinson crusoe","Robinson Crusoe"},{"tio joao","Tio João"},{"prato fino","Prato Fino"},
+    {"broto legal","Broto Legal"},{"dona benta","Dona Benta"},{"close up","Close-Up"},
+    {"caboclo","Caboclo"},{"caboc","Caboclo"},{"pilao","Pilão"},{"melitta","Melitta"},
+    {"camil","Camil"},{"predilecta","Predilecta"},{"predilect","Predilecta"},
+    {"predileta","Predilecta"},{"heinz","Heinz"},{"downy","Downy"},{"vigor","Vigor"},
+    {"yoki","Yoki"},{"panco","Panco"},{"albany","Albany"},{"limpol","Limpol"},
+    {"vitaliv","Vitaliv"},{"ipanema","Ipanema"},{"saboroso","Saboroso"},{"hyris","Hyris"},
+    {"lipex","Lipex"},{"mid","Mid"},{"tang","Tang"},{"sazon","Sazón"},{"qualy","Qualy"},
+    {"supreme","Supreme"},{"nestle","Nestlé"},{"italac","Italac"},
+    {"piracanjuba","Piracanjuba"},{"elege","Elegê"},{"sadia","Sadia"},
+    {"perdigao","Perdigão"},{"seara","Seara"},{"aurora","Aurora"},{"friboi","Friboi"},
+    {"swift","Swift"},{"knorr","Knorr"},{"maggi","Maggi"},{"ajinomoto","Ajinomoto"},
+    {"renata","Renata"},{"adria","Adria"},{"urbano","Urbano"},{"kicaldo","Kicaldo"},
+    {"ype","Ypê"},{"omo","Omo"},{"ariel","Ariel"},{"brilhante","Brilhante"},
+    {"tixan","Tixan"},{"comfort","Comfort"},{"fofo","Fofo"},{"neve","Neve"},
+    {"personal","Personal"},{"palmolive","Palmolive"},{"dove","Dove"},{"nivea","Nivea"},
+    {"colgate","Colgate"},{"sorriso","Sorriso"},{"liza","Liza"},{"soya","Soya"},
+    {"concordia","Concórdia"},{"coqueiro","Coqueiro"},{"fugini","Fugini"},
+    {"elefante","Elefante"},{"hemmer","Hemmer"},{"oderich","Oderich"},
+    {"assai","Assaí"},{"atacadao","Atacadão"},{"carrefour","Carrefour"},
+    {"sol","Sol"},{"galo","Galo"},{"quero","Quero"},{"scott","Scott"},
+    {"itambe","Itambé"},{"batavo","Batavo"},{"frimesa","Frimesa"},
+    {"marilan","Marilan"},{"lider","Líder"},{"caravelas","Caravelas"},
+    {"delicia","Delícia"},{"seda","Seda"},{"johnson","Johnson"},
+    {"parmalat","Parmalat"},{"danone","Danone"},{"tirol","Tirol"},
+    {"familiar","Familiar"},{"assim","Assim"},{"suprema","Suprema"},
+    {"alvejapro","AlvejaPro"},{"itam","Itambé"},{"aur","Aurora"},
+    {"stella doro","Stella Doro"}};
+    for(String[] p:pares)MARCAS.put(p[0],p[1]); }
+  /** Marca no padrao de exibicao (conhecida ganha acento/caixa certa). */
+  public static String marcaPadrao(String marca){
+    if(marca==null)return "";
+    return doCache(CACHE_MARCA,marca,()->{
+      String m=ESPACOS.matcher(marca).replaceAll(" ").trim(); if(m.isEmpty())return "";
+      String conhecida=MARCAS.get(semAcento(m));
+      return conhecida!=null?conhecida:nomePadrao(m); }); }
+  /** "Café · Caboclo" (sem marca, so o nome). */
+  public static String nomeComMarca(String nome,String marca){
+    String n=nomePadrao(nome), m=marcaPadrao(marca);
+    if(m.isEmpty())return n;
+    if(semAcento(n).contains(semAcento(m)))return n; // "Tang limao" ja traz a marca
+    return n+" · "+m; }
+  /** Chave de referencia item+marca ("cafe|caboclo"); sem marca = so o nome. */
+  public static String chaveReferencia(String nome,String marca){
+    String m=semAcento(marcaPadrao(marca));
+    return semAcento(nomePadrao(nome))+(m.isEmpty()?"":"|"+m); }
+  public static String chaveReferencia(String nome,String marca,String tamanhoChave){
+    String base=chaveReferencia(nome,marca);
+    return tamanhoChave==null||tamanhoChave.isEmpty()?base
+      :base+"|"+tamanhoChave; }
+
+  // ---------- TAMANHO DA EMBALAGEM (Su 16/12/2026: "o de 10 e pouco
+  // e de 500 ml e o de 17 e de 1,2 l" + "vc nao pode fazer
+  // comparativo por litro, tem que comparar 500 por 500" — tamanho
+  // entra na chave; tamanho diferente e item separado, SEM delta) ---
+  /** Tamanho da embalagem na descricao da nota/nome:
+      {dimensao, base, rotulo, chave} ou {"","","",""} sem tamanho.
+      dimensao volume (base ml) | massa (base g) | un | rolo | m |
+      emb (numero solto da nota: "pouch 500", "d pedro 500"). */
+  public static String[] tamanhoEmbalagem(String texto){
+    String[] vazio={"","","",""};
+    if(texto==null)return vazio;
+    String d=" "+semAcento(texto).replaceAll("[^a-z0-9/., ]"," ")
+      .replaceAll("\\s+"," ").trim()+" ";
+    // com unidade explicita: 500ml, 1,2l, 1,4kg, 300g, 5l, 1l
+    Matcher m=Pattern.compile(
+      "(\\d+(?:[.,]\\d+)?)\\s*(kg|ml|litros?|lt|l|gr|g)\\b").matcher(d);
+    if(m.find()){
+      double valor=Double.parseDouble(m.group(1).replace(",","."));
+      String un=m.group(2);
+      if(un.equals("kg"))return tamanhoMassa(Math.round(valor*1000));
+      if(un.equals("g")||un.equals("gr"))return tamanhoMassa(Math.round(valor));
+      if(un.equals("ml"))return tamanhoVolume(Math.round(valor));
+      return tamanhoVolume(Math.round(valor*1000)); }
+    // contagem: c/12, lv4pg3 (leve 4), c75 (hastes), 2r (rolos), 30m
+    m=Pattern.compile("\\bc/(\\d+)\\b").matcher(d);
+    if(m.find())return tamanhoContagem("un",Long.parseLong(m.group(1)),"un");
+    m=Pattern.compile("\\blv(\\d+)pg\\d+\\b").matcher(d);
+    if(m.find())return tamanhoContagem("un",Long.parseLong(m.group(1)),"un");
+    m=Pattern.compile("\\b(\\d+)\\s*r\\b").matcher(d);
+    if(m.find())return tamanhoContagem("rolo",Long.parseLong(m.group(1)),"rolos");
+    m=Pattern.compile("\\b(\\d+(?:[.,]\\d+)?)\\s*m\\b").matcher(d);
+    if(m.find()){
+      double valor=Double.parseDouble(m.group(1).replace(",","."));
+      String rotulo=fmtQuantidade(valor)+" m";
+      return new String[]{"m",String.valueOf(Math.round(valor*100)),
+        rotulo,"m:"+Math.round(valor*100)}; }
+    m=Pattern.compile("\\b(\\d+)\\s*(?:un|unidades?)\\b").matcher(d);
+    if(m.find())return tamanhoContagem("un",Long.parseLong(m.group(1)),"un");
+    m=Pattern.compile("\\bc(\\d{2,})\\b").matcher(d);
+    if(m.find())return tamanhoContagem("un",Long.parseLong(m.group(1)),"un");
+    // numero solto de embalagem (50..5000): "cafe caboc pouch 500",
+    // "ol misto d pedro 500", "l po itam sc 400 int"
+    for(String tok:d.trim().split(" ")){
+      if(tok.matches("\\d{2,4}")){
+        long valor=Long.parseLong(tok);
+        if(valor>=50&&valor<=5000)
+          return new String[]{"emb",String.valueOf(valor),
+            String.valueOf(valor),"emb:"+valor}; } }
+    return vazio; }
+  static String fmtQuantidade(double valor){
+    if(valor==Math.round(valor))return String.valueOf(Math.round(valor));
+    return String.format(Locale.ROOT,"%.1f",valor).replace(".",",")
+      .replaceAll(",0$",""); }
+  static String[] tamanhoVolume(long ml){
+    String rotulo=ml>=1000?fmtQuantidade(ml/1000.0)+" L":ml+" ml";
+    return new String[]{"volume",String.valueOf(ml),rotulo,"volume:"+ml}; }
+  static String[] tamanhoMassa(long g){
+    String rotulo=g>=1000?fmtQuantidade(g/1000.0)+" kg":g+" g";
+    return new String[]{"massa",String.valueOf(g),rotulo,"massa:"+g}; }
+  static String[] tamanhoContagem(String dim,long qtd,String rotuloUn){
+    String rotulo=qtd+" "+(qtd==1&&rotuloUn.equals("rolos")?"rolo":rotuloUn);
+    return new String[]{dim,String.valueOf(qtd),rotulo,dim+":"+qtd}; }
+  public static boolean tamanhoConhecido(String[] t){
+    return t!=null&&t.length==4&&!t[0].isEmpty(); }
+  /** Dimensoes comparaveis entre si (emb solto casa com massa/volume
+      de mesmo numero: "pouch 500" = 500 g). */
+  public static boolean tamanhosCompativeis(String[] a,String[] b){
+    if(!tamanhoConhecido(a)||!tamanhoConhecido(b))return false;
+    if(a[0].equals(b[0]))return true;
+    return (a[0].equals("emb")&&(b[0].equals("massa")||b[0].equals("volume")))
+      ||(b[0].equals("emb")&&(a[0].equals("massa")||a[0].equals("volume"))); }
+  public static boolean mesmoTamanho(String[] a,String[] b){
+    return tamanhosCompativeis(a,b)&&a[1].equals(b[1]); }
+  /** Chaves de tamanho iguais ("volume:500" x "volume:500";
+      "emb:500" casa com "massa:500"/"volume:500"). */
+  public static boolean mesmoTamanhoChave(String a,String b){
+    if(a==null||b==null||a.isEmpty()||b.isEmpty())return false;
+    String[] pa=a.split(":"),pb=b.split(":");
+    return pa.length==2&&pb.length==2&&pa[1].equals(pb[1])
+      &&(pa[0].equals(pb[0])||pa[0].equals("emb")||pb[0].equals("emb")); }
+  /** Extrai marca conhecida do FIM do nome falado ("cafe caboclo" ->
+      {"Café","Caboclo"}; "molho predilecta" -> {"Molho","Predilecta"}).
+      Marca no comeco nao sai ("Tang limao", "Sazon nordeste" ficam).
+      Sem marca conhecida: {nomePadrao, ""}. */
+  public static String[] extrairMarca(String nomeFalado){
+    String n=limparNome(semAcento(nomeFalado==null?"":nomeFalado));
+    if(n.isEmpty())return new String[]{"",""};
+    // "cafe marca pilao" / "cafe da marca pilao": marca explicita, qualquer uma
+    Matcher mm=Pattern.compile("^(.+?)\\s+(?:da\\s+)?marca\\s+(.+)$").matcher(n);
+    if(mm.matches())return new String[]{nomePadrao(mm.group(1)),marcaPadrao(mm.group(2))};
+    String[] t=n.split(" ");
+    // marca de 2-3 palavras no fim primeiro ("oleo composto dom pedro")
+    for(int tam=Math.min(3,t.length-1);tam>=1;tam--){
+      StringBuilder cand=new StringBuilder();
+      for(int k=t.length-tam;k<t.length;k++){ if(cand.length()>0)cand.append(' '); cand.append(t[k]); }
+      String marca=MARCAS.get(cand.toString());
+      if(marca!=null){
+        StringBuilder resto=new StringBuilder();
+        for(int k=0;k<t.length-tam;k++){ if(resto.length()>0)resto.append(' '); resto.append(t[k]); }
+        String item=aliasItem(resto.toString());
+        if(!item.isEmpty())return new String[]{item,marca};
+      } }
+    return new String[]{aliasItem(n),""};
+  }
+  /** Nome limpo vindo da base de codigo de barras: a base devolve a
+      descricao crua da embalagem ("Molho de tomate tradicional stella
+      doro sache 300g", marca STELLA DORO) e isso entrava como item
+      NOVO duplicado no estoque (Su 16/12/2026). Tira marca, tamanho e
+      embalagem do nome; marca/tamanho moram nos campos deles. */
+  public static String nomeProdutoLimpo(String nome,String marca){
+    String[] toks=ESPACOS.matcher(nome==null?"":nome)
+      .replaceAll(" ").trim().split(" ");
+    String[] marcaToks=semAcento(marcaPadrao(marca==null?"":marca))
+      .trim().split(" ");
+    java.util.List<String> fora=new java.util.ArrayList<>();
+    for(int i=0;i<toks.length;i++){
+      String chave=semAcento(toks[i]).replaceAll("[^a-z0-9/]","");
+      boolean ehMarca=false;
+      if(marcaToks.length>0&&!marcaToks[0].isEmpty()
+          &&i+marcaToks.length<=toks.length){
+        ehMarca=true;
+        for(int j=0;j<marcaToks.length;j++)
+          if(!semAcento(toks[i+j]).replaceAll("[^a-z0-9/]","")
+              .equals(marcaToks[j]))ehMarca=false;
+        if(ehMarca){ i+=marcaToks.length-1; continue; } }
+      if(chave.matches("\\d+(?:[.,]\\d+)?(kg|g|gr|ml|l|un|rolos?|folhas?)?")
+          &&(chave.matches(".*[a-z].*")||i==toks.length-1))continue;
+      if(chave.matches("kg|g|gr|ml|l|un|sache|pacote|pct|embalagem|tradicional"))
+        continue;
+      if(!toks[i].isEmpty())fora.add(toks[i]); }
+    // marca conhecida no fim tambem sai
+    String[] em=extrairMarca(String.join(" ",fora));
+    String limpo=!em[1].isEmpty()&&!em[0].isEmpty()?em[0]
+      :String.join(" ",fora);
+    String chaveLimpo=semAcento(limpo);
+    if(chaveLimpo.equals("molho")||chaveLimpo.startsWith("molho de tomate"))
+      return "Molho de tomate";
+    // base leu "Refresco em po guanana" (Tang): e o Suco em po dela,
+    // sabor guaraná dentro (Su 16/12/2026)
+    if(chaveLimpo.startsWith("refresco em po")
+        ||chaveLimpo.startsWith("suco em po"))
+      return "Suco em pó";
+    // base leu "Requeijao cremoso": e o Requeijao dela, nao item
+    // novo duplicado (Su 16/12/2026)
+    if(chaveLimpo.startsWith("requeijao"))return "Requeijão";
+    if(chaveLimpo.startsWith("atum"))return "Atum";
+    return nomeCanonico(limpo); }
+  /** Sabor do suco em po no nome cru da base ("guanana" e erro da
+      base p/ guaraná). "" se nao e suco em po / sem sabor conhecido. */
+  public static String saborSucoEmPo(String nome){
+    String n=" "+semAcento(nome==null?"":nome)+" ";
+    if(!n.contains("refresco em po")&&!n.contains("suco em po")
+        &&!n.contains("suco tang")&&!n.contains("ref tang")
+        &&!n.contains("refresco mid")&&!n.contains("suco mid")
+        &&!n.contains("tang ")&&!n.contains("suco de ")
+        &&!n.contains("suco baunilha"))return "";
+    if(n.contains("baunilha")||n.contains("baun"))return "baunilha e limão";
+    if(n.contains("maracuja"))return "maracujá";
+    if(n.contains("guarana")||n.contains("guanana"))return "guaraná";
+    if(n.contains("limao"))return "limão";
+    if(n.contains(" uva"))return "uva";
+    return ""; }
+  /** Apelido falado -> item da lista dela ("molho" -> "Molho de tomate"). */
+  static String aliasItem(String n){
+    if(n.equals("molho"))return "Molho de tomate";
+    if(n.equals("pasta"))return "Pasta de dente";
+    if(n.equals("papel"))return "Papel higiênico";
+    if(n.equals("atum solido"))return "Atum";
+    if(n.equals("tempero sazon"))return "Tempero";
+    if(n.equals("requeijao cremoso"))return "Requeijão";
+    return nomePadrao(n); }
+  /** Descricao da nota NFC-e -> {item, marca}. So marca que a descricao
+      diz com seguranca; truncamento incerto (TIX, ROBS, KITCHEN) fica sem
+      marca em vez de inventar. */
+  public static String[] itemMarcaDaNota(String descricao){
+    // cache: redesenho consulta a mesma descricao dezenas de vezes;
+    // devolve copia pra ninguem alterar o guardado
+    return doCache(CACHE_ITEM_NOTA,descricao==null?"":descricao,
+      ()->itemMarcaDaNotaSemCache(descricao)).clone(); }
+  static String[] itemMarcaDaNotaSemCache(String descricao){
+    String d=" "+ESPACOS.matcher(semAcento(descricao==null?"":descricao)
+      .replaceAll("[^a-z0-9/ ]"," ")).replaceAll(" ").trim()+" ";
+    String[][] regras={ // trecho na nota -> item, marca
+      {" suc aur int","Suco de uva integral","Aurora"},
+      {" l po itam","Leite em pó","Itambé"},
+      {" esp m uso ype","Esponja multiuso","Ypê"},
+      {" p h fam","Papel higiênico","Familiar"},
+      {" t man assim","Tira-manchas","Assim"},
+      {" hast cot johnson","Hastes de algodão","Johnson"},
+      {" alvejapro","Alvejante percarbonato","AlvejaPro"},
+      {" feirinha plast","Feirinha plástica",""},
+      {" agua sanit suprem","Água sanitária","Suprema"},
+      {" cafe caboc","Café","Caboclo"},{" mac camil","Macarrão","Camil"},
+      {" m tom predilect","Molho de tomate","Predilecta"},
+      {" amac downy","Amaciante","Downy"},{" amac dow","Amaciante","Downy"},
+      {" amaciante downy","Amaciante","Downy"},
+      {" lte int lider","Leite integral","Líder"},{" leite lider","Leite","Líder"},
+      {" bisc mante mari","Biscoito de manteiga","Marilan"},
+      {" sbt flo ype","Sabonete","Ypê"},{" sabonete ype","Sabonete","Ypê"},
+      {" ol sj soya","Óleo de soja","Soya"},
+      {" ac ref caravelas","Açúcar refinado","Caravelas"},
+      {" marg delicia","Margarina","Delícia"},
+      {" sh seda","Shampoo","Seda"},{" l r omo","Sabão em pó","Omo"},
+      {" maione heinz","Maionese","Heinz"},
+      {" req vigor","Requeijão","Vigor"},
+      {" arroz assai","Arroz","Assaí Chef"},{" ac ref assai","Açúcar","Assaí Chef"},
+      {" lt int assai","Leite","Assaí Chef"},{" suco assai","Suco","Assaí"},
+      {" bat palha assai","Batata palha","Assaí"},
+      {" feij","Feijão",""},{" saboroso","Feijão","Saboroso"},
+      {" p hig hyris","Papel higiênico","Hyris"},
+      {" cr oral b","Pasta de dente","Oral-B"},
+      {" blo lipex","Bloco sanitário","Lipex"},
+      {" sbt albany","Sabonete","Albany"},
+      {" lv ro po","Sabão em pó",""},
+      {" det limpol","Detergente","Limpol"},
+      {" ol sj vitaliv","Óleo","Vitaliv"},
+      {" ol misto d pedro","Óleo composto","Dom Pedro"},
+      {" ref mid maracuja","Suco de maracujá","Mid"},
+      {" mid maracuja","Suco de maracujá","Mid"},
+      {" ref mid baun","Suco baunilha e limão","Mid"},
+      {" mid baun","Suco baunilha e limão","Mid"},
+      {" ref tang limao","Suco Tang limão","Tang"},
+      {" tang limao","Suco Tang limão","Tang"},
+      {" ref tang guarana","Suco Tang guaraná","Tang"},
+      {" tang guarana","Suco Tang guaraná","Tang"},
+      {" ref tang uva","Suco Tang uva","Tang"},
+      {" tang uva","Suco Tang uva","Tang"},
+      {" ref tang ","Suco Tang","Tang"},
+      {" parm ipanema","Queijo ralado","Ipanema"},
+      {" sazon nordeste","Tempero Sazón nordeste","Ajinomoto"},
+      {" sazon","Tempero Sazón","Ajinomoto"},
+      {" milho pip yoki","Milho de pipoca","Yoki"},{" fuba","Fubá",""},{" fuba mim yoki","Fubá","Yoki"},{" fuba yoki","Fubá","Yoki"},
+      {" pao forma panco","Pão de forma","Panco"},
+      {" toalha kitchen","Papel toalha",""},
+      {" at sol","Atum",""},{" cenoura","Cenoura",""},
+      {" marg supreme","Margarina","Supreme"},
+      {" bisc marilan mantei","Biscoito de manteiga","Marilan"},
+      {" bisc marilan","Biscoito","Marilan"},{" bisc","Biscoito",""},
+      {" neston vit mor/pe/b","Neston vitaminas morango/pêssego/banana","Nestlé"},
+      {" neston","Neston","Nestlé"},
+      {" milho pipoca argent","Milho de pipoca argentino",""},
+      {" milho pipoca","Milho de pipoca",""},
+      {" mini salgados mix kg pad","Mini salgados mix de padaria",""},
+      {" mini salgados","Mini salgados",""}};
+    String item=null,marca="";
+    for(String[] r:regras) if(d.contains(r[0])){
+      if(item==null)item=r[1];
+      if(!r[2].isEmpty()&&marca.isEmpty())marca=r[2];
+      if(item!=null&&!marca.isEmpty())break; }
+    if(item!=null)return new String[]{item,marcaPadrao(marca)};
+    // generico: expande abreviacao comum de nota e tira unidade/peso do nome
+    String limpa=expandirAbreviacoesNota(d);
+    String[] em=extrairMarca(limpa);
+    return new String[]{em[0],em[1]};
+  }
+  /** Retorna {centavos, indiceInicioDaClausulaDePreco} ou null. */
+  static long[] extrairPreco(String s){
+    Matcher m;
+    // 20,99 / 20.99 (com ou sem por/a/virgula antes)
+    m=Pattern.compile("(?:\\bpor\\b|\\ba\\b|,)?\\s*r?\\$?\\s*(\\d+)[,.](\\d{2})\\b").matcher(s);
+    long[] achado=null; while(m.find()) achado=new long[]{Long.parseLong(m.group(1))*100+Long.parseLong(m.group(2)),m.start()};
+    if(achado!=null) return achado;
+    // por 21 e 29
+    m=Pattern.compile("\\b(?:por|a)\\s+(\\d+)\\s+e\\s+(\\d{1,2})\\b").matcher(s);
+    if(m.find()) return new long[]{Long.parseLong(m.group(1))*100+Long.parseLong(m.group(2)),m.start()};
+    // 15 reais (e 50 centavos) / 45 no total
+    m=Pattern.compile("\\b(?:por|a)?\\s*(\\d+)\\s*(?:reais|real)?\\s*(?:e\\s+(\\d{1,2})\\s*centavos?)?\\s*(?:cada|no total|o quilo)?\\s*$").matcher(s);
+    if(m.find()&&s.substring(m.start()).matches(".*(reais|real|cada|total|quilo|por|\\ba\\b).*"))
+      return new long[]{Long.parseLong(m.group(1))*100+(m.group(2)==null?0:Long.parseLong(m.group(2))),m.start()};
+    // por extenso: vinte e um reais e vinte e nove centavos
+    String[] t=s.split("\\s+");
+    for(int i=0;i<t.length;i++){ int[] n=numeroExtenso(t,i); if(n==null)continue; int j=i+n[1];
+      if(j<t.length&&(t[j].equals("reais")||t[j].equals("real"))){ long cent=n[0]*100L; j++;
+        if(j<t.length&&t[j].equals("e")){ int[] n2=numeroExtenso(t,j+1);
+          if(n2!=null&&j+1+n2[1]<t.length&&t[j+1+n2[1]].startsWith("centavo")) cent+=n2[0]; }
+        int idx=s.indexOf(t[i]); // aproxima inicio da clausula
+        int por=s.lastIndexOf("por",idx); int a=s.lastIndexOf(" a ",idx);
+        return new long[]{cent, Math.max(0,Math.max(por,a>=0?a+1:-1))}; } }
+    return null;
+  }
+  /** Casamento de item da lista pelo nome (sem acento, contem). */
+  /** Ao jogar falta na lista: se ja esta la, soma a quantidade (sem duplicar). */
+  public static int qtdAoJogar(int qtdNaLista,int qtdFalta){ return Math.max(1,qtdNaLista)+Math.max(1,qtdFalta); }
+  /** Variacao de preco em centavos (atual - referencia). */
+  public static long variacaoCentavos(long atual,long referencia){ return atual-referencia; }
+  /** Variacao percentual com 1 casa (ex.: -20.6). Referencia 0 -> 0. */
+  public static double variacaoPercentual(long atual,long referencia){
+    if(referencia<=0) return 0; return Math.round((atual-referencia)*1000.0/referencia)/10.0; }
+  public static String textoComparacao(String nome,long atual,long referencia){
+    if(referencia<=0||atual<=0) return "";
+    long dif=variacaoCentavos(atual,referencia);
+    if(dif==0) return nome+" "+fmt(atual)+" — mesmo preço da última vez";
+    String pct=String.format(java.util.Locale.ROOT,"%.1f",Math.abs(variacaoPercentual(atual,referencia))).replace(".",",");
+    return dif<0 ? nome+" "+fmt(atual)+" — última vez "+fmt(referencia)+", caiu "+fmt(-dif)+" ("+pct+"%) \uD83C\uDF89"
+                 : nome+" "+fmt(atual)+" — última vez "+fmt(referencia)+", subiu "+fmt(dif)+" ("+pct+"%) \u26A0"; }
+  public static boolean mesmoItem(String a,String b){ String x=semAcento(a).trim(),y=semAcento(b).trim();
+    return x.equals(y)||x.contains(y)||y.contains(x); }
+  public static String categoriaSugerida(String nome){ String n=semAcento(nome);
+    if(n.matches(".*\\b(detergente|sabao|amaciante|papel|sabonete|pasta de dente|desinfetante|alvejante|esponja|shampoo|condicionador|bloco sanitario)\\b.*"))return "Limpeza e higiene";
+    if(n.matches(".*\\b(queijo|mussarela|presunto|manteiga|margarina|requeijao|iogurte|creme de leite|leite condensado|leite|ovo|ovos|frango|carne|peixe|linguica|salsicha|bacon)\\b.*"))return "Frios";
+    // mercearia antes do hortifruti: suco de limao e molho de tomate sao
+    // corredor da mercearia, nao fruta/verdura (organizacao 15/12/2026)
+    if(n.matches(".*\\b(arroz|feijao|macarrao|cafe|acucar|oleo|farinha|fuba|molho|suco|tang|atum|maionese|sazon|tempero|sal|vinagre|bolacha|biscoito|pao|batata palha|pipoca)\\b.*"))return "Mercearia";
+    if(n.matches(".*\\b(banana|maca|laranja|limao|tomate|cebola|alho|cheiro verde|batata|cenoura|alface|couve|fruta|verdura|mamao|abacaxi|melancia)\\b.*"))return "Hortifruti";
+    return "Outros"; }
+  /** Emoji do item pro card visual (desenho da Su 15/12/2026: "Atum
+      Solido emoji / Acucar refinado emoji", lista escaneavel). Mapa por
+      item, reserva por categoria — nunca fica sem emoji. */
+  public static String emojiItem(String nome,String categoria){
+    String n=" "+semAcento(nome==null?"":nome)+" ";
+    String[][] mapa={
+      {"papel higienico","🧻"},{"papel toalha","🧻"},{"pasta de dente","🪥"},
+      {"bloco sanitario","🚽"},{"sabao em po","🫧"},{"sabonete","🧼"},
+      {"detergente","🧴"},{"amaciante","🧴"},{"desinfetante","🧴"},
+      {"shampoo","🧴"},{"condicionador","🧴"},{"esponja","🧽"},
+      {"atum","🐟"},{"peixe","🐟"},{"sardinha","🐟"},
+      {"arroz","🍚"},{"feijao","🫘"},{"macarrao","🍝"},{"molho de tomate","🍅"},
+      {"cafe","☕"},{"acucar","🥄"},{"bala","🍬"},{"oleo composto","🫒"},{"azeite","🫒"},{"oleo","🌻"},
+      {"fuba","🌽"},{"farinha","🌾"},{"milho","🌽"},{"pipoca","🍿"},
+      {"leite condensado","🥫"},{"creme de leite","🥛"},{"leite","🥛"},
+      {"pao","🍞"},{"queijo","🧀"},{"requeijao","🧀"},{"margarina","🧈"},
+      {"manteiga","🧈"},{"maionese","🫙"},{"sazon","🧂"},{"tempero","🧂"},
+      {"sal","🧂"},{"vinagre","🍶"},{"suco","🧃"},{"tang","🧃"},
+      {"batata palha","🍟"},{"cenoura","🥕"},{"batata","🥔"},
+      {"cebola","🧅"},{"alho","🧄"},{"tomate","🍅"},{"banana","🍌"},
+      {"maca","🍎"},{"laranja","🍊"},{"limao","🍋"},{"mamao","🍈"},
+      {"abacaxi","🍍"},{"melancia","🍉"},{"cheiro verde","🌿"},{"alface","🥬"},{"couve","🥬"},
+      {"bolacha","🍪"},{"biscoito","🍪"},{"chocolate","🍫"},
+      {"ovo","🥚"},{"frango","🍗"},{"carne","🥩"},{"presunto","🍖"},
+      {"bacon","🥓"},{"linguica","🍖"},{"salsicha","🍖"},{"iogurte","🥛"}};
+    for(String[] par:mapa)
+      if(n.contains(" "+par[0]+" "))return par[1];
+    String cat=categoria==null?"":categoria;
+    if("Hortifruti".equals(cat))return "🥬";
+    if("Frios".equals(cat))return "🧀";
+    if("Limpeza e higiene".equals(cat))return "🧼";
+    if("Mercearia".equals(cat))return "🛒";
+    return "📦"; }
+  public static String nomeComEmoji(String nome,String categoria){
+    return emojiItem(nome,categoria)+" "+nome; }
+
+  // ---------- QR do cupom (NFC-e) ----------
+  /** Extrai a chave de 44 digitos de um conteudo de QR ou texto digitado. */
+  public static String extrairChave(String texto){
+    if(texto==null) return "";
+    Matcher m=Pattern.compile("\\d{44}").matcher(texto.replaceAll("[^0-9]"," "));
+    // primeiro tenta no texto cru (URL do QR), depois so digitos (chave digitada com espacos)
+    Matcher cru=Pattern.compile("\\d{44}").matcher(texto);
+    if(cru.find()) return cru.group();
+    String digitos=texto.replaceAll("\\D","");
+    return digitos.length()>=44?digitos.substring(0,44):"";
+  }
+  public static boolean chaveValida(String chave){
+    if(chave==null||!chave.matches("\\d{44}")) return false;
+    int soma=0,peso=2;
+    for(int i=42;i>=0;i--){ soma+=(chave.charAt(i)-'0')*peso; peso=peso==9?2:peso+1; }
+    int resto=soma%11; int dv=(resto==0||resto==1)?0:11-resto;
+    return dv==(chave.charAt(43)-'0');
+  }
+  /** OCR da chave impressa (Su: "a camera podia identificar o QR
+      code ou a chave"): acha a sequencia de 44 digitos no texto lido
+      da foto, corrigindo confusoes classicas do OCR (O->0, l/I->1,
+      S->5, B->8, Z->2, G->6) e so aceita se o digito verificador
+      conferir. Se o DV nao fecha, tenta trocar UM digito por um
+      vizinho confundivel (0/8/9/6, 1/7, 3/8/9, 5/6/8...) e so aceita
+      se sobrar UMA candidata valida — nunca chuta chave. A chave nao
+      e guardada: volta pra ela conferir e confirmar. */
+  public static String extrairChaveOcr(String textoOcr){
+    if(textoOcr==null)return "";
+    String norm=textoOcr.toUpperCase(Locale.ROOT)
+      .replace('O','0').replace('Q','0').replace('D','0')
+      .replace('I','1').replace('L','1').replace('|','1')
+      .replace('Z','2').replace('S','5').replace('G','6')
+      .replace('B','8').replace('A','4');
+    // candidatos: janelas de 44 digitos dentro de sequencias longas
+    // (a chave impressa vem em grupos de 4, as vezes em 2 linhas)
+    List<String> candidatos=new ArrayList<>();
+    Matcher seq=Pattern.compile("[0-9][0-9 .\\-]{38,}[0-9]").matcher(norm);
+    while(seq.find()){
+      String digitos=seq.group().replaceAll("\\D","");
+      for(int i=0;i+44<=digitos.length();i++)
+        candidatos.add(digitos.substring(i,i+44));
+    }
+    String digitosTudo=norm.replaceAll("\\D","");
+    if(digitosTudo.length()>=44&&candidatos.isEmpty())
+      for(int i=0;i+44<=digitosTudo.length();i++)
+        candidatos.add(digitosTudo.substring(i,i+44));
+    for(String c:candidatos) if(chaveValida(c))return c;
+    // DV nao fechou: uma troca confundivel, candidata unica
+    String[][] vizinhos={{"0","8","9","6"},{"1","7"},{"2","7"},
+      {"3","8","9","5"},{"4","9"},{"5","6","8","3"},{"6","5","8","0"},
+      {"7","1"},{"8","3","9","6","0","5"},{"9","8","3","4","0"}};
+    Set<String> validas=new LinkedHashSet<>();
+    for(String c:candidatos){
+      for(int i=0;i<44;i++){
+        for(String v:vizinhos[c.charAt(i)-'0']){
+          String t=c.substring(0,i)+v+c.substring(i+1);
+          if(chaveValida(t))validas.add(t);
+        }
+      }
+      if(validas.size()>1)return "";
+    }
+    return validas.size()==1?validas.iterator().next():"";
+  }
+  /** OCR do cupom impresso (Su: "mas sempre vai ser assim???" — nao:
+      o app le sozinho as linhas "Desconto no item N - valor" da foto,
+      sem depender de leitura manual da Muse). Devolve pares
+      {numeroDoItem, centavos}, numero = posicao do item no cupom
+      (1-based, mesma ordem dos itens da nota). Partes com sobreposicao
+      repetem linhas: mesmo numero entra uma vez so. Linha de desconto
+      TOTAL (sem "item N") nunca entra — nada de ratear. */
+  public static List<long[]> extrairDescontosCupomOcr(String textoOcr){
+    List<long[]> out=new ArrayList<>();
+    if(textoOcr==null)return out;
+    String t=semAcento(textoOcr).toLowerCase(Locale.ROOT);
+    Matcher m=Pattern.compile(
+      "desconto\\s*(?:no|do|na|n[oa])?\\s*item\\s*0*(\\d{1,3})\\b[^0-9]{0,14}?(\\d{1,4}[.,]\\d{2})")
+      .matcher(t);
+    Set<Long> vistos=new HashSet<>();
+    while(m.find()){
+      long numero=Long.parseLong(m.group(1));
+      long centavos=centavosTexto(m.group(2));
+      if(numero<=0||centavos<=0||!vistos.add(numero))continue;
+      out.add(new long[]{numero,centavos});
+    }
+    return out;
+  }
+  /** Chave em grupos de 4 pra ela conferir na tela. */
+  public static String chaveAgrupada(String chave){
+    if(chave==null)return "";
+    return chave.replaceAll("(.{4})(?=.)","$1 ").trim();
+  }
+  static final Set<String> PARADAS=new HashSet<>(Arrays.asList(
+    "de","da","do","das","dos","com","sem","kg","g","gr","ml","l","un","und","pct","pacote",
+    "caixa","lata","garrafa","saco","pote","vidro","tipo","sabor"));
+  static Set<String> tokensNome(String nome){
+    Set<String> out=new HashSet<>();
+    for(String t:semAcento(nome).replaceAll("[^a-z0-9 ]"," ").split("\\s+")){
+      if(t.length()<3||PARADAS.contains(t)||t.matches("\\d+.*")) continue;
+      out.add(t);
+    }
+    return out;
+  }
+  /** Item da nota casa com item da lista? (ex.: "FEIJAO CARIOCA 1KG" x "Feijao") */
+  public static boolean casaComLista(String nomeNota,String nomeLista){
+    Set<String> nota=tokensNome(nomeNota), lista=tokensNome(nomeLista);
+    if(nota.isEmpty()||lista.isEmpty()) return false;
+    if(nota.containsAll(lista)||lista.containsAll(nota)) return true;
+    // primeiro token da lista presente na nota e pelo menos metade dos tokens
+    int comuns=0; for(String t:lista) if(nota.contains(t)) comuns++;
+    return comuns>=1 && comuns*2>=lista.size();
+  }
+  /** Nome da nota em caixa alta -> nome legivel ("FEIJAO CARIOCA 1KG" -> "Feijao carioca 1kg"). */
+  public static String nomeBonitoNota(String nome){
+    // nota vem em CAIXA ALTA: baixa tudo e aplica o padrao de nome
+    return nomePadrao(nome.trim().toLowerCase(Locale.ROOT));
+  }
+  /** Abreviacao de nota -> palavra inteira, sem inventar o que nao diz:
+      bisc->biscoito, mantei->manteiga, argent->argentino, pad->padaria,
+      vit->vitaminas, mor/pe/b->morango/pesego/banana, kg/g/ml de embalagem sai. */
+  public static String expandirAbreviacoesNota(String descricao){
+    String d=" "+semAcento(descricao==null?"":descricao)
+      .replaceAll("[^a-z0-9/ ]"," ").replaceAll("\\s+"," ").trim()+" ";
+    String[][] abrev={{" bisc "," biscoito "},{" bolacha "," bolacha "},
+      {" mantei "," manteiga "},{" manteig "," manteiga "},
+      {" argent "," argentino "},{" pad "," padaria "},
+      {" vit "," vitaminas "},{" mor/pe/b "," morango/pêssego/banana "},
+      {" morango/pe/b "," morango/pêssego/banana "},
+      {" choc "," chocolate "},{" refri "," refrigerante "},
+      {" deterg "," detergente "},{" amac "," amaciante "},
+      {" marg "," margarina "},{" req "," requeijão "},{" feij "," feijão "},
+      {" mac "," macarrão "},{" tom "," tomate "},{" hig "," higiênico "},
+      {" sbt "," sabonete "},{" det "," detergente "},{" ol "," óleo "},
+      {" ac "," açúcar "},{" lt "," leite "},{" cr "," creme "},
+      {" blo "," bloco "},{" parm "," parmesão "},{" pao "," pão "}};
+    for(String[] a:abrev) d=d.replace(a[0],a[1]);
+    d=d.replaceAll("\\b\\d+(kg|g|ml|l|un)?\\b"," ")
+       .replaceAll("\\b(kg|kgs|gr|un|pc|pct)\\b"," ")
+       .replaceAll("\\s+"," ").trim();
+    return d; }
+  /** Nome limpo de exibicao a partir da descricao crua da nota. */
+  public static String nomeLimpoNota(String descricao){
+    String[] im=itemMarcaDaNota(descricao);
+    return nomeComMarca(im[0],im[1]); }
+  /** Peso legivel: 182 -> "0,182 kg", 439 -> "0,439 kg", 1500 -> "1,500 kg". */
+  public static String fmtPesoKg(int gramas){
+    return String.format(Locale.ROOT,"%.3f",gramas/1000.0).replace(".",",")+" kg"; }
+  /** Peso em casa do jeito que ela fala: 390 -> "390 g", 1500 -> "1,500 kg". */
+  public static String fmtPesoGramas(int gramas){
+    return gramas<1000?gramas+" g":fmtPesoKg(gramas); }
+
+  // ---------- QR do cupom: consulta SEFAZ robusta (defeito 15/12) ----------
+  /** Ordem das tentativas (travamento 15/12 v1.19: Worker primeiro so
+      queimava tempo - a SEFAZ-SP recusa datacenter - e a Su via
+      "tentativas" sem sair do lugar): 1) a URL ORIGINAL do QR, do jeito
+      que veio impressa, direto do celular (foi o que funcionou na v1.17
+      e na compra do Ulisses); 2) variantes com os parametros originais
+      (versao 2 traz hash do CSC: descartar e reconstruir |3|1 pode fazer
+      a SEFAZ recusar), pipe codificado (%7C) como navegador; 3) variantes
+      so com a chave. Worker NAO entra na fila para nota de SP. */
+  public static List<String> urlsConsultaQr(String conteudo,String chave){
+    String base="https://www.nfce.fazenda.sp.gov.br";
+    List<String> urls=new ArrayList<>();
+    if(conteudo!=null){
+      String original=conteudo.trim();
+      if(original.toLowerCase(Locale.ROOT).startsWith("http")
+          &&original.contains(chave))urls.add(original); }
+    String pOriginal="";
+    if(conteudo!=null){
+      Matcher m=Pattern.compile("[?&]p=([^&\\s]+)").matcher(conteudo);
+      if(m.find()){ pOriginal=m.group(1);
+        try{ pOriginal=java.net.URLDecoder.decode(pOriginal,"UTF-8"); }
+        catch(Exception e){} } }
+    java.util.function.Consumer<String> add=u->{ if(u!=null&&!urls.contains(u))urls.add(u); };
+    java.util.function.Function<String,String> cod=p->{
+      try{ return java.net.URLEncoder.encode(p,"UTF-8"); }catch(Exception e){ return p; } };
+    if(!pOriginal.isEmpty()&&pOriginal.contains(chave)){
+      add.accept(base+"/NFCeConsultaPublica/Paginas/ConsultaQRCode.aspx?p="+cod.apply(pOriginal));
+      add.accept(base+"/qrcode?p="+cod.apply(pOriginal)); }
+    add.accept(base+"/NFCeConsultaPublica/Paginas/ConsultaQRCode.aspx?p="+cod.apply(chave+"|3|1"));
+    add.accept(base+"/qrcode?p="+cod.apply(chave+"|3|1"));
+    add.accept("https://nfce.fazenda.sp.gov.br/NFCeConsultaPublica/Paginas/ConsultaQRCode.aspx?p="+cod.apply(chave+"|3|1"));
+    return urls;
+  }
+  static String decodificarEntidadesHtml(String s){
+    if(s==null)return "";
+    String[][] ent={{"&aacute;","á"},{"&agrave;","à"},{"&acirc;","â"},{"&atilde;","ã"},
+      {"&eacute;","é"},{"&ecirc;","ê"},{"&iacute;","í"},{"&oacute;","ó"},{"&ocirc;","ô"},
+      {"&otilde;","õ"},{"&uacute;","ú"},{"&ccedil;","ç"},{"&Aacute;","Á"},{"&Acirc;","Â"},
+      {"&Atilde;","Ã"},{"&Eacute;","É"},{"&Ecirc;","Ê"},{"&Iacute;","Í"},{"&Oacute;","Ó"},
+      {"&Ocirc;","Ô"},{"&Otilde;","Õ"},{"&Uacute;","Ú"},{"&Ccedil;","Ç"},
+      {"&nbsp;"," "},{"&amp;","&"},{"&lt;","<"},{"&gt;",">"},{"&quot;","\""},{"&#39;","'"},{"&apos;","'"}};
+    for(String[] e:ent)s=s.replace(e[0],e[1]);
+    Matcher m=Pattern.compile("&#(\\d+);").matcher(s); StringBuffer sb=new StringBuffer();
+    while(m.find())m.appendReplacement(sb,
+      Matcher.quoteReplacement(String.valueOf((char)Integer.parseInt(m.group(1)))));
+    m.appendTail(sb);
+    m=Pattern.compile("&#[xX]([0-9a-fA-F]+);").matcher(sb.toString()); sb=new StringBuffer();
+    while(m.find())m.appendReplacement(sb,
+      Matcher.quoteReplacement(String.valueOf((char)Integer.parseInt(m.group(1),16))));
+    m.appendTail(sb);
+    return sb.toString();
+  }
+  static String textoDeHtml(String html){
+    if(html==null)return "";
+    return decodificarEntidadesHtml(html
+      .replaceAll("(?is)<script.*?</script>"," ")
+      .replaceAll("(?is)<style.*?</style>"," ")
+      .replaceAll("(?i)</(tr|div|p|li|h\\d|table)>","\n")
+      .replaceAll("(?i)<br\\s*/?>","\n")
+      .replaceAll("<[^>]+>"," "));
+  }
+  public static final class ItemNotaQr{
+    public String nome="",item="",marca="",codigo="",unidade="UN";
+    public int qtd=1,pesoGramas=0; public boolean porPeso=false;
+    public long precoCentavos=0,totalCentavos=0;
+    /** Desconto discriminado na nota ("Desconto no item 2 - 2,00", foto do
+        cupom da Su). Regra da Su: NUNCA ratear desconto — o que a nota nao
+        discrimina fica sem dono, no total da compra, sem mexer no preco de
+        nenhum item. totalCentavos = preco CHEIO; pago = total - desconto. */
+    public long descontoCentavos=0;
+  }
+  public static final class NotaQrInfo{
+    public String emitente="",local=""; public long data=0;
+    public List<ItemNotaQr> itens=new ArrayList<>(); public int qtdLinhas=0;
+    public long subtotalCentavos=0,descontoCentavos=0,totalCentavos=0;
+    /** Soma dos descontos que a pagina discrimina por item e a parte do
+        desconto total que ficou SEM dono. A pagina-resumo da SEFAZ-SP
+        (ConsultaQRCode) mostra Vl. Total BRUTO por item e o desconto so
+        no rodape ("Descontos R$: 11,98") — sem discriminar de qual item
+        e (conferido 15/12/2026 no cupom do Assai: completar so guardou
+        codigos e os 8,58 ficaram sem dono, sem aviso). Quem discrimina
+        e o cupom impresso ("Desconto no item N - X"). Nunca ratear. */
+    public long descontoDiscriminadoCentavos=0,descontoSemDonoCentavos=0;
+  }
+  static long centavosTexto(String s){
+    if(s==null)return 0;
+    try{ return Math.round(Double.parseDouble(
+      s.trim().replace(".","").replace(",","."))*100); }
+    catch(Exception e){ return 0; } }
+  static double numeroTexto(String s){
+    try{ return Double.parseDouble(s.trim().replace(".","").replace(",",".")); }
+    catch(Exception e){ return 0; } }
+  static String localSugeridoEmitente(String emitente){
+    String e=semAcento(emitente==null?"":emitente).toUpperCase(Locale.ROOT);
+    if(e.contains("SENDAS")||e.contains("ASSAI"))return "Assaí";
+    if(e.contains("ATACADAO"))return "Atacadão";
+    if(e.contains("CARREFOUR"))return "Carrefour";
+    if(e.contains("TENDA"))return "Tenda Atacado";
+    if(e.contains("PAO DE ACUCAR"))return "Pão de Açúcar";
+    if(e.contains("EXTRA"))return "Extra";
+    String nome=(emitente==null?"":emitente)
+      .replaceAll("(?i)\\b(LTDA|S/A|S\\.A\\.|EIRELI|ME|EPP)\\b\\.?","")
+      .replaceAll("\\s+"," ").trim();
+    return nomePadrao(nome.toLowerCase(Locale.ROOT));
+  }
+  /** Parser local da pagina da NFC-e (reserva se o Worker recusar/falhar).
+      Tolerante: entidades, codigo opcional, R$ opcional, Qtde/Qtd. */
+  public static NotaQrInfo parseNfceHtml(String html){
+    NotaQrInfo nota=new NotaQrInfo();
+    if(html==null)return nota;
+    String texto=textoDeHtml(html);
+    List<String> linhas=new ArrayList<>();
+    for(String l:texto.split("\n")){ String t=l.replaceAll("\\s+"," ").trim();
+      if(!t.isEmpty())linhas.add(t); }
+    String tudo=String.join("\n",linhas);
+    Matcher mU=Pattern.compile("(?is)id=[\"']u20[\"'][^>]*>(.*?)</div>").matcher(html);
+    if(mU.find())nota.emitente=textoDeHtml(mU.group(1)).replaceAll("\\s+"," ").trim();
+    if(nota.emitente.isEmpty()){
+      int idx=-1;
+      for(int k=0;k<linhas.size();k++)if(linhas.get(k).toUpperCase(Locale.ROOT).contains("CNPJ:")){idx=k;break;}
+      for(int k=idx-1;k>=0&&idx>=0;k--){ String l=linhas.get(k);
+        if(l.matches("(?i).*(DANFE|DOCUMENTO AUXILIAR|Consulta|NFC-e).*"))continue;
+        nota.emitente=l; break; } }
+    Matcher mD=Pattern.compile("(?i)Emiss[aã]o:\\s*(\\d{2})/(\\d{2})/(\\d{4})\\s+(\\d{2}):(\\d{2}):(\\d{2})")
+      .matcher(tudo);
+    if(mD.find()){
+      java.util.Calendar cal=java.util.Calendar.getInstance(
+        java.util.TimeZone.getTimeZone("America/Sao_Paulo"));
+      cal.set(Integer.parseInt(mD.group(3)),Integer.parseInt(mD.group(2))-1,
+        Integer.parseInt(mD.group(1)),Integer.parseInt(mD.group(4)),
+        Integer.parseInt(mD.group(5)),Integer.parseInt(mD.group(6)));
+      cal.set(java.util.Calendar.MILLISECOND,0);
+      nota.data=cal.getTimeInMillis(); }
+    // dinheiro da pagina: "21,29", "10,9", "6.599" (sem centavos) e
+    // unitario com ate 4 casas ("2,9900") — todos aparecem na SEFAZ-SP
+    String dinheiro="([0-9]{1,3}(?:\\.[0-9]{3})+(?:,[0-9]{1,4})?|[0-9]+(?:,[0-9]{1,4})?)";
+    Pattern reItem=Pattern.compile(
+      "^(.+?)\\s*(?:\\(C[oó]digo:\\s*([^)]*?)\\))?\\s*Qtd?e?\\.:\\s*([0-9.,]+)\\s*(?:UN:\\s*(\\S+))?\\s*Vl\\.\\s*Unit\\.:\\s*(?:R\\$\\s*)?"
+      +dinheiro+"\\s*(?:(?:Vl\\.|Valor do)\\s*Desconto\\s*:?\\s*(?:R\\$\\s*)?"
+      +dinheiro+"\\s*)?(?:\\|\\s*)?Vl\\.\\s*Total\\s*:?\\s*(?:R\\$\\s*)?"+dinheiro,
+      Pattern.CASE_INSENSITIVE);
+    // registro bruto de item: {nome,codigo,qtd,unidade,unitario,total}
+    List<String[]> brutos=new ArrayList<>();
+    List<Long> descontosBrutos=new ArrayList<>();
+    // desconto DISCRIMINADO por item, nos formatos que existem:
+    // cupom impresso "Desconto no item 2 - 2,00"; detalhe "Vl. Desconto",
+    // "Valor do desconto", "Desconto do item", "vDesc". NUNCA o total do
+    // rodape "Descontos R$: 11,98" (plural) — esse nao tem dono.
+    Pattern reDescontoItem=Pattern.compile(
+      "Desconto\\s+(?:no\\s+|do\\s+)?item\\s*\\d*\\s*[-:]?\\s*(?:R\\$\\s*)?"+dinheiro
+      +"|(?:Vl\\.|Valor do)\\s*Desconto\\s*:?\\s*(?:R\\$\\s*)?"+dinheiro
+      +"|vDesc\\s*:?\\s*(?:R\\$\\s*)?"+dinheiro
+      +"|Desconto(?!s)\\s*[-:]\\s*(?:R\\$\\s*)?"+dinheiro,
+      Pattern.CASE_INSENSITIVE);
+    java.util.function.BiConsumer<String[],Long> adicionarBruto=(reg,desc)->{
+      brutos.add(reg); descontosBrutos.add(desc==null?0L:desc); };
+    java.util.function.Function<String,Long> descontoNoTexto=t->{
+      Matcher md=reDescontoItem.matcher(t);
+      if(md.find())for(int g=1;g<=4;g++)
+        if(md.group(g)!=null)return centavosTexto(md.group(g));
+      return 0L; };
+    // DANFE da consulta COMPLETA (ConsultaPublica, print da Su v1.33):
+    // item em DUAS linhas, um por unidade — 1a linha nome+codigo e o
+    // rotulo "Vl. Total" na coluna da direita, 2a linha Qtde/UN/Vl.
+    // Unit. e o valor total na direita. E diferente da pagina-resumo
+    // do QR (uma linha por item, Vl. Total no fim): o parser so
+    // conhecia o resumo, achava ZERO itens na DANFE e a consulta
+    // completa nunca voltava pra conferencia. Desconto por item,
+    // quando a pagina traz, vem rotulado na linha da quantidade ou
+    // numa linha logo depois do item ("Desconto no item - X",
+    // "Vl. Desconto: X"); sem rotulo, nao inventa (nunca ratear).
+    String descontoRotulado="(?:(?:Vl\\.|Valor do)\\s+Desconto"
+      +"|Desconto(?:\\s+(?:no|do)\\s+item)?)\\s*[-:]?\\s*(?:R\\$\\s*)?";
+    Pattern reDanfeNome=Pattern.compile(
+      "^(.+?)\\s*\\(C[oó]digo:\\s*([^)]*?)\\)\\s*Vl\\.\\s*Total\\s*:?\\s*"
+      +"(?:R\\$\\s*)?(?:"+dinheiro+")?\\s*$",
+      Pattern.CASE_INSENSITIVE);
+    Pattern reDanfeQtde=Pattern.compile(
+      "^Qtd?e?\\.:\\s*([0-9.,]+)\\s*(?:UN:\\s*(\\S+))?\\s*Vl\\.\\s*Unit\\.:\\s*"
+      +"(?:R\\$\\s*)?"+dinheiro
+      +"(?:\\s+"+descontoRotulado+dinheiro+")?"
+      +"(?:\\s+(?:R\\$\\s*)?"+dinheiro+")?"
+      +"(?:\\s+"+descontoRotulado+dinheiro+")?\\s*$",
+      Pattern.CASE_INSENSITIVE);
+    Pattern reDanfeLinha=Pattern.compile(
+      "([^\\n()]{2,90}?)\\s*\\(C[oó]digo:\\s*([^)]*?)\\)\\s*Vl\\.\\s*Total\\s*:?\\s*"
+      +"(?:R\\$\\s*)?(?:"+dinheiro+")?\\s+Qtd?e?\\.:\\s*([0-9.,]+)\\s*"
+      +"(?:UN:\\s*(\\S+))?\\s*Vl\\.\\s*Unit\\.:\\s*(?:R\\$\\s*)?"+dinheiro
+      +"(?:\\s+"+descontoRotulado+dinheiro+")?"
+      +"(?:\\s+(?:R\\$\\s*)?"+dinheiro+")?"
+      +"(?:\\s+"+descontoRotulado+dinheiro+")?",
+      Pattern.CASE_INSENSITIVE);
+    List<String> linhasTr=new ArrayList<>();
+    for(String trechoBruto:html.split("(?i)<tr[\\s>]")){
+      int gt=trechoBruto.indexOf('>');
+      String trecho=gt>=0?trechoBruto.substring(gt+1):trechoBruto;
+      linhasTr.add(textoDeHtml(trecho.split("(?i)</tr>")[0])
+        .replaceAll("\\s+"," ").trim()); }
+    for(int ti=0;ti<linhasTr.size();ti++){
+      String t=linhasTr.get(ti);
+      Matcher m=reItem.matcher(t);
+      if(m.find()){
+        adicionarBruto.accept(new String[]{m.group(1),m.group(2),
+          m.group(3),m.group(4),m.group(5),m.group(7)},
+          descontoNoTexto.apply(t));
+        continue; }
+      Matcher mNome=reDanfeNome.matcher(t);
+      if(mNome.find()&&ti+1<linhasTr.size()){
+        Matcher mQ=reDanfeQtde.matcher(linhasTr.get(ti+1));
+        if(mQ.find()){
+          // grupos: 1 qtd 2 un 3 unit 4 desconto 5 total 6 desconto
+          String total=mQ.group(5)!=null?mQ.group(5):mNome.group(3);
+          long desc=mQ.group(4)!=null?centavosTexto(mQ.group(4))
+            :mQ.group(6)!=null?centavosTexto(mQ.group(6)):0;
+          if(total!=null){
+            adicionarBruto.accept(new String[]{mNome.group(1),
+              mNome.group(2),mQ.group(1),mQ.group(2),mQ.group(3),total},
+              desc);
+            ti++; // consumiu a linha da quantidade
+            continue; } } }
+      Matcher mDanfe=reDanfeLinha.matcher(t);
+      if(mDanfe.find()){
+        // grupos: 1 nome 2 codigo 3 total-nome 4 qtd 5 un 6 unit
+        // 7 desconto 8 total 9 desconto
+        String total=mDanfe.group(8)!=null?mDanfe.group(8)
+          :mDanfe.group(3);
+        long desc=mDanfe.group(7)!=null?centavosTexto(mDanfe.group(7))
+          :mDanfe.group(9)!=null?centavosTexto(mDanfe.group(9)):0;
+        if(total!=null){
+          adicionarBruto.accept(new String[]{mDanfe.group(1),
+            mDanfe.group(2),mDanfe.group(4),mDanfe.group(5),
+            mDanfe.group(6),total},desc);
+          continue; } }
+      if(!brutos.isEmpty()){
+        // linha de desconto em <tr> separada, logo depois do item
+        // (DANFE em HTML): gruda no item anterior, se ele ainda nao tem
+        long desc=descontoNoTexto.apply(t);
+        if(desc>0&&descontosBrutos.get(descontosBrutos.size()-1)==0)
+          descontosBrutos.set(descontosBrutos.size()-1,desc); } }
+    if(brutos.isEmpty()){
+      // DANFE sem <tr> (divs): nome no comeco da linha, "Vl. Total"
+      // antes da quantidade, valor total depois do unitario
+      Matcher m=reDanfeLinha.matcher(tudo);
+      while(m.find()){
+        String total=m.group(8)!=null?m.group(8):m.group(3);
+        if(total==null)continue;
+        long desc=m.group(7)!=null?centavosTexto(m.group(7))
+          :m.group(9)!=null?centavosTexto(m.group(9)):0;
+        adicionarBruto.accept(new String[]{m.group(1),m.group(2),
+          m.group(4),m.group(5),m.group(6),total},desc); } }
+    if(brutos.isEmpty()){
+      Pattern reGlobal=Pattern.compile(
+        "([^\\n|()]{2,90}?)\\s*(?:\\(C[oó]digo:\\s*([^)]*?)\\))?\\s*Qtd?e?\\.:\\s*([0-9.,]+)\\s*(?:UN:\\s*(\\S+))?\\s*Vl\\.\\s*Unit\\.:\\s*(?:R\\$\\s*)?"
+        +dinheiro+"\\s*(?:(?:Vl\\.|Valor do)\\s*Desconto\\s*:?\\s*(?:R\\$\\s*)?"
+      +dinheiro+"\\s*)?(?:\\|\\s*)?Vl\\.\\s*Total\\s*:?\\s*(?:R\\$\\s*)?"+dinheiro,
+        Pattern.CASE_INSENSITIVE);
+      Matcher m=reGlobal.matcher(tudo.replace("\n"," "));
+      while(m.find())adicionarBruto.accept(new String[]{m.group(1),
+        m.group(2),m.group(3),m.group(4),m.group(5),m.group(7)},0L); }
+    // "Desconto no item N - X" fora da linha do item (padrao do cupom
+    // impresso): casa pelo numero do item na nota, sem duplicar o da linha
+    Matcher mdNum=Pattern.compile(
+      "Desconto\\s+no\\s+item\\s*(\\d+)\\s*[-:]?\\s*(?:R\\$\\s*)?"+dinheiro,
+      Pattern.CASE_INSENSITIVE).matcher(tudo);
+    while(mdNum.find()){ int idx=Integer.parseInt(mdNum.group(1))-1;
+      if(idx>=0&&idx<descontosBrutos.size()&&descontosBrutos.get(idx)==0)
+        descontosBrutos.set(idx,centavosTexto(mdNum.group(2))); }
+    nota.qtdLinhas=brutos.size();
+    java.util.function.Function<String,Long> buscarTot=padrao->{
+      Matcher m=Pattern.compile(padrao,Pattern.CASE_INSENSITIVE).matcher(tudo);
+      return m.find()?centavosTexto(m.group(1)):0L; };
+    // desconto TOTAL e o do rodape ("Descontos R$: 11,98"), nunca o
+    // desconto rotulado de um item ("Vl. Desconto: 0,50" na DANFE)
+    long descontoNotaBruto=buscarTot.apply(
+      "Descontos\\s*(?:R\\$)?\\s*:?\\s*"+dinheiro);
+    if(descontoNotaBruto==0)descontoNotaBruto=buscarTot.apply(
+      "(?<!Vl\\. )(?<!Valor do )Desconto\\s+R\\$\\s*:?\\s*"+dinheiro);
+    long embutidoAcumulado=0;
+    Map<String,ItemNotaQr> mapa=new LinkedHashMap<>();
+    Map<String,Double> qtdBruta=new HashMap<>();
+    for(int bi=0;bi<brutos.size();bi++){ String[] m=brutos.get(bi);
+      long descontoBruto=bi<descontosBrutos.size()?descontosBrutos.get(bi):0;
+      String nome=m[0].replaceAll("\\s+"," ").trim().replaceAll("^\\d+\\s+","");
+      String codigo=m[1]==null?"":m[1].trim();
+      double qtd=numeroTexto(m[2]);
+      String unidade=(m[3]==null?"UN":m[3]).trim().toUpperCase(Locale.ROOT);
+      long unit=centavosTexto(m[4]), total=centavosTexto(m[5]);
+      String chaveGrupo=codigo+"|"+nome.toUpperCase(Locale.ROOT)+"|"+unidade+"|"+unit;
+      // total menor que qtd x unitario = desconto embutido no total da
+      // linha (a pagina trouxe o total ja pago): o cheio volta a ser
+      // qtd x unitario e a diferenca e o desconto discriminado. Vale
+      // tambem por peso (qtd em kg). Tolerancia pro arredondamento do
+      // unitario exibido e teto no desconto total da nota: diferenca
+      // que nao cabe no desconto da nota nao vira desconto inventado.
+      boolean unidadePesoBruta=unidade.matches("KG|KGS|GR|G");
+      long esperado=unidadePesoBruta?Math.round(qtd*unit)
+        :Math.round(qtd)*unit;
+      long tolerancia=Math.max(2,Math.round(qtd));
+      // qtd 1 em item KG e placeholder (peso sai de total/preco-kg):
+      // nao e desconto embutido, e o peso que a nota nao trouxe
+      boolean pesoPlaceholder=unidadePesoBruta&&qtd%1==0;
+      if(descontoBruto==0&&!pesoPlaceholder&&unit>0&&total>0
+          &&esperado-total>tolerancia
+          &&(descontoNotaBruto==0
+            ||embutidoAcumulado+(esperado-total)<=descontoNotaBruto+1)){
+        descontoBruto=esperado-total;
+        embutidoAcumulado+=descontoBruto;
+        total=esperado; }
+      ItemNotaQr atual=mapa.get(chaveGrupo);
+      if(atual!=null){ atual.totalCentavos+=total;
+        atual.descontoCentavos+=descontoBruto;
+        qtdBruta.put(chaveGrupo,qtdBruta.get(chaveGrupo)+qtd); }
+      else{
+        ItemNotaQr it=new ItemNotaQr();
+        String[] im=itemMarcaDaNota(nome);
+        it.nome=nomeBonitoNota(nome); it.item=im[0]; it.marca=im[1];
+        it.codigo=codigo; it.unidade=unidade;
+        it.precoCentavos=unit; it.totalCentavos=total;
+        it.descontoCentavos=descontoBruto;
+        mapa.put(chaveGrupo,it); qtdBruta.put(chaveGrupo,qtd); } }
+    for(Map.Entry<String,ItemNotaQr> e:mapa.entrySet()){
+      ItemNotaQr it=e.getValue(); double qtd=qtdBruta.get(e.getKey());
+      boolean unidadePeso=it.unidade.matches("KG|KGS|GR|G");
+      boolean nomePeso=semAcento(it.nome).matches(".*\\bkg\\b.*");
+      it.porPeso=(unidadePeso&&qtd>0)
+        ||(nomePeso&&it.precoCentavos>0&&it.totalCentavos>0
+           &&it.totalCentavos!=Math.round(qtd)*it.precoCentavos);
+      it.qtd=it.porPeso?1:Math.max(1,(int)Math.round(qtd));
+      if(it.porPeso&&unidadePeso&&qtd%1!=0)
+        it.pesoGramas=(int)Math.round(qtd*(it.unidade.startsWith("G")?1:1000));
+      else if(it.porPeso&&it.precoCentavos>0&&it.totalCentavos>0)
+        // nota so traz total e preco/kg: peso = total / preco-kg
+        it.pesoGramas=(int)Math.round(it.totalCentavos*1000.0/it.precoCentavos);
+      else if(it.porPeso) it.pesoGramas=(int)Math.round(qtd*1000);
+      nota.itens.add(it); }
+    java.util.function.Function<String,Long> buscar=padrao->{
+      Matcher m=Pattern.compile(padrao,Pattern.CASE_INSENSITIVE).matcher(tudo);
+      return m.find()?centavosTexto(m.group(1)):0L; };
+    nota.subtotalCentavos=buscar.apply("Valor total(?:\\s+da nota)?\\s*(?:R\\$)?\\s*:?\\s*"+dinheiro);
+    nota.descontoCentavos=descontoNotaBruto;
+    nota.totalCentavos=buscar.apply("Valor a pagar\\s*(?:R\\$)?\\s*:?\\s*"+dinheiro);
+    long soma=0; for(ItemNotaQr it:nota.itens)soma+=it.totalCentavos;
+    if(nota.subtotalCentavos==0)nota.subtotalCentavos=soma;
+    if(nota.totalCentavos==0)nota.totalCentavos=nota.subtotalCentavos-nota.descontoCentavos;
+    if(nota.descontoCentavos==0&&nota.subtotalCentavos>nota.totalCentavos)
+      nota.descontoCentavos=nota.subtotalCentavos-nota.totalCentavos;
+    // desconto total sem discriminacao NAO rateia (regra da Su): a parte
+    // sem dono fica so no descontoCentavos da nota, sem tocar item nenhum
+    long discriminado=0;
+    for(ItemNotaQr it:nota.itens)discriminado+=it.descontoCentavos;
+    nota.descontoDiscriminadoCentavos=discriminado;
+    nota.descontoSemDonoCentavos=
+      Math.max(0,nota.descontoCentavos-discriminado);
+    nota.local=localSugeridoEmitente(nota.emitente);
+    return nota;
+  }
+  /** O que a pagina devolvida realmente e (erro honesto, sem chute). */
+  public static String classificarHtmlSefaz(String html,NotaQrInfo nota){
+    if(nota!=null&&!nota.itens.isEmpty())return "itens";
+    String t=semAcento(textoDeHtml(html==null?"":html));
+    if(t.matches("(?s).*(captcha|nao sou um robo|recaptcha|hcaptcha|verificacao de seguranca).*"))return "captcha";
+    if(t.matches("(?s).*(formato de qr-code nao suportado|qr code invalido|parametros invalidos).*"))return "erro-formato";
+    if(t.matches("(?s).*(nao encontrada|nao localizado|inexistente|sem registro).*"))return "nao-encontrada";
+    if(t.matches("(?s).*(acesso negado|bloqueado|forbidden|cloudflare|attention required).*"))return "bloqueio";
+    if(t.matches("(?s).*(erro|indisponivel|fora do ar|tente novamente).*"))return "erro-sefaz";
+    return "desconhecido";
+  }
+  /** A pagina e a NOTA COMPLETA ja carregada (DANFE da
+      ConsultaPublica ou aba de produtos), e nao o formulario do
+      codigo da imagem? Na v1.33 a DANFE carregou na tela da Su e o
+      app nao reconheceu: a vigia so voltava se houvesse desconto
+      discriminado, e ela ficou sem saber o que fazer. Nota completa
+      reconhecida volta pra conferencia SEMPRE — com desconto
+      discriminado aplicado, ou dizendo honestamente que a pagina
+      nao discrimina. Formulario (pede caracteres da imagem) nunca
+      conta como nota. */
+  public static boolean ehPaginaNotaCompleta(String html,NotaQrInfo nota){
+    if(html==null||html.isEmpty())return false;
+    String t=semAcento(textoDeHtml(html));
+    boolean formulario=t.contains("digite os caracteres da imagem")
+      ||t.contains("caracteres da imagem ao lado");
+    boolean danfe=t.contains(
+      "documento auxiliar da nota fiscal de consumidor eletronica");
+    boolean rodape=t.contains("valor a pagar")
+      ||t.contains("qtd. total de itens")
+      ||t.contains("quantidade total de itens");
+    boolean itens=nota!=null&&!nota.itens.isEmpty();
+    if(formulario&&!danfe)return false;
+    if(danfe&&rodape)return true;
+    return itens&&rodape&&!formulario;
+  }
+  /** Mensagem simples e honesta por classificacao (nunca "nota antiga"). */
+
+  // ---- consulta QR: ordem, prazo total + cancelamento (15/12 v1.18/v1.19) ----
+  /** Prazo TOTAL honesto da consulta inteira: 45s. Na v1.19 eram 75s com
+      o Worker primeiro (datacenter recusado pela SEFAZ-SP): a Su so via
+      "tentativas" e achou que travou de novo. */
+  public static final int PRAZO_CONSULTA_QR_MS=45000;
+  /** Teto de CADA tentativa direta: curta, pra proxima entrar logo. */
+  public static final int TETO_TENTATIVA_QR_MS=12000;
+  /** Nota de SP (UF 35): Worker nunca consulta a SEFAZ por ela - o
+      datacenter e recusado e so queima o prazo. Direto do celular, sempre.
+      Fora de SP o Worker continua como ultimo recurso. */
+  public static boolean deveTentarWorker(String chave){
+    return chave==null||!chave.startsWith("35"); }
+  /** Rotulo da tentativa pro diagnostico, SEM chave/CPF/parametros. */
+  public static String rotuloTentativaQr(String url,String conteudoOriginal){
+    if(url==null)return "tentativa";
+    if(conteudoOriginal!=null&&url.equals(conteudoOriginal.trim()))
+      return "URL original do QR";
+    String u=url.toLowerCase(Locale.ROOT);
+    boolean originais=u.contains("%7c2%7c")||u.contains("%7c1%7c");
+    String caminho=u.contains("/qrcode")?"/qrcode":"ConsultaQRCode";
+    String host=u.contains("://www.")?"www.nfce":"nfce";
+    return caminho+" ("+host+(originais?", parâmetros originais":", só a chave")+")"; }
+  /** Erro de rede em palavras simples pro diagnostico (sem chute). */
+  public static String classificarErroRede(Exception e){
+    if(e==null)return "sem resposta";
+    String nome=e.getClass().getSimpleName();
+    if(e instanceof ConsultaInterrompida)return e.getMessage();
+    if(nome.contains("SocketTimeout"))return "tempo esgotado na tentativa";
+    if(nome.contains("UnknownHost"))return "sem internet (DNS não respondeu)";
+    if(nome.contains("Connect"))return "conexão recusada/sem sinal";
+    if(nome.contains("SSL"))return "erro de segurança (SSL)";
+    if(nome.contains("Malformed"))return "endereço da consulta inválido";
+    if(nome.contains("Protocol"))return "a SEFAZ recusou a conexão";
+    if(e instanceof IOException)return "falha de rede ao falar com a SEFAZ";
+    return nome; }
+  /** Uma tentativa da consulta, pro diagnostico que a Su pode printar. */
+  public static final class TentativaQr{
+    public final String rotulo,resultado; public final int http;
+    public final long ms;
+    /** Resumo seguro da estrutura do formulario (nomes de campos e
+        imagens candidatas, sem chave/CPF/valores), quando houver. */
+    public String estrutura="";
+    public TentativaQr(String rotulo,int http,long ms,String resultado){
+      this.rotulo=rotulo; this.http=http; this.ms=ms; this.resultado=resultado; }
+    public TentativaQr comEstrutura(String estrutura){
+      this.estrutura=estrutura==null?"":estrutura; return this; }
+    public String linha(int numero){
+      return numero+". "+rotulo+" — "
+        +(http>0?"HTTP "+http+" · ":"")
+        +String.format(Locale.ROOT,"%.1f",ms/1000.0).replace(".",",")+"s · "
+        +resultado
+        +(estrutura.isEmpty()?"":"\n   estrutura: "+estrutura); }
+  }
+  /** Diagnostico nunca carrega chave (44 digitos), CPF nem query
+      string: o que vai pra Muse e tentativa/HTTP/tempo/motivo e a
+      estrutura do formulario, nada da nota dela. */
+  public static String sanitizarDiagnostico(String texto){
+    if(texto==null)return "";
+    String t=texto;
+    t=t.replaceAll("\\b\\d{44}\\b","[chave oculta]");
+    t=t.replaceAll("\\b\\d{3}\\.\\d{3}\\.\\d{3}-\\d{2}\\b","[cpf oculto]");
+    t=t.replaceAll("\\b\\d{11}\\b","[cpf oculto]");
+    t=t.replaceAll("(https?://[^\\s?]+)\\?[^\\s]*","$1");
+    if(t.length()>6000)t=t.substring(0,6000)+"…";
+    return t; }
+  /** Diagnostico completo, sem chave/CPF: tentativa, HTTP e tempo. */
+  public static String formatarDiagnosticoQr(List<TentativaQr> tentativas){
+    if(tentativas==null||tentativas.isEmpty())return "";
+    StringBuilder sb=new StringBuilder("Diagnóstico:");
+    for(int k=0;k<tentativas.size();k++)
+      sb.append("\n").append(tentativas.get(k).linha(k+1));
+    return sanitizarDiagnostico(sb.toString()); }
+  /** Prazo de UMA consulta inteira: sem ele, cada tentativa somava
+      dezenas de segundos e a Su ficava olhando um toast que sumia, sem
+      progresso nem como cancelar. */
+  public static final class PrazoConsulta{
+    public final long inicioMs,fimMs; public volatile boolean cancelado=false;
+    public PrazoConsulta(long duracaoMs){
+      inicioMs=System.currentTimeMillis(); fimMs=inicioMs+duracaoMs; }
+    public long restanteMs(){ return fimMs-System.currentTimeMillis(); }
+    public long decorridoMs(){ return System.currentTimeMillis()-inicioMs; }
+    /** Segundos restantes pra contagem na tela (nunca negativo). */
+    public int restanteSegundos(){
+      long r=restanteMs(); return r<=0?0:(int)Math.ceil(r/1000.0); }
+    public boolean estourou(){ return cancelado||restanteMs()<=0; }
+    /** Timeout de uma tentativa: teto por tentativa, nunca alem do prazo. */
+    public int timeoutTentativaMs(int tetoMs){
+      long r=restanteMs(); if(r<=0)return 0;
+      return (int)Math.max(1000,Math.min(tetoMs,r)); }
+  }
+  public static final class ConsultaInterrompida extends IOException{
+    public ConsultaInterrompida(String m){ super(m); } }
+  /** Le o stream com prazo e teto de bytes: servidor que pinga byte a byte
+      (readTimeout nunca dispara) ou manda pagina infinita nao trava mais. */
+  public static byte[] lerComPrazo(InputStream in,PrazoConsulta prazo,int maxBytes)
+      throws IOException{
+    return lerComPrazo(in,prazo,maxBytes,0); }
+  /** Idem, com teto proprio da tentativa (tetoMs a partir de agora): uma
+      tentativa lenta nao come o prazo das outras. */
+  public static byte[] lerComPrazo(InputStream in,PrazoConsulta prazo,
+      int maxBytes,long tetoMs) throws IOException{
+    long limiteTentativa=tetoMs>0?System.currentTimeMillis()+tetoMs:0;
+    ByteArrayOutputStream bos=new ByteArrayOutputStream();
+    byte[] buf=new byte[8192]; int n;
+    while(true){
+      if(prazo!=null&&prazo.cancelado)
+        throw new ConsultaInterrompida("cancelado");
+      if(prazo!=null&&prazo.restanteMs()<=0)
+        throw new ConsultaInterrompida("tempo esgotado");
+      if(limiteTentativa>0&&System.currentTimeMillis()>limiteTentativa)
+        throw new ConsultaInterrompida("tempo esgotado na tentativa");
+      n=in.read(buf);
+      if(n<=0)break;
+      bos.write(buf,0,n);
+      if(bos.size()>maxBytes)
+        throw new ConsultaInterrompida("resposta grande demais"); }
+    return bos.toByteArray(); }
+  public static String mensagemErroQr(String classificacao,boolean semInternet){
+    if("tempo-esgotado".equals(classificacao))return "A SEFAZ demorou demais "
+      +"pra responder e eu parei a consulta pra não travar o app. O cupom "
+      +"lido continua guardado aqui — tenta de novo, que costuma responder "
+      +"na segunda vez.";
+    if(semInternet)return "Sem internet agora. O cupom continua valendo — "
+      +"tenta de novo quando tiver sinal, ou digita a chave de 44 dígitos.";
+    if("captcha".equals(classificacao))return "A SEFAZ pediu uma verificação de "
+      +"segurança e não devolveu os itens. Tenta de novo daqui a pouco, "
+      +"ou digita a chave de 44 dígitos do cupom.";
+    if("nao-encontrada".equals(classificacao))return "A SEFAZ respondeu que não "
+      +"achou essa nota ainda. Se a compra foi agora há pouco, ela pode levar "
+      +"uns minutos pra aparecer — tenta de novo daqui a pouco.";
+    if("erro-formato".equals(classificacao))return "A SEFAZ não aceitou o formato "
+      +"desse QR. Confere se é o QR Code do cupom fiscal e tenta de novo, "
+      +"ou digita a chave de 44 dígitos.";
+    if("bloqueio".equals(classificacao))return "A SEFAZ bloqueou a consulta agora. "
+      +"Tenta de novo daqui a pouco, ou digita a chave de 44 dígitos do cupom.";
+    return "A SEFAZ não devolveu os itens dessa nota agora (o site deles pode "
+      +"estar fora do ar). Tenta de novo daqui a pouco, ou digita a chave "
+      +"de 44 dígitos do cupom.";
+  }
+
+  // ---- consulta COMPLETA da SEFAZ: desconto por item pelo QR (Su:
+  // "ele tem que ler o QR code e identificar") ----
+  /** A pagina-resumo do QR pode trazer link pra visualizacao detalhada
+      (manual DANFE NFC-e: resultado do QR = DANFE completo, com opcao de
+      abas). Se a SEFAZ-SP entregar esse link na pagina, o app segue ele
+      do aparelho dela e le o desconto por item de la. So mesmo host da
+      SEFAZ, nunca link de fora. Sem link, devolve null (sem inventar). */
+  public static String extrairLinkConsultaDetalhada(String html,String urlPagina){
+    if(html==null||urlPagina==null)return null;
+    String hostPagina="";
+    try{ hostPagina=new java.net.URL(urlPagina).getHost(); }catch(Exception e){}
+    if(!hostPagina.endsWith("nfce.fazenda.sp.gov.br"))return null;
+    List<String> candidatos=new ArrayList<>();
+    Matcher mj=Pattern.compile(
+      "(?i)consultaPorAbas\\s*\\(\\s*['\"]([^'\"]+)['\"]").matcher(html);
+    while(mj.find())candidatos.add(mj.group(1));
+    Matcher ma=Pattern.compile(
+      "(?is)<a\\b[^>]*href\\s*=\\s*['\"]([^'\"]+)['\"][^>]*>(.*?)</a>").matcher(html);
+    while(ma.find()){
+      String href=ma.group(1), texto=semAcento(textoDeHtml(ma.group(2)));
+      String h=href.toLowerCase(Locale.ROOT);
+      if(h.contains("consultacompleta")||h.contains("consulta-completa")
+          ||h.contains("porabas")||texto.contains("visualizacao por abas")
+          ||texto.contains("consulta completa")
+          ||texto.contains("detalhamento"))
+        candidatos.add(href); }
+    for(String cand:candidatos){
+      try{
+        String limpo=decodificarEntidadesHtml(cand.trim())
+          .replace("\\/","/");
+        if(limpo.toLowerCase(Locale.ROOT).startsWith("javascript:"))continue;
+        java.net.URL absoluta=new java.net.URL(new java.net.URL(urlPagina),limpo);
+        if(!"https".equalsIgnoreCase(absoluta.getProtocol()))continue;
+        if(!absoluta.getHost().endsWith("nfce.fazenda.sp.gov.br"))continue;
+        if(absoluta.toString().equals(urlPagina))continue;
+        return absoluta.toString();
+      }catch(Exception e){} }
+    return null;
+  }
+  /** Link da consulta PUBLICA por chave dentro da pagina-resumo do QR
+      (mesma sessao/cookies do resumo: entrada legitima que a propria
+      SEFAZ oferece). So mesmo host, nunca o ConsultaQRCode de novo. */
+  public static String extrairLinkConsultaPublica(String html,String urlPagina){
+    if(html==null||urlPagina==null)return null;
+    String hostPagina="";
+    try{ hostPagina=new java.net.URL(urlPagina).getHost(); }catch(Exception e){}
+    if(!hostPagina.endsWith("nfce.fazenda.sp.gov.br"))return null;
+    Matcher ma=Pattern.compile(
+      "(?is)<a\\b[^>]*href\\s*=\\s*['\"]([^'\"]+)['\"][^>]*>(.*?)</a>").matcher(html);
+    while(ma.find()){
+      String href=decodificarEntidadesHtml(ma.group(1).trim());
+      String texto=semAcento(textoDeHtml(ma.group(2)));
+      String h=href.toLowerCase(Locale.ROOT);
+      boolean pista=h.contains("consultapublica")||h.endsWith("/consulta")
+        ||h.contains("/consulta?")||texto.contains("consulta publica")
+        ||texto.contains("consultar pela chave")
+        ||texto.contains("consulta pela chave");
+      if(!pista||h.contains("consulta"+"qrcode"))continue;
+      try{
+        if(h.startsWith("javascript:"))continue;
+        java.net.URL absoluta=new java.net.URL(new java.net.URL(urlPagina),href);
+        if(!"https".equalsIgnoreCase(absoluta.getProtocol()))continue;
+        if(!absoluta.getHost().endsWith("nfce.fazenda.sp.gov.br"))continue;
+        if(absoluta.getPath().toLowerCase(Locale.ROOT)
+            .contains("consulta"+"qrcode"))continue;
+        return absoluta.toString();
+      }catch(Exception e){} }
+    return null;
+  }
+  /** Entradas legitimas da consulta completa (formulario com captcha),
+      em ordem: 1) link que a pagina-resumo do QR oferece (mesma sessao);
+      2) enderecos oficiais da SEFAZ-SP (portal NFC-e: Consulta Publica
+      em /NFCeConsultaPublica e /consulta); 3) a pagina .aspx direta;
+      4) host sem www. A v1.24 tentava SO a .aspx, uma vez, e o erro era
+      generico sem causa (video da Su: formulario nunca abriu). Cada
+      entrada devolve {rotulo pro diagnostico, url} — rotulo sem
+      chave/CPF/parametros. */
+  public static List<String[]> urlsConsultaCompleta(
+      String htmlResumo,String urlResumo){
+    List<String[]> urls=new ArrayList<>();
+    java.util.function.BiConsumer<String,String> add=(rotulo,url)->{
+      for(String[] u:urls)if(u[1].equals(url))return;
+      urls.add(new String[]{rotulo,url}); };
+    String link=extrairLinkConsultaPublica(htmlResumo,urlResumo);
+    if(link!=null)add.accept("Link da consulta pública na página do QR",link);
+    String www="https://www.nfce.fazenda.sp.gov.br";
+    add.accept("Consulta pública oficial (/NFCeConsultaPublica)",
+      www+"/NFCeConsultaPublica");
+    add.accept("Consulta pública oficial (/consulta)",www+"/consulta");
+    add.accept("Página do formulário (ConsultaPublica.aspx)",
+      www+"/NFCeConsultaPublica/Paginas/ConsultaPublica.aspx");
+    add.accept("Consulta pública sem www",
+      "https://nfce.fazenda.sp.gov.br/NFCeConsultaPublica");
+    return urls;
+  }
+  /** Casa os descontos discriminados da consulta detalhada nos itens da
+      pagina-resumo (codigo, depois nome+preco, depois posicao). So
+      desconto que a SEFAZ discrimina; teto no desconto total da nota.
+      Devolve quanto ficou discriminado no total. Nunca rateia. */
+  public static long aplicarDescontosDetalhados(NotaQrInfo resumo,
+      NotaQrInfo detalhada){
+    if(resumo==null||detalhada==null)return 0;
+    boolean[] usados=new boolean[resumo.itens.size()];
+    for(int d=0;d<detalhada.itens.size();d++){
+      ItemNotaQr det=detalhada.itens.get(d);
+      if(det.descontoCentavos<=0)continue;
+      int alvo=-1;
+      for(int k=0;k<resumo.itens.size()&&alvo<0;k++){
+        ItemNotaQr it=resumo.itens.get(k);
+        if(usados[k]||it.descontoCentavos>0)continue;
+        if(!det.codigo.isEmpty()&&det.codigo.equals(it.codigo)
+            &&det.precoCentavos==it.precoCentavos)alvo=k; }
+      for(int k=0;k<resumo.itens.size()&&alvo<0;k++){
+        ItemNotaQr it=resumo.itens.get(k);
+        if(usados[k]||it.descontoCentavos>0)continue;
+        if(semAcento(det.nome).equals(semAcento(it.nome))
+            &&det.precoCentavos==it.precoCentavos)alvo=k; }
+      if(alvo<0&&d<resumo.itens.size()&&!usados[d]
+          &&resumo.itens.get(d).descontoCentavos==0)alvo=d;
+      if(alvo<0)continue;
+      long jaDiscriminado=0;
+      for(ItemNotaQr it:resumo.itens)jaDiscriminado+=it.descontoCentavos;
+      long cabe=resumo.descontoCentavos>0
+        ?resumo.descontoCentavos-jaDiscriminado:det.descontoCentavos;
+      if(cabe<=0)break;
+      resumo.itens.get(alvo).descontoCentavos=
+        Math.min(det.descontoCentavos,cabe);
+      usados[alvo]=true; }
+    long discriminado=0;
+    for(ItemNotaQr it:resumo.itens)discriminado+=it.descontoCentavos;
+    resumo.descontoDiscriminadoCentavos=discriminado;
+    resumo.descontoSemDonoCentavos=
+      Math.max(0,resumo.descontoCentavos-discriminado);
+    return discriminado;
+  }
+  /** Formulario da consulta publica por chave (ConsultaPublica.aspx):
+      a SEFAZ pede a chave + codigo da imagem (captcha). O app busca o
+      formulario do aparelho dela, mostra a imagem pra ELA digitar o
+      codigo (tudo pelo app, sem chat) e envia. Leitura generica dos
+      campos (ASP.NET muda nome de campo): hidden vao como vieram,
+      campo da chave = maxlength 44 ou nome com "chave", captcha =
+      nome com captcha/imagem/codigo, imagem = img perto do captcha. */
+  public static final class FormularioConsultaPublica{
+    public String acao=""; public final Map<String,String> campos=
+      new LinkedHashMap<>();
+    public String campoChave="",campoCaptcha="",urlImagemCaptcha="";
+    /** Candidatas a imagem do captcha, da mais provavel pra menos
+        (selos/logos excluidos). A primeira e urlImagemCaptcha; o app
+        oferece "trocar imagem" percorrendo esta lista. */
+    public final List<String> candidatasImagemCaptcha=new ArrayList<>();
+    public int qtdCampos=0,qtdImagens=0;
+    /** "imagem" (codigo digitado), "recaptcha", "hcaptcha" ou "".
+        Diagnostico real v1.26: HTTP 200 rapido nas entradas oficiais,
+        mas "sem a imagem do codigo" — o captcha pode vir via iframe,
+        script (reCAPTCHA/hCaptcha), base64 ou fora do <form>. */
+    public String tipoCaptcha="";
+    /** Iframe do captcha (src absoluto), quando a imagem mora nele. */
+    public String urlIframeCaptcha="";
+    /** Captcha embutido data:image/...;base64 (sem o prefixo). */
+    public String imagemCaptchaBase64="";
+    /** Resumo seguro da estrutura: campos (nome/tipo/maxlength),
+        imagens candidatas (host+caminho, sem query), iframes e
+        scripts de captcha. Sem chave/CPF/valores de campo. */
+    public String resumoEstrutura="";
+    public boolean ehRecaptchaOuHcaptcha(){
+      return "recaptcha".equals(tipoCaptcha)
+        ||"hcaptcha".equals(tipoCaptcha); }
+    public boolean utilizavel(){
+      return !campoChave.isEmpty()&&!campoCaptcha.isEmpty()
+        &&(!urlImagemCaptcha.isEmpty()
+          ||!imagemCaptchaBase64.isEmpty()); }
+    /** Por que o formulario nao serve, em palavras simples pro
+        diagnostico (nunca erro generico sem causa). */
+    public String motivoNaoUtilizavel(){
+      if(utilizavel())return "";
+      if(qtdCampos==0)return "a página veio sem formulário "
+        +"(a SEFAZ pode ter barrado a abertura)";
+      if(campoChave.isEmpty())return "o formulário veio sem o campo "
+        +"da chave de 44 dígitos";
+      if(ehRecaptchaOuHcaptcha())return "a SEFAZ pediu "
+        +("recaptcha".equals(tipoCaptcha)?"reCAPTCHA":"hCaptcha")
+        +" (verificação do Google/hCaptcha, sem imagem pra digitar)";
+      if(campoCaptcha.isEmpty())return "o formulário veio sem o campo "
+        +"do código da imagem";
+      return "o formulário veio sem a imagem do código"; }
+  }
+  static int inteiroSeguro(String s){
+    if(s==null)return 0;
+    Matcher m=Pattern.compile("\\d+").matcher(s);
+    if(!m.find())return 0;
+    try{ return Integer.parseInt(m.group()); }catch(Exception e){ return 0; } }
+  static String atributoHtml(String tag,String nome){
+    Matcher m=Pattern.compile("(?i)\\b"+nome+"\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))")
+      .matcher(tag);
+    if(!m.find())return "";
+    for(int g=1;g<=3;g++)if(m.group(g)!=null)
+      return decodificarEntidadesHtml(m.group(g));
+    return ""; }
+  /** Host+caminho de uma URL, sem query (query pode carregar chave/
+      guid de sessao: nao vai pro diagnostico). */
+  static String caminhoSeguroUrl(String url,String urlPagina){
+    if(url==null||url.isEmpty())return "";
+    if(url.startsWith("data:")){
+      int pv=url.indexOf(';');
+      return (pv>0?url.substring(0,pv):"data:image")
+        +" ("+(url.length()/1024)+" KB)"; }
+    try{
+      java.net.URL u=new java.net.URL(new java.net.URL(urlPagina),url);
+      return u.getHost()+u.getPath();
+    }catch(Exception e){
+      String limpa=url.split("\\?")[0];
+      return limpa.length()>90?limpa.substring(0,90):limpa; } }
+  /** Resumo SEGURO da estrutura do formulario pro diagnostico que a
+      Su envia direto pra Muse: nomes/tipos de campos, imagens
+      candidatas (host+caminho), iframes e scripts de captcha.
+      Nunca valores de campo, chave, CPF ou query string. */
+  public static String resumoEstruturaFormulario(String html,String urlPagina){
+    if(html==null||html.isEmpty())return "página vazia";
+    String baixo=semAcento(html);
+    StringBuilder sb=new StringBuilder();
+    sb.append("html ").append(html.length()/1024).append(" KB");
+    sb.append("; recaptcha=").append(baixo.contains("recaptcha")
+      ||baixo.contains("g-recaptcha")?"sim":"não");
+    sb.append("; hcaptcha=").append(baixo.contains("hcaptcha")
+      ||baixo.contains("h-captcha")?"sim":"não");
+    List<String> campos=new ArrayList<>();
+    Matcher mi=Pattern.compile("(?is)<input\\b[^>]*>").matcher(html);
+    while(mi.find()&&campos.size()<14){
+      String tag=mi.group(0);
+      String nome=atributoHtml(tag,"name");
+      if(nome.isEmpty())nome=atributoHtml(tag,"id");
+      if(nome.isEmpty())continue;
+      String tipo=atributoHtml(tag,"type");
+      String max=atributoHtml(tag,"maxlength");
+      campos.add(nome+"("+(tipo.isEmpty()?"text":tipo)
+        +(max.isEmpty()?"":",max"+max)+")"); }
+    sb.append("; campos: ")
+      .append(campos.isEmpty()?"nenhum":String.join(", ",campos));
+    List<String> imagens=new ArrayList<>();
+    Matcher mimg=Pattern.compile(
+      "(?is)<(?:img|input)\\b[^>]*>").matcher(html);
+    while(mimg.find()&&imagens.size()<10){
+      String tag=mimg.group(0);
+      String src=atributoHtml(tag,"src");
+      if(src.isEmpty())src=atributoHtml(tag,"data-src");
+      if(src.isEmpty())continue;
+      String id=atributoHtml(tag,"id");
+      imagens.add((id.isEmpty()?"":id+"=")
+        +caminhoSeguroUrl(src,urlPagina)); }
+    sb.append("; imagens: ")
+      .append(imagens.isEmpty()?"nenhuma":String.join(", ",imagens));
+    List<String> iframes=new ArrayList<>();
+    Matcher mif=Pattern.compile("(?is)<iframe\\b[^>]*>").matcher(html);
+    while(mif.find()&&iframes.size()<5){
+      String src=atributoHtml(mif.group(0),"src");
+      if(!src.isEmpty())iframes.add(caminhoSeguroUrl(src,urlPagina)); }
+    if(!iframes.isEmpty())
+      sb.append("; iframes: ").append(String.join(", ",iframes));
+    List<String> scripts=new ArrayList<>();
+    Matcher msc=Pattern.compile("(?is)<script\\b[^>]*>").matcher(html);
+    while(msc.find()&&scripts.size()<6){
+      String src=atributoHtml(msc.group(0),"src");
+      String b=semAcento(src);
+      if(b.contains("captcha")||b.contains("recaptcha")
+          ||b.contains("hcaptcha"))
+        scripts.add(caminhoSeguroUrl(src,urlPagina)); }
+    if(!scripts.isEmpty())
+      sb.append("; scripts captcha: ").append(String.join(", ",scripts));
+    return sanitizarDiagnostico(sb.toString()); }
+  public static FormularioConsultaPublica parseFormularioConsultaPublica(
+      String html,String urlPagina){
+    FormularioConsultaPublica form=new FormularioConsultaPublica();
+    if(html==null)return form;
+    form.resumoEstrutura=resumoEstruturaFormulario(html,urlPagina);
+    String baixoHtml=semAcento(html);
+    // reCAPTCHA/hCaptcha: nao ha imagem pra digitar — o app abre a
+    // pagina numa WebView pra ela resolver na mesma sessao
+    if(baixoHtml.contains("g-recaptcha")||baixoHtml.contains("recaptcha/api")
+        ||baixoHtml.contains("google.com/recaptcha"))
+      form.tipoCaptcha="recaptcha";
+    else if(baixoHtml.contains("h-captcha")||baixoHtml.contains("hcaptcha.com"))
+      form.tipoCaptcha="hcaptcha";
+    String trecho=html;
+    Matcher mf=Pattern.compile("(?is)<form\\b[^>]*>(.*?)</form>").matcher(html);
+    String melhor=null; int melhorPontos=-1;
+    while(mf.find()){
+      String corpo=mf.group(0);
+      String baixo=semAcento(corpo);
+      int pontos=(baixo.contains("chave")?2:0)
+        +(baixo.contains("captcha")||baixo.contains("imagem")?2:0)
+        +(corpo.contains("__VIEWSTATE")?1:0);
+      if(pontos>melhorPontos){ melhorPontos=pontos; melhor=corpo; } }
+    if(melhor!=null){
+      trecho=melhor;
+      Matcher mTag=Pattern.compile("(?is)<form\\b[^>]*>").matcher(melhor);
+      if(mTag.find()){
+        String action=atributoHtml(mTag.group(0),"action");
+        try{ form.acao=action.isEmpty()?urlPagina
+          :new java.net.URL(new java.net.URL(urlPagina),action).toString(); }
+        catch(Exception e){ form.acao=urlPagina; } } }
+    if(form.acao.isEmpty())form.acao=urlPagina;
+    // campos: primeiro no form escolhido; se chave/captcha nao
+    // aparecerem nele, procura na pagina inteira (v1.26: HTTP 200
+    // mas imagem nao reconhecida — estrutura pode fugir do form)
+    int posCaptcha=-1;
+    for(String escopo:new String[]{trecho,html}){
+      Matcher mi=Pattern.compile("(?is)<input\\b[^>]*>").matcher(escopo);
+      while(mi.find()){
+        String tag=mi.group(0);
+        if(escopo==trecho)form.qtdCampos++;
+        String nome=atributoHtml(tag,"name");
+        if(nome.isEmpty())nome=atributoHtml(tag,"id");
+        if(nome.isEmpty())continue;
+        String tipo=atributoHtml(tag,"type").toLowerCase(Locale.ROOT);
+        String valor=atributoHtml(tag,"value");
+        String nomeBaixo=semAcento(nome);
+        if("hidden".equals(tipo)){
+          if(escopo==trecho)form.campos.put(nome,valor); continue; }
+        if("submit".equals(tipo)||"button".equals(tipo)
+            ||"image".equals(tipo)){
+          if(escopo==trecho&&!valor.isEmpty()
+              &&!form.campos.containsKey(nome))
+            form.campos.put(nome,valor);
+          continue; }
+        String maxlength=atributoHtml(tag,"maxlength");
+        if(form.campoChave.isEmpty()
+            &&(nomeBaixo.contains("chave")||"44".equals(maxlength))){
+          form.campoChave=nome; continue; }
+        if(form.campoCaptcha.isEmpty()
+            &&(nomeBaixo.contains("captcha")||nomeBaixo.contains("imagem")
+              ||nomeBaixo.contains("codigo")
+              ||nomeBaixo.contains("validacao"))){
+          form.campoCaptcha=nome;
+          if(escopo==html)posCaptcha=mi.start();
+          continue; }
+        if(escopo==trecho&&!valor.isEmpty())form.campos.put(nome,valor); }
+      if(!form.campoChave.isEmpty()&&!form.campoCaptcha.isEmpty())break; }
+    if(posCaptcha<0&&!form.campoCaptcha.isEmpty()){
+      int idx=html.indexOf(form.campoCaptcha);
+      if(idx>=0)posCaptcha=idx; }
+    // iframe do captcha: a imagem pode morar dentro dele; o app
+    // busca o iframe na mesma sessao e procura a imagem la dentro
+    Matcher mif=Pattern.compile("(?is)<iframe\\b[^>]*>").matcher(html);
+    while(mif.find()){
+      String tag=mif.group(0);
+      String src=atributoHtml(tag,"src");
+      if(src.isEmpty())continue;
+      String pista=semAcento(tag);
+      if(pista.contains("captcha")||pista.contains("recaptcha")
+          ||pista.contains("hcaptcha")||pista.contains("codigo")
+          ||pista.contains("imagem")){
+        try{ form.urlIframeCaptcha=new java.net.URL(
+          new java.net.URL(urlPagina),src).toString(); }
+        catch(Exception e){}
+        break; } }
+    // Imagem do captcha por PONTUACAO na PAGINA INTEIRA (nao so no
+    // form): img src/data-src/data-original/srcset, input type=image
+    // e background-image de style. Selos/logos excluidos (print v1.23
+    // AAA); base64 embutido entra como imagem pronta.
+    List<String[]> candidatas=new ArrayList<>(); // [pontos, src]
+    List<String[]> candidatasBase64=new ArrayList<>();
+    Matcher mimg=Pattern.compile(
+      "(?is)<(?:img|input|div|span)\\b[^>]*>").matcher(html);
+    while(mimg.find()){
+      String tag=mimg.group(0);
+      String tagBaixo=tag.toLowerCase(Locale.ROOT);
+      boolean ehImg=tagBaixo.startsWith("<img");
+      boolean ehInputImagem=tagBaixo.startsWith("<input")
+        &&"image".equalsIgnoreCase(atributoHtml(tag,"type"));
+      String src="";
+      if(ehImg||ehInputImagem){
+        src=atributoHtml(tag,"src");
+        if(src.isEmpty())src=atributoHtml(tag,"data-src");
+        if(src.isEmpty())src=atributoHtml(tag,"data-original");
+        if(src.isEmpty()){
+          String srcset=atributoHtml(tag,"srcset");
+          if(!srcset.isEmpty())src=srcset.split(",")[0].trim()
+            .split("\\s+")[0]; }
+      }else{
+        // background-image:url(...) em div/span do captcha
+        Matcher mbg=Pattern.compile(
+          "(?is)background(?:-image)?\\s*:\\s*url\\(\\s*['\"]?([^'\")]+)")
+          .matcher(tag);
+        if(mbg.find())src=mbg.group(1).trim(); }
+      if(src.isEmpty())continue;
+      if(ehImg)form.qtdImagens++;
+      String pista=semAcento(tag);
+      boolean pistaCaptcha=pista.contains("captcha");
+      if(!pistaCaptcha&&(pista.contains("acessibilidade")
+          ||pista.contains("aprovado")||pista.contains("selo")
+          ||pista.contains("brasao")||pista.contains("logo")
+          ||pista.contains("rodape")||pista.contains("footer")
+          ||pista.contains("banner")||pista.contains("header")
+          ||pista.contains("aaa")))continue;
+      int pontos=0;
+      if(pistaCaptcha)pontos+=100;
+      if(pista.contains("codigo")||pista.contains("seguranca")
+          ||pista.contains("validacao"))pontos+=60;
+      if(pista.contains("imagem"))pontos+=10;
+      if(ehInputImagem)pontos+=30;
+      String srcBaixo=semAcento(src);
+      if(srcBaixo.contains(".aspx")||srcBaixo.contains(".ashx")
+          ||srcBaixo.contains("guid")||srcBaixo.contains("?"))
+        pontos+=20;
+      else if(srcBaixo.matches(".*\\.(png|jpe?g|gif|svg)(\\?.*)?$"))
+        pontos-=10;
+      int larg=inteiroSeguro(atributoHtml(tag,"width"));
+      int alt=inteiroSeguro(atributoHtml(tag,"height"));
+      if(larg>=80&&larg<=320&&alt>=25&&alt<=100)pontos+=20;
+      if(larg>0&&alt>0&&(larg<60||alt<20))pontos-=20;
+      if(posCaptcha>=0){
+        int dist=Math.abs(mimg.start()-posCaptcha);
+        if(dist<600)pontos+=50;
+        else if(dist<2500)pontos+=30;
+        else if(dist<6000)pontos+=15; }
+      if(src.startsWith("data:image")){
+        int virgula=src.indexOf(',');
+        if(virgula>0&&src.substring(0,virgula).contains("base64"))
+          candidatasBase64.add(new String[]{String.valueOf(pontos),
+            src.substring(virgula+1)});
+        continue; }
+      candidatas.add(new String[]{String.valueOf(pontos),src}); }
+    candidatas.sort((a,b)->Integer.parseInt(b[0])-Integer.parseInt(a[0]));
+    for(String[] c:candidatas){
+      if(Integer.parseInt(c[0])<25
+          &&!form.candidatasImagemCaptcha.isEmpty())continue;
+      if(form.candidatasImagemCaptcha.size()>=4)break;
+      try{
+        String absoluta=new java.net.URL(
+          new java.net.URL(urlPagina),c[1]).toString();
+        if(!form.candidatasImagemCaptcha.contains(absoluta))
+          form.candidatasImagemCaptcha.add(absoluta);
+      }catch(Exception e){} }
+    if(!form.candidatasImagemCaptcha.isEmpty())
+      form.urlImagemCaptcha=form.candidatasImagemCaptcha.get(0);
+    if(!candidatasBase64.isEmpty()){
+      candidatasBase64.sort(
+        (a,b)->Integer.parseInt(b[0])-Integer.parseInt(a[0]));
+      // base64 so vence se tiver pista/proximidade de verdade ou se
+      // nao houver imagem por URL
+      if(form.urlImagemCaptcha.isEmpty()
+          ||Integer.parseInt(candidatasBase64.get(0)[0])>=60)
+        form.imagemCaptchaBase64=candidatasBase64.get(0)[1]; }
+    if(form.tipoCaptcha.isEmpty()
+        &&(!form.urlImagemCaptcha.isEmpty()
+          ||!form.imagemCaptchaBase64.isEmpty()))
+      form.tipoCaptcha="imagem";
+    return form;
+  }
+}

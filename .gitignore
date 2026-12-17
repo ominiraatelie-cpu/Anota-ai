@@ -1,0 +1,11 @@
+build/
+*.apk
+*.idsig
+anota-ai-claude.keystore
+backend/.config.json
+backend/.segredos.json
+backend/estado-local.json
+__pycache__/
+
+# versao de PC gerada (contem acesso, nao versionar)
+pc/anota-ai-claude-pc.html

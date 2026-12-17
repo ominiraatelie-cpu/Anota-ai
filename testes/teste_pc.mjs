@@ -26,8 +26,8 @@ globalThis.localStorage = {getItem: () => null, setItem() {}};
 globalThis.location = {protocol: "file:"};
 globalThis.fetch = async () => { throw new Error("sem rede no teste"); };
 eval(script + `
-;globalThis.__pc = {sincronizarEan, temEstoque, mesmoProduto, comparativoUltimasMensais, seriePrecosPc, setEstado:(e)=>{estado=e;}};`);
-const {sincronizarEan, temEstoque, mesmoProduto, comparativoUltimasMensais, seriePrecosPc, setEstado} = globalThis.__pc;
+;globalThis.__pc = {sincronizarEan, temEstoque, mesmoProduto, comparativoUltimasMensais, seriePrecosPc, tipoProduto, fragranciaProduto, setEstado:(e)=>{estado=e;}};`);
+const {sincronizarEan, temEstoque, mesmoProduto, comparativoUltimasMensais, seriePrecosPc, tipoProduto, fragranciaProduto, setEstado} = globalThis.__pc;
 
 const mkSabor = (nome, ts = 100) => ({nome, meta: 3, minimo: 1,
   atualizadoEm: ts, marcaPreferida: "Tang",
@@ -199,6 +199,26 @@ for (const [rot, est, meta, minimo] of [
   eq([1889, 2589], seriePrecosPc("Café", "Caboclo")
      .map((p)=>p.preco).sort((a,b)=>a-b),
      "pc serie so da marca pedida");
+}
+
+// fragrancia + categoria ocultar/mostrar escrito
+eq("Sabonete", tipoProduto("Sabonete Flor de Ypê Rosas Brancas e Avelã 85g","Ypê").nome, "pc sabonete nome");
+eq("Rosas Brancas e Avelã", fragranciaProduto("Sabonete Flor de Ypê Rosas Brancas e Avelã 85g","Ypê"), "pc fragrancia rosas");
+eq("Frésia e Pêssego", fragranciaProduto("Flor de Ypê Frésia e Pêssego 85g","Ypê"), "pc fragrancia fresia");
+eq("", fragranciaProduto("Sabonete Ypê 85g","Ypê"), "pc base so marca sem fragrancia");
+eq(true, html.includes('class="cat-ocultar"') && html.includes('"Mostrar":"Ocultar"'), "pc categoria botao escrito ocultar/mostrar");
+eq(true, html.includes('rec?" · "+qtd+" oculto"'), "pc categoria oculta mostra quantos");
+{
+  setEstado({historico:[
+    {data:1768435200000,tipo:"mensal",local:"Assaí",itens:[
+      {nome:"Sabonete",marca:"Ypê",sabor:"Rosas Brancas e Avelã",fragrancia:"Rosas Brancas e Avelã",qtd:1,precoCentavos:200,totalCentavos:200,classe:"mensal",tamanhoEmbalagem:"85 g"},
+      {nome:"Sabonete",marca:"Ypê",sabor:"Frésia e Pêssego",fragrancia:"Frésia e Pêssego",qtd:1,precoCentavos:200,totalCentavos:200,classe:"mensal",tamanhoEmbalagem:"85 g"}]},
+    {data:1771113600000,tipo:"mensal",local:"Assaí",itens:[
+      {nome:"Sabonete",marca:"Ypê",qtd:1,precoCentavos:220,totalCentavos:220,classe:"mensal",tamanhoEmbalagem:"85 g"},
+      {nome:"Sabonete",marca:"Ypê",sabor:"Gardênia e Argan",fragrancia:"Gardênia e Argan",qtd:1,precoCentavos:220,totalCentavos:220,classe:"mensal",tamanhoEmbalagem:"85 g"}]}]});
+  const compSab = comparativoUltimasMensais();
+  eq(1, compSab.itens.length, "pc nota sem fragrancia compara marca+tamanho sem misturar outra");
+  eq("", compSab.itens[0].fragrancia, "pc sem fragrancia inventada");
 }
 console.log(`${ok} passaram, ${falhas} falharam`);
 process.exit(falhas ? 1 : 0);

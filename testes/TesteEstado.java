@@ -2109,5 +2109,32 @@ public class TesteEstado{ static int ok=0,falhas=0;
     sp29.put("status","peguei"); sp29.put("precoCentavos",0);
     semPreco29.adicionar(sp29); }catch(Exception e){}
   eq(0L,semPreco29.totalCarrinho(),"peguei sem preco total nao inventa");
+  // fragrancia: Sabonete total 3, variantes Ype 85g por fragrancia
+  Estado sab30=Estado.novo();
+  sab30.registrarProdutoEstoque("Sabonete Flor de Ypê Rosas Brancas e Avelã","Ypê",1,3,"7891000000014","85 g");
+  sab30.registrarProdutoEstoque("Sabonete Flor de Ypê Frésia e Pêssego","Ypê",1,3,"7891000000021","85 g");
+  sab30.registrarProdutoEstoque("Sabonete Ypê","Ypê",1,3,"7891000000038","85 g","Gardênia e Argan");
+  JSONObject sabEst=sab30.acharEstoque("Sabonete");
+  eq(3,Estado.temTotalEstoque(sabEst),"sabonete total 3");
+  eq(3,Estado.variantesEstoque(sabEst).length(),"sabonete 3 variantes fragrancia");
+  eq("Frésia e Pêssego",sab30.produtoPorCodigo("7891000000021").optString("fragrancia"),"EAN guarda fragrancia");
+  eq("Gardênia e Argan",sab30.produtoPorCodigo("7891000000038").optString("fragrancia"),"EAN perguntado guarda fragrancia");
+  // comparativo fragrancia: mesma compara, diferente nao, sem nota compara marca+tamanho
+  long jan30=java.time.LocalDate.of(2026,1,15).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
+  long fev30=java.time.LocalDate.of(2026,2,15).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
+  String histSab="{\"historico\":["
+    +"{\"id\":\"jan\",\"data\":"+jan30+",\"local\":\"Assaí\",\"tipo\":\"mensal\",\"totalCentavos\":600,\"itens\":["
+    +"{\"nome\":\"Sabonete\",\"marca\":\"Ypê\",\"sabor\":\"Rosas Brancas e Avelã\",\"fragrancia\":\"Rosas Brancas e Avelã\",\"qtd\":1,\"precoCentavos\":200,\"tamanhoEmbalagem\":\"85 g\",\"classe\":\"mensal\"},"
+    +"{\"nome\":\"Sabonete\",\"marca\":\"Ypê\",\"sabor\":\"Frésia e Pêssego\",\"fragrancia\":\"Frésia e Pêssego\",\"qtd\":1,\"precoCentavos\":200,\"tamanhoEmbalagem\":\"85 g\",\"classe\":\"mensal\"},"
+    +"{\"nome\":\"Sabonete\",\"marca\":\"Albany\",\"qtd\":1,\"precoCentavos\":200,\"tamanhoEmbalagem\":\"85 g\",\"classe\":\"mensal\"}]},"
+    +"{\"id\":\"fev\",\"data\":"+fev30+",\"local\":\"Assaí\",\"tipo\":\"mensal\",\"totalCentavos\":660,\"itens\":["
+    +"{\"nome\":\"Sabonete\",\"marca\":\"Ypê\",\"sabor\":\"Rosas Brancas e Avelã\",\"fragrancia\":\"Rosas Brancas e Avelã\",\"qtd\":1,\"precoCentavos\":220,\"tamanhoEmbalagem\":\"85 g\",\"classe\":\"mensal\"},"
+    +"{\"nome\":\"Sabonete\",\"marca\":\"Ypê\",\"sabor\":\"Gardênia e Argan\",\"fragrancia\":\"Gardênia e Argan\",\"qtd\":1,\"precoCentavos\":220,\"tamanhoEmbalagem\":\"85 g\",\"classe\":\"mensal\"},"
+    +"{\"nome\":\"Sabonete\",\"marca\":\"Albany\",\"qtd\":1,\"precoCentavos\":220,\"tamanhoEmbalagem\":\"85 g\",\"classe\":\"mensal\"}]}]}";
+  JSONObject compSab=Estado.deJson(histSab).comparativoUltimasMensais();
+  eq(2,compSab.optJSONArray("itens").length(),"comparativo mesma fragrancia + sem fragrancia, diferente fora");
+  String histSabSem=histSab.replace("\"sabor\":\"Rosas Brancas e Avelã\",\"fragrancia\":\"Rosas Brancas e Avelã\",","");
+  JSONObject compSabSem=Estado.deJson(histSabSem).comparativoUltimasMensais();
+  eq(2,compSabSem.optJSONArray("itens").length(),"nota sem fragrancia compara marca+tamanho");
 System.out.println(ok+" passaram, "+falhas+" falharam"); if(falhas>0)System.exit(1);
  } }

@@ -705,6 +705,57 @@ function saborExibicao(sabor) {
         "baunilha limao":"baunilha e limao"})[s] || s;
   return s ? s.split(" ").map((t) => ACENTOS[t] || t).join(" ") : "";
 }
+
+const FRAGRANCIAS_CONHECIDAS = [
+  ["rosas brancas e avela","Rosas Brancas e Avelã"],
+  ["fresia e pessego","Frésia e Pêssego"],
+  ["gardenia e argan","Gardênia e Argan"],
+  ["brisa de verao","Brisa de Verão"],
+  ["flores do campo","Flores do Campo"],
+  ["lavanda","Lavanda"],["baunilha","Baunilha"],
+  ["morango","Morango"],["limao","Limão"],["uva","Uva"]];
+const CABECAS_PERFUMADAS = ["sabonete","shampoo","condicionador",
+  "amaciante","desinfetante","perfume","colonia","hidratante","detergente"];
+function ehPerfumado(nome, marca) {
+  const toks = semAcento(nome || "").match(/[a-z]+/g) || [];
+  const junto = " " + toks.join(" ") + " ";
+  return CABECAS_PERFUMADAS.concat(["sabonetes"]).some((t) => toks.includes(t))
+    || junto.includes(" flor de ype ") || junto.includes(" bloco sanitario ");
+}
+function fragranciaExibicao(frag) {
+  const f = semAcento(frag || "").trim();
+  const par = FRAGRANCIAS_CONHECIDAS.find((p) => p[0] === f);
+  return par ? par[1] : nomePadrao(frag || "");
+}
+function fragranciaProduto(nome, marca) {
+  if (!nome || !ehPerfumado(nome, marca)) return "";
+  const n = " " + semAcento(nome).replace(/[^a-z0-9 ]/g, " ")
+    .replace(/\s+/g, " ").trim() + " ";
+  const mf = n.trim().match(/\bfragrancia\s+(.+?)\s*$/);
+  if (mf) {
+    const f = mf[1].replace(/\b\d+(?:[.,]\d+)?\s*(g|gr|ml|l|kg)\b/g, "").trim();
+    if (f) return fragranciaExibicao(f);
+  }
+  for (const [chave, rotulo] of FRAGRANCIAS_CONHECIDAS)
+    if (n.includes(" " + chave + " ")) return rotulo;
+  const toks = semAcento(nome).replace(/'/g, "")
+    .match(/[a-z]+|[0-9]+(?:[.,][0-9]+)?[a-z]*/g) || [];
+  const fora = new Set(["flor","de","barra","perfume","perfumado",
+    "perfumada","glicerina","oleos","essenciais","com","bloco","sanitario"]);
+  const marcaNorm = semAcento(marcaPadrao(marca || ""));
+  const resto = []; let cabeca = false;
+  for (const t of toks) {
+    if (CABECAS_PERFUMADAS.includes(t) || t === "sabonetes") { cabeca = true; continue; }
+    if (!cabeca && !n.includes(" flor de ype ")) continue;
+    if (/^[0-9]+(?:[.,][0-9]+)?(kg|g|gr|ml|l|lt|un|rolos?|folhas?|m|r)?$/.test(t)) continue;
+    if (DESCRITORES_GENERICOS.has(t) || MARCAS[t] || t === marcaNorm) continue;
+    if (fora.has(t) && !resto.length) continue;
+    resto.push(t);
+  }
+  while (resto.length && ["e","de"].includes(resto[0])) resto.shift();
+  while (resto.length && ["e","de"].includes(resto[resto.length-1])) resto.pop();
+  return resto.length ? fragranciaExibicao(resto.join(" ")) : "";
+}
 export function tipoProduto(nome, marca, sabor, tamanho) {
   marca = marca || ""; sabor = sabor || ""; tamanho = tamanho || "";
   const bruto = String(nome || "").replace(/\s+/g, " ").trim();
@@ -790,6 +841,20 @@ export function tipoProduto(nome, marca, sabor, tamanho) {
     });
     if (!saborFinal && resto.length) saborFinal = saborExibicao(resto.join(" "));
   }
+  let fragranciaFinal = "", cabecaPerfumada = "";
+  if (!emPo && ehPerfumado(bruto, marca)) {
+    fragranciaFinal = sabor ? fragranciaExibicao(sabor)
+      : fragranciaProduto(bruto, marca);
+    saborFinal = fragranciaFinal;
+    let cabeca = CABECAS_PERFUMADAS.find((c) => norms.includes(c)) || "";
+    if (norms.includes("sabonetes")) cabeca = "sabonete";
+    if (norms.includes("bloco") && norms.includes("sanitario"))
+      cabeca = "bloco sanitario";
+    if (!cabeca && norms.includes("flor")) cabeca = "sabonete";
+    cabecaPerfumada = cabeca;
+    const manter = new Set(cabeca.split(" "));
+    norms.forEach((tok, j) => { if (!manter.has(tok)) fora.add(j); });
+  }
   let tipoToks = norms.filter((tok, j) => !fora.has(j) && !foraTipo.has(j));
   while (tipoToks.length && ["de","da","do","a","com","e"].includes(tipoToks[0]))
     tipoToks.shift();
@@ -840,10 +905,11 @@ export function tipoProduto(nome, marca, sabor, tamanho) {
     nomeLimpo = nomeToks.join(" ");
     nomeLimpo = nomeLimpo[0].toUpperCase() + nomeLimpo.slice(1);
   } else nomeLimpo = nomePadrao(tipo);
+  if (cabecaPerfumada) nomeLimpo = nomePadrao(cabecaPerfumada);
   let tam = tamanho ? tamanhoEmbalagem(tamanho)
     : {dim:"", base:0, rotulo:"", chave:""};
   if (!tam.dim) tam = tamanhoEmbalagem(bruto);
-  return {tipo, sabor:saborFinal, nome:nomeLimpo, marca:marcaDetectada,
+  return {tipo, sabor:saborFinal, fragrancia:fragranciaFinal, nome:nomeLimpo, marca:marcaDetectada,
     tamanho:tam, tamanhoChave:tam.chave, tamanhoRotulo:tam.rotulo};
 }
 function registroProduto(x) {
@@ -852,7 +918,7 @@ function registroProduto(x) {
   if (x && typeof x === "object") {
     nome = x.nome || x.item || "";
     marca = x.marca || x.marcaPreferida || "";
-    sabor = x.sabor || "";
+    sabor = x.sabor || x.fragrancia || "";
     tamanho = x.tamanhoEmbalagem || x.tamanho || "";
     if (x.descricaoNota && typeof itemMarcaDaNota === "function") {
       const daNota = itemMarcaDaNota(x.descricaoNota);
@@ -874,7 +940,7 @@ function registroProduto(x) {
     tam = tamanhoTxt ? tamanhoEmbalagem(tamanhoTxt) : t.tamanho;
     if (!tam.dim) tam = t.tamanho;
   }
-  return {tipo:t.tipo, sabor:t.sabor, nome:t.nome, marca:marcaPadrao(marca),
+  return {tipo:t.tipo, sabor:t.sabor, fragrancia:t.fragrancia || "", nome:t.nome, marca:marcaPadrao(marca),
     tamanho:tam,
     eans:new Set(eans.filter((e) => e && eanValido(e))
       .map((e) => String(e).replace(/\D/g, ""))),
@@ -896,7 +962,9 @@ export function mesmoProduto(a, b, opcoes) {
   if (comparativo && ra.codigo && ra.codigo === rb.codigo) return true;
   if (!ra.tipo || ra.tipo !== rb.tipo) return false;
   if (estoque) return true;
-  if (semAcento(ra.sabor) !== semAcento(rb.sabor)) return false;
+  if (semAcento(ra.sabor) !== semAcento(rb.sabor)
+      && !(comparativo && ehPerfumado(ra.nome) && (!ra.sabor || !rb.sabor)))
+    return false;
   const ta = ra.tamanho, tb = rb.tamanho;
   if (!ta.dim && !tb.dim) return true;
   if (ta.dim && tb.dim) return mesmoTamanho(ta, tb);
@@ -919,7 +987,7 @@ export function produtoDaBase(json, fonte) {
   const marca = marcaPadrao(String(pr.brands || "").split(",")[0].trim());
   const tamanho = String(pr.quantity || "").trim() || tamanhoDoNome(nome);
   return { encontrado: true, nome: nomeProdutoLimpo(nome, marca),
-    marca, tamanho, fonte };
+    marca, tamanho, fragrancia: fragranciaProduto(nome, marca), fonte };
 }
 export function tamanhoDoNome(nome) {
   return tamanhoEmbalagem(nome).rotulo;
@@ -936,7 +1004,8 @@ export function produtoDaLoja(json, ean, fonte) {
     if (!nomeBruto) return null;
     const marca = marcaPadrao(String(p.brand || "").trim());
     return { encontrado: true, nome: nomeProdutoLimpo(nomeBruto, marca),
-      marca, tamanho: tamanhoDoNome(nomeBruto), fonte };
+      marca, tamanho: tamanhoDoNome(nomeBruto),
+      fragrancia: fragranciaProduto(nomeBruto, marca), fonte };
   }
   return null;
 }
@@ -954,7 +1023,8 @@ export function produtoDoMercadoLivre(json, ean) {
   const tamanho = String(attrs.NET_WEIGHT || attrs.WEIGHT || "").trim()
     || tamanhoDoNome(r.name);
   return { encontrado: true, nome: nomeProdutoLimpo(r.name, marca),
-    marca, tamanho, fonte: "Mercado Livre" };
+    marca, tamanho, fragrancia: fragranciaProduto(r.name, marca),
+    fonte: "Mercado Livre" };
 }
 const LOJAS_PRODUTO = [
   ["www.carrefour.com.br", "Carrefour"],
@@ -982,7 +1052,9 @@ async function consultarProduto(url, env) {
     return json({ encontrado: false, erro: "codigo invalido" }, 400);
   const cache = await env.MERCADO_KV.get("produto:" + ean);
   if (cache) { const c = JSON.parse(cache);
-    if (c.nome) c.nome = nomeProdutoLimpo(c.nome, c.marca);
+    if (c.nome) { if (!c.fragrancia)
+        c.fragrancia = fragranciaProduto(c.nome, c.marca);
+      c.nome = nomeProdutoLimpo(c.nome, c.marca); }
     return json(c); }
   const cab = { "User-Agent": "AnotaAiMuse/1.72 (app pessoal da Su)",
     "Accept": "application/json" };
@@ -1004,6 +1076,7 @@ async function consultarProduto(url, env) {
     const marcaUpc = marcaPadrao(String(item.brand || "").trim());
     return { encontrado: true,
       nome: nomeProdutoLimpo(String(item.title).trim(), marcaUpc),
+      fragrancia: fragranciaProduto(String(item.title).trim(), marcaUpc),
       marca: marcaUpc,
       tamanho: String(item.size || "").trim()
         || tamanhoDoNome(String(item.title).trim()), fonte: "UPCitemdb" };
@@ -1082,7 +1155,7 @@ async function pcFinal(env, url) {
 function canonizarItemServidor(i) {
   if (!i || !i.nome) return i;
   const marca = i.marca || i.marcaPreferida || "";
-  const t = tipoProduto(i.nome, marca, i.sabor || "",
+  const t = tipoProduto(i.nome, marca, i.sabor || i.fragrancia || "",
     i.tamanhoEmbalagem || "");
   if (t.nome) i.nome = t.nome;
   if (t.sabor) i.sabor = t.sabor;
@@ -1107,7 +1180,7 @@ function variantesCompativeis(x, fonteX, v, fonteV) {
   if (marcaX && marcaV && semAcento(marcaX) !== semAcento(marcaV))
     return false;
   const saborX = x.sabor || fonteX.sabor || "";
-  const saborV = v.sabor || fonteV.sabor || "";
+  const saborV = v.sabor || v.fragrancia || fonteV.sabor || fonteV.fragrancia || "";
   if (semAcento(saborX) !== semAcento(saborV)) return false;
   const eanX = String(x.codigoBarras || "").replace(/\D/g, "");
   const eanV = String(v.codigoBarras || "").replace(/\D/g, "");
@@ -1138,8 +1211,10 @@ function fundirVarianteServidor(dest, v, fonteV) {
   }
   const marcaV = marcaPadrao(v.marca || "") || (fonteV.marcaPreferida || "");
   if (marcaV && !marcaPadrao(dest.marca || "")) dest.marca = marcaV;
-  const saborV = v.sabor || fonteV.sabor || "";
+  const saborV = v.sabor || v.fragrancia || fonteV.sabor || fonteV.fragrancia || "";
   if (saborV && !dest.sabor) dest.sabor = saborV;
+  if (saborV && ehPerfumado(dest.nome || fonteV.nome || ""))
+    dest.fragrancia = saborV;
   if (v.codigoBarras && !dest.codigoBarras)
     dest.codigoBarras = v.codigoBarras;
   if (v.tamanhoEmbalagem && !dest.tamanhoEmbalagem)
@@ -1151,7 +1226,7 @@ function fundirVarianteServidor(dest, v, fonteV) {
 }
 function saborItemServidor(i) {
   return tipoProduto(i.nome || "", i.marca || i.marcaPreferida || "",
-    i.sabor || "").sabor;
+    i.sabor || i.fragrancia || "").sabor;
 }
 const minimoPadraoServidor = (meta) =>
   meta <= 1 ? 0 : Math.max(1, Math.ceil(meta / 4));
@@ -1392,7 +1467,7 @@ export function fundirEstadoServidor(guardado, novo) {
     for (const i of itensEst) {
       if (i.excluido) continue;
       const tipoI = tipoProduto(i.nome || "",
-        i.marca || i.marcaPreferida || "", i.sabor || "").tipo;
+        i.marca || i.marcaPreferida || "", i.sabor || i.fragrancia || "").tipo;
       const saborI = semAcento(saborItemServidor(i));
       if (lapides.some((lap) =>
           (lap.atualizadoEm || 0) > (i.atualizadoEm || 0)

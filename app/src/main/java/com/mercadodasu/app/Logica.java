@@ -272,7 +272,7 @@ public final class Logica {
     public long precoUnit=0; public Long total=null; public boolean porPeso=false;
     public int pesoGramas=0; public long precoKg=0; public boolean infiltrado=false;
     public int meta=-1; // estoque: "tenho 3 creme de leite, meta 6"
-    public String destino=""; public boolean compraExplicita=false; public String sabor="";
+    public String destino=""; public boolean compraExplicita=false; public String sabor=""; public String fragrancia="";
     public long subtotal(){ return Logica.subtotal(qtd,precoUnit,total,porPeso,pesoGramas,precoKg); }
     public String resumo(){ if("FALTANTE".equals(tipo)) return nome+" → próxima lista";
       if("FALTA_CASA".equals(tipo)) return nome+" → falta em casa 🏠";
@@ -286,9 +286,10 @@ public final class Logica {
       if("MODO_COMPRAS".equals(tipo)) return "Modo compras ligado \uD83D\uDED2";
       if("FIM_COMPRAS".equals(tipo)) return "Compras terminadas \u2713";
       if("MARCA".equals(tipo)) return "Marca: "+marca;
+      String variante=!fragrancia.isEmpty()?fragrancia:sabor;
       String rotulo=nomeComMarca(nome,marca)
-        +(sabor.isEmpty()||semAcento(nome).contains(semAcento(sabor))
-          ?"":" "+sabor);
+        +(variante.isEmpty()||semAcento(nome).contains(semAcento(variante))
+          ?"":" · "+variante);
       if(porPeso) return rotulo+" "+pesoGramas+" g × "+fmt(precoKg)+"/kg = "+fmt(subtotal());
       if(total!=null) return qtd+"× "+rotulo+" = "+fmt(total)+" (total)";
       if(precoUnit>0) return qtd+"× "+rotulo+" — "+fmt(precoUnit)+" cada = "+fmt(subtotal());
@@ -362,7 +363,9 @@ public final class Logica {
       case "doze": return 12; default: return 1; } }
   /** Nome falado -> nome + marca no comando ("cafe caboclo" -> Cafe/Caboclo). */
   static void aplicarMarca(Comando c,String nomeBruto){
-    String[] em=extrairMarca(nomeBruto); c.nome=em[0]; c.marca=em[1]; }
+    String[] em=extrairMarca(nomeBruto); c.nome=em[0]; c.marca=em[1];
+    String frag=fragranciaProduto(nomeBruto,c.marca);
+    if(!frag.isEmpty()){ c.fragrancia=frag; c.sabor=frag; } }
   public static Comando interpretar(String fraseOriginal){
     Comando c=new Comando(); if(fraseOriginal==null) return c;
     String s=" "+semAcento(fraseOriginal).replaceAll("[.!?;]"," ").replaceAll("\\s+"," ").trim()+" ";
@@ -496,8 +499,15 @@ public final class Logica {
     Matcher msabor=Pattern.compile("^(.*?)\\s+sabor\\s+([a-z]+(?:\\s+e\\s+[a-z]+)?)$").matcher(nomeFalado);
     if(msabor.matches()){ c.sabor=msabor.group(2).trim();
       nomeFalado=msabor.group(1).trim(); }
+    Matcher mfrag=Pattern.compile("^(.*?)\\s+fragrancia\\s+(.+)$").matcher(nomeFalado);
+    if(mfrag.matches()){ c.fragrancia=fragranciaExibicao(mfrag.group(2).trim());
+      c.sabor=c.fragrancia; nomeFalado=mfrag.group(1).trim(); }
+    String fragGuardada=c.fragrancia, saborGuardado=c.sabor;
     aplicarMarca(c,nomeFalado);
-    if(!c.sabor.isEmpty()) c.sabor=saborProduto(c.nome+" "+c.sabor,c.marca);
+    if(!fragGuardada.isEmpty()){ c.fragrancia=fragGuardada; c.sabor=fragGuardada; }
+    else if(!saborGuardado.isEmpty()&&c.fragrancia.isEmpty()){
+      c.sabor=saborProduto(c.nome+" "+saborGuardado,c.marca);
+      if(c.sabor.isEmpty())c.sabor=saborGuardado; }
     return c;
   }
   /** Voz com contexto da tela aberta: no Estoque, item falado sem "tenho"
@@ -534,7 +544,9 @@ public final class Logica {
     ACENTOS.put("agua","água"); ACENTOS.put("algodao","algodão");
     ACENTOS.put("plastica","plástica"); ACENTOS.put("pessego","pêssego");
     ACENTOS.put("linguica","linguiça"); ACENTOS.put("pes","pés");
-    ACENTOS.put("guarana","guaraná"); }
+    ACENTOS.put("guarana","guaraná"); ACENTOS.put("fresia","frésia");
+    ACENTOS.put("gardenia","gardênia"); ACENTOS.put("avela","avelã");
+    ACENTOS.put("fragrancia","fragrância"); }
   static String capitalizarLocal(String n){ n=limparNome(n).replaceAll("^[:\\s]+","").trim();
     String[] t=n.split(" ");
     for(int i=0;i<t.length;i++){ if(ACENTOS.containsKey(t[i]))t[i]=ACENTOS.get(t[i]);
@@ -725,6 +737,13 @@ public final class Logica {
     List<String> toks=tokensTipo(nome);
     if(toks.isEmpty())return "";
     if(ehSucoEmPo(toks,marca))return "Suco em pó";
+    if(ehPerfumado(nome,marca)){
+      String juntoPerf=" "+String.join(" ",toks)+" ";
+      if(juntoPerf.contains(" bloco sanitario "))return "Bloco sanitário";
+      if(toks.contains("sabonetes"))return "Sabonete";
+      for(String cabeca:CABECAS_PERFUMADAS)
+        if(toks.contains(cabeca))return nomePadrao(cabeca);
+      if(juntoPerf.contains(" flor de ype "))return "Sabonete"; }
     // Sazon sozinho e o tempero dela ("Sazon nordeste" -> Tempero
     // nordeste, a marca sai e o tipo entra)
     if(toks.contains("sazon")&&!toks.contains("tempero"))
@@ -765,6 +784,73 @@ public final class Logica {
     if(junto.equals("pasta"))return "Pasta de dente";
     if(junto.equals("papel"))return "Papel higiênico";
     return nomePadrao(junto); }
+  // Fragrancia = variante do produto perfumado, igual sabor do suco
+  // (Su 17/12/2026: 3 sabonetes Flor de Ype 85g, fragrancias
+  // diferentes; estoque total do Sabonete, fragrancia dentro).
+  static final String[][] FRAGRANCIAS_CONHECIDAS={
+    {"rosas brancas e avela","Rosas Brancas e Avelã"},
+    {"fresia e pessego","Frésia e Pêssego"},
+    {"gardenia e argan","Gardênia e Argan"},
+    {"brisa de verao","Brisa de Verão"},
+    {"flores do campo","Flores do Campo"},
+    {"lavanda","Lavanda"},{"baunilha","Baunilha"},
+    {"morango","Morango"},{"limao","Limão"},{"uva","Uva"}};
+  static final Set<String> CABECAS_PERFUMADAS=new LinkedHashSet<>(Arrays.asList(
+    "sabonete","shampoo","condicionador","amaciante","desinfetante",
+    "perfume","colonia","hidratante","detergente"));
+  public static boolean ehPerfumado(String nome,String marca){
+    List<String> toks=tokensTipo(nome);
+    if(toks.contains("sabonete")||toks.contains("sabonetes")||toks.contains("shampoo")
+        ||toks.contains("condicionador")||toks.contains("amaciante")
+        ||toks.contains("desinfetante")||toks.contains("perfume")
+        ||toks.contains("colonia")||toks.contains("hidratante"))
+      return true;
+    String junto=" "+String.join(" ",toks)+" ";
+    return junto.contains(" flor de ype ")
+      ||junto.contains(" bloco sanitario "); }
+  static String fragranciaExibicao(String frag){
+    String f=semAcento(frag==null?"":frag).trim();
+    for(String[] par:FRAGRANCIAS_CONHECIDAS)
+      if(par[0].equals(f))return par[1];
+    return nomePadrao(frag==null?"":frag); }
+  /** Fragrancia no nome cru/falado ("Sabonete Flor de Ype Rosas
+      Brancas e Avela 85g" -> Rosas Brancas e Avela). "" se nao e
+      perfumado ou a base so trouxe item/marca (ai o formulario
+      pergunta uma vez e guarda EAN->fragrancia). */
+  public static String fragranciaProduto(String nome,String marca){
+    if(nome==null||!ehPerfumado(nome,marca))return "";
+    String n=" "+semAcento(nome).replaceAll("[^a-z0-9 ]"," ")
+      .replaceAll("\\s+"," ").trim()+" ";
+    Matcher mf=Pattern.compile("\\bfragrancia\\s+(.+?)\\s*$").matcher(n.trim());
+    if(mf.matches()){
+      String f=mf.group(1).replaceAll("\\b\\d+(?:[.,]\\d+)?\\s*(g|gr|ml|l|kg)\\b","")
+        .trim();
+      if(!f.isEmpty())return fragranciaExibicao(f); }
+    for(String[] par:FRAGRANCIAS_CONHECIDAS)
+      if(n.contains(" "+par[0]+" "))return par[1];
+    List<String> toks=tokensTipo(nome);
+    // resto depois da cabeca/marca/tamanho/descritor generico
+    Set<String> fora=new HashSet<>(Arrays.asList("flor","de","barra",
+      "perfume","perfumado","perfumada","glicerina","oleos","essenciais",
+      "com","e","bloco","sanitario"));
+    String marcaNorm=semAcento(marcaPadrao(marca==null?"":marca));
+    List<String> resto=new ArrayList<>(); boolean cabeca=false;
+    for(String t:toks){
+      if(CABECAS_PERFUMADAS.contains(t)){ cabeca=true; continue; }
+      if(!cabeca&&!n.contains(" flor de ype "))continue;
+      if(tokenTamanho(t)||DESCRITORES_GENERICOS.contains(t)
+          ||fora.contains(t)&&resto.isEmpty())continue;
+      if(MARCAS.containsKey(t))continue;
+      if(!marcaNorm.isEmpty()&&marcaNorm.equals(t))continue;
+      resto.add(t); }
+    // "e" no meio fica (Rosas Brancas e Avela); pontas limpas
+    while(!resto.isEmpty()&&(resto.get(0).equals("e")
+        ||resto.get(0).equals("de")))resto.remove(0);
+    while(!resto.isEmpty()&&(resto.get(resto.size()-1).equals("e")
+        ||resto.get(resto.size()-1).equals("de")))
+      resto.remove(resto.size()-1);
+    if(resto.isEmpty())return "";
+    return fragranciaExibicao(String.join(" ",resto)); }
   /** Sabor separado do tipo (suco em po: limao/guarana/uva... vai
       pra variante/linha, nao pro nome do tipo). "" fora do suco. */
   public static String saborProduto(String nome,String marca){
@@ -772,9 +858,11 @@ public final class Logica {
     // sabor conhecido de suco/refresco (mesmo escrito sem "em po",
     // ex. lapide "Suco de maracuja"): o sabor se guarda; quem decide
     // se o TIPO e Suco em po e o tipoProduto
-    if(!toks.contains("suco")&&!toks.contains("refresco")
-        &&!toks.contains("tang")&&!toks.contains("mid"))return "";
-    return saborNosTokens(toks); }
+    if(toks.contains("suco")||toks.contains("refresco")
+        ||toks.contains("tang")||toks.contains("mid"))
+      return saborNosTokens(toks);
+    // perfumado: fragrancia e o discriminador da variante
+    return fragranciaProduto(nome,marca); }
   static String[] tamanhoDeTextoOuChave(String tamanho,String nome){
     if(tamanho!=null&&P_TAM_CHAVE.matcher(tamanho).matches()){
       String[] p=tamanho.split(":");

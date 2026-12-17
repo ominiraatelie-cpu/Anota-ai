@@ -68,7 +68,7 @@ ACENTOS = {"cafe":"café","feijao":"feijão","sabao":"sabão","acucar":"açúcar
   "maracuja":"maracujá","guarana":"guaraná","assai":"Assaí","atacadao":"Atacadão",
   "macarrao":"macarrão","sazon":"sazón","fuba":"fubá","solido":"sólido",
   "requeijao":"requeijão","higienico":"higiênico","sanitario":"sanitário",
-  "algodao":"algodão","pes":"pés","agua":"água","linguica":"linguiça"}
+  "algodao":"algodão","fresia":"frésia","gardenia":"gardênia","avela":"avelã","fragrancia":"fragrância","pes":"pés","agua":"água","linguica":"linguiça"}
 def nome_padrao(n):
     """Padrao de nome (mesmo do app): primeira letra maiuscula, resto como
     ela escreveu — sem gritar tudo, sem quebrar marca no meio."""
@@ -144,9 +144,9 @@ def nome_exibicao(i):
             (not marca_do_item(i) or marca_nota):
         nome = item_nota
     marca = marca_do_item(i) or marca_nota
-    t = tipo_produto(nome, marca, i.get("sabor", ""))
+    t = tipo_produto(nome, marca, i.get("sabor") or i.get("fragrancia") or "")
     nome = t["nome"] or nome_padrao(nome)
-    sabor = t["sabor"] or i.get("sabor", "")
+    sabor = t["sabor"] or i.get("sabor") or i.get("fragrancia") or ""
     if sabor and sem_acento(sabor) not in sem_acento(nome):
         nome = f"{nome} {sabor}"
     return nome
@@ -291,6 +291,55 @@ def _sabor_exibicao(sabor):
          "baunilha": "baunilha e limao",
          "baunilha limao": "baunilha e limao"}.get(s, s)
     return " ".join(ACENTOS.get(t, t) for t in s.split(" ")) if s else ""
+FRAGRANCIAS_CONHECIDAS = [
+    ("rosas brancas e avela", "Rosas Brancas e Avelã"),
+    ("fresia e pessego", "Frésia e Pêssego"),
+    ("gardenia e argan", "Gardênia e Argan"),
+    ("brisa de verao", "Brisa de Verão"),
+    ("flores do campo", "Flores do Campo"),
+    ("lavanda", "Lavanda"), ("baunilha", "Baunilha"),
+    ("morango", "Morango"), ("limao", "Limão"), ("uva", "Uva")]
+CABECAS_PERFUMADAS = ["sabonete", "shampoo", "condicionador",
+    "amaciante", "desinfetante", "perfume", "colonia", "hidratante",
+    "detergente"]
+def eh_perfumado(nome, marca=""):
+    toks = re.findall(r"[a-z]+", sem_acento(nome or ""))
+    junto = " " + " ".join(toks) + " "
+    return any(t in toks for t in CABECAS_PERFUMADAS + ["sabonetes"]) or \
+        " flor de ype " in junto or " bloco sanitario " in junto
+def _fragrancia_exibicao(frag):
+    f = sem_acento(frag or "").strip()
+    for chave, rotulo in FRAGRANCIAS_CONHECIDAS:
+        if chave == f: return rotulo
+    return nome_padrao(frag or "")
+def fragrancia_produto(nome, marca=""):
+    if not nome or not eh_perfumado(nome, marca): return ""
+    n = " " + re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]", " ",
+                     sem_acento(nome))).strip() + " "
+    m = re.search(r"\bfragrancia\s+(.+?)\s*$", n.strip())
+    if m:
+        f = re.sub(r"\b\d+(?:[.,]\d+)?\s*(g|gr|ml|l|kg)\b", "",
+                   m.group(1)).strip()
+        if f: return _fragrancia_exibicao(f)
+    for chave, rotulo in FRAGRANCIAS_CONHECIDAS:
+        if f" {chave} " in n: return rotulo
+    toks = re.findall(r"[a-z]+|[0-9]+(?:[.,][0-9]+)?[a-z]*",
+                      sem_acento(nome).replace("'", ""))
+    fora = {"flor", "de", "barra", "perfume", "perfumado", "perfumada",
+            "glicerina", "oleos", "essenciais", "com", "bloco", "sanitario"}
+    marca_norm = sem_acento(marca_padrao(marca))
+    resto, cabeca = [], False
+    for t in toks:
+        if t in CABECAS_PERFUMADAS or t == "sabonetes":
+            cabeca = True; continue
+        if not cabeca and " flor de ype " not in n: continue
+        if re.fullmatch(r"[0-9]+(?:[.,][0-9]+)?(kg|g|gr|ml|l|lt|un|rolos?|folhas?|m|r)?", t): continue
+        if t in _DESCRITORES_GENERICOS or t in MARCAS or t == marca_norm: continue
+        if t in fora and not resto: continue
+        resto.append(t)
+    while resto and resto[0] in ("e", "de"): resto.pop(0)
+    while resto and resto[-1] in ("e", "de"): resto.pop()
+    return _fragrancia_exibicao(" ".join(resto)) if resto else ""
 def tipo_produto(nome, marca="", sabor="", tamanho=""):
     """{tipo, sabor, nome, tamanho, tamanho_chave, tamanho_rotulo}:
     tipo = chave sem marca conhecida/da parametro, sem tamanho, sem
@@ -382,6 +431,20 @@ def tipo_produto(nome, marca="", sabor="", tamanho=""):
             resto.append(tok); fora.add(j)
         if not sabor_final and resto:
             sabor_final = _sabor_exibicao(" ".join(resto))
+    fragrancia_final = ""
+    perfumado = eh_perfumado(bruto, marca) and not em_po
+    if perfumado:
+        fragrancia_final = _fragrancia_exibicao(sabor) if sabor else \
+            fragrancia_produto(bruto, marca)
+        sabor_final = fragrancia_final
+        cabeca = next((c for c in CABECAS_PERFUMADAS if c in norms), "")
+        if "sabonetes" in norms: cabeca = "sabonete"
+        if "bloco" in norms and "sanitario" in norms:
+            cabeca = "bloco sanitario"
+        if not cabeca and "flor" in norms: cabeca = "sabonete"
+        manter = set(cabeca.split(" "))
+        for j, tok in enumerate(norms):
+            if tok not in manter: fora.add(j)
     tipo_toks = [tok for j, tok in enumerate(norms)
                  if j not in fora and j not in fora_tipo]
     while tipo_toks and tipo_toks[0] in ("de", "da", "do", "a", "com", "e"):
@@ -439,7 +502,8 @@ def tipo_produto(nome, marca="", sabor="", tamanho=""):
     tam = tamanho_embalagem(tamanho) if tamanho else ("", 0, "", "")
     if not tam[0]:
         tam = tamanho_embalagem(bruto)
-    return {"tipo": tipo, "sabor": sabor_final, "nome": nome_limpo,
+    return {"tipo": tipo, "sabor": sabor_final,
+            "fragrancia": fragrancia_final, "nome": nome_limpo,
             "marca": marca_detectada,
             "tamanho": tam, "tamanho_chave": tam[3],
             "tamanho_rotulo": tam[2]}
@@ -452,7 +516,7 @@ def _registro_produto(x):
     elif isinstance(x, dict):
         nome = x.get("nome") or x.get("item") or ""
         marca = x.get("marca") or x.get("marcaPreferida") or ""
-        sabor = x.get("sabor") or ""
+        sabor = x.get("sabor") or x.get("fragrancia") or ""
         tamanho = x.get("tamanhoEmbalagem") or x.get("tamanho") or ""
         if x.get("descricaoNota"):
             # historico da nota: nome de exibicao/tamanho vem da
@@ -482,7 +546,8 @@ def _registro_produto(x):
         tam = tamanho_embalagem(tamanho_txt) if tamanho_txt else t["tamanho"]
         if not tam[0]:
             tam = t["tamanho"]
-    return {"tipo": t["tipo"], "sabor": t["sabor"], "nome": t["nome"],
+    return {"tipo": t["tipo"], "sabor": t["sabor"],
+            "fragrancia": t.get("fragrancia", ""), "nome": t["nome"],
             "marca": marca_padrao(marca), "tamanho": tam,
             "eans": {re.sub(r"\D", "", str(e)) for e in eans
                      if e and ean_valido(e)},
@@ -515,7 +580,11 @@ def mesmo_produto(a, b, comparativo=False, estoque=False):
     if estoque:
         return True
     if sem_acento(ra["sabor"]) != sem_acento(rb["sabor"]):
-        return False
+        # nota sem fragrancia x com fragrancia: compara marca+tamanho
+        # sem inventar; fragrancias conhecidas diferentes nao casam
+        if not (comparativo and eh_perfumado(ra["nome"])
+                and (not ra["sabor"] or not rb["sabor"])):
+            return False
     ta, tb = ra["tamanho"], rb["tamanho"]
     if not ta[0] and not tb[0]:
         return True
@@ -3191,8 +3260,10 @@ def definir_variante_estoque(e, nome, marca, tem=None, meta=None, peso=None,
         else:
             v = {"marca": m, "tem": 0, "excluido": False}
             if t["sabor"]: v["sabor"] = t["sabor"]
+            if t.get("fragrancia"): v["fragrancia"] = t["fragrancia"]
             variantes_estoque(i).append(v)
     if t["sabor"] and not v.get("sabor"): v["sabor"] = t["sabor"]
+    if t.get("fragrancia"): v["fragrancia"] = t["fragrancia"]
     if tamanho and not v.get("tamanhoEmbalagem"):
         v["tamanhoEmbalagem"] = tamanho
     if ean and ean_valido(ean) and not v.get("codigoBarras"):
@@ -4147,6 +4218,20 @@ def comparativo_ultimas_mensais(e):
         if a is None:
             continue
         usados.add(id(a)); pares.append((a, b, melhor))
+    casados_b = {id(b) for _, b, _ in pares}
+    for b in lista_agora:
+        if id(b) in casados_b or not eh_perfumado(b["nome"], b["marca"]):
+            continue
+        sabor_b = _registro_produto(b["item"])["sabor"]
+        for a in lista_antes:
+            if id(a) in usados or a["porPeso"] != b["porPeso"]: continue
+            sabor_a = _registro_produto(a["item"])["sabor"]
+            if (sabor_a and sabor_b) or (not sabor_a and not sabor_b):
+                continue
+            if sem_acento(marca_padrao(a["marca"])) != \
+                    sem_acento(marca_padrao(b["marca"])): continue
+            if mesmo_produto(a["item"], b["item"], comparativo=True):
+                usados.add(id(a)); pares.append((a, b, 3)); break
     for a, b, melhor in pares:
         if melhor == 0:
             out["tamanhosDiferentes"].append({
@@ -4159,7 +4244,11 @@ def comparativo_ultimas_mensais(e):
             continue
         preco_antes, preco_agora = a["precoCentavos"], b["precoCentavos"]
         out["itens"].append({
-            "nome": b["nome"], "marca": b["marca"],
+            "nome": tipo_produto(b["nome"], b["marca"])["nome"]
+                if melhor == 3 else b["nome"],
+            "fragrancia": "" if melhor == 3 else
+                _registro_produto(b["item"]).get("fragrancia", ""),
+            "marca": b["marca"],
             "categoria": b["categoria"],
             "precoAnteriorCentavos": preco_antes,
             "precoAtualCentavos": preco_agora,

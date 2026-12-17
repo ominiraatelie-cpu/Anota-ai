@@ -995,5 +995,19 @@ public class TesteLogica{ static int ok=0,falhas=0;
     "Suco em pó","Tang","",""),"refresco em po = suco em po");
   eq(false,Logica.mesmoProduto("Feijão carioca","","","",
     "Feijão preto","","",""),"feijao carioca nao e preto");
+  // fragrancia = variante do perfumado (3 sabonetes da Su, so teste)
+  eq("Sabonete",Logica.tipoProduto("Sabonete Flor de Ypê Rosas Brancas e Avelã 85g","Ypê"),"sabonete tipo sem fragrancia");
+  eq("Rosas Brancas e Avelã",Logica.fragranciaProduto("Sabonete Flor de Ypê Rosas Brancas e Avelã 85g","Ypê"),"fragrancia rosas");
+  eq("Frésia e Pêssego",Logica.fragranciaProduto("Flor de Ypê Frésia e Pêssego 85g","Ypê"),"fragrancia fresia");
+  eq("Gardênia e Argan",Logica.fragranciaProduto("Sabonete barra perfumado Flor de Ypê Gardênia e Argan 85g","Ypê"),"fragrancia gardenia");
+  eq("",Logica.fragranciaProduto("Sabonete Ypê 85g","Ypê"),"base so marca sem fragrancia");
+  eq(true,Logica.ehPerfumado("Sabonete Ypê","Ypê"),"sabonete perfumado");
+  c=Logica.interpretar("três sabonetes Ypê fragrância Rosas Brancas e Avelã por 2,50 cada");
+  eq("Sabonete",c.nome,"voz sabonete nome"); eq("Ypê",c.marca,"voz sabonete marca");
+  eq("Rosas Brancas e Avelã",c.fragrancia,"voz fragrancia explicita");
+  eq(3,c.qtd,"voz sabonete qtd"); eq(250L,c.precoUnit,"voz sabonete preco");
+  c=Logica.interpretar("tenho um sabonete Flor de Ypê Frésia e Pêssego");
+  eq("ESTOQUE",c.tipo,"estoque sabonete tipo");
+  eq("Frésia e Pêssego",c.fragrancia,"estoque fragrancia no nome");
 System.out.println(ok+" passaram, "+falhas+" falharam"); if(falhas>0)System.exit(1);
  } }

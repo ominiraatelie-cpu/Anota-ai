@@ -405,3 +405,19 @@ de segurança fora da máquina**, senão atualização futura não instala por c
   referências pago/gôndola estritas por marca — espelhado em
   app/PC/CLI/Worker (Worker sem deploy, aguarda sim dela).
   Testes: 583 + 575 + 358 + 153 + 41 = 1710.
+
+- **v2.10 + PC v4.7 (17/12/2026, fragrância + ocultar categoria)**:
+  sabonete/perfumedos com fragrância como variante dentro do item
+  (igual sabor do suco): Sabonete total soma, dentro Ypê 85 g por
+  fragrância (Rosas Brancas e Avelã, Frésia e Pêssego, Gardênia e
+  Argan), cada EAN na sua fragrância; EAN extrai fragrância do nome
+  e, se a base só trouxer item/marca, o formulário pergunta uma vez
+  e guarda EAN→fragrância sem duplicar item; voz/texto aceita
+  fragrância; comparativo mesma marca + mesmo tamanho + mesma
+  fragrância quando houver, nota sem fragrância compara marca +
+  tamanho sem inventar, fragrância diferente não mistura.
+  Semanal (e Mensal/PC) com botão escrito Ocultar/Mostrar por
+  categoria, escolha gravada, oculta mostra título + quantos itens.
+  Espelhado app/PC/CLI/Worker (Worker sem deploy, aguarda sim dela;
+  /produto já devolve fragrância quando o deploy for autorizado).
+  Testes: 596 + 581 + 363 + 159 + 49 = 1748.

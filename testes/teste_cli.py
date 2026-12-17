@@ -1300,4 +1300,32 @@ for _meta, _minimo in [(15, 4), (10, 2)]:
         eq((_meta, _minimo, 14), (_s["meta"], _s["minimo"],
                                   cli.tem_total_estoque(_s)),
            f"cli edicao explicita {_meta}/{_minimo} ciclo {_ciclo}")
+
+# fragrancia (3 sabonetes da Su, so teste)
+t = cli.tipo_produto("Sabonete Flor de Ypê Rosas Brancas e Avelã 85g", "Ypê")
+eq(t["nome"], "Sabonete", "cli sabonete nome")
+eq(t["fragrancia"], "Rosas Brancas e Avelã", "cli fragrancia rosas")
+eq(cli.fragrancia_produto("Flor de Ypê Frésia e Pêssego 85g", "Ypê"),
+   "Frésia e Pêssego", "cli fragrancia fresia")
+eq(cli.fragrancia_produto("Sabonete Ypê 85g", "Ypê"), "",
+   "cli base so marca sem fragrancia")
+e = {"historico": [
+  {"id":"jan","data":1768435200000,"local":"Assaí","tipo":"mensal",
+   "totalCentavos":600,"itens":[
+    {"nome":"Sabonete","marca":"Ypê","sabor":"Rosas Brancas e Avelã",
+     "fragrancia":"Rosas Brancas e Avelã","qtd":1,"precoCentavos":200,
+     "tamanhoEmbalagem":"85 g","classe":"mensal"},
+    {"nome":"Sabonete","marca":"Ypê","sabor":"Frésia e Pêssego",
+     "fragrancia":"Frésia e Pêssego","qtd":1,"precoCentavos":200,
+     "tamanhoEmbalagem":"85 g","classe":"mensal"}]},
+  {"id":"fev","data":1771113600000,"local":"Assaí","tipo":"mensal",
+   "totalCentavos":440,"itens":[
+    {"nome":"Sabonete","marca":"Ypê","sabor":"Rosas Brancas e Avelã",
+     "fragrancia":"Rosas Brancas e Avelã","qtd":1,"precoCentavos":220,
+     "tamanhoEmbalagem":"85 g","classe":"mensal"},
+    {"nome":"Sabonete","marca":"Ypê","sabor":"Gardênia e Argan",
+     "fragrancia":"Gardênia e Argan","qtd":1,"precoCentavos":220,
+     "tamanhoEmbalagem":"85 g","classe":"mensal"}]}]}
+eq(len(cli.comparativo_ultimas_mensais(e)["itens"]), 1,
+   "cli comparativo mesma fragrancia, diferente fora")
 print(f"{ok} passaram, {falhas} falharam"); sys.exit(1 if falhas else 0)

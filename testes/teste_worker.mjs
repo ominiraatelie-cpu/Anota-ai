@@ -232,14 +232,14 @@ eq(50, notaDanfe.descontoSemDonoCentavos, "worker danfe restante sem dono");
 eq(true, eanValido("7896369163981"), "worker ean13 valido");
 eq(false, eanValido("7896369163982"), "worker ean dv errado recusa");
 eq({ encontrado: true, nome: "Creme restaurador para os pés",
-     marca: "Hidramais", tamanho: "220 g", fonte: "Open Beauty Facts" },
+     marca: "Hidramais", tamanho: "220 g", fragrancia: "", fonte: "Open Beauty Facts" },
    produtoDaBase({ status: 1, product: {
      product_name_pt: "Creme restaurador para os pés",
      brands: "Hidramais, Outra", quantity: "220 g" } },
      "Open Beauty Facts"),
    "worker produto da base nome/marca/tamanho");
 eq({ encontrado: true, nome: "Molho de tomate",
-     marca: "Stella Doro", tamanho: "300 g", fonte: "Open Food Facts" },
+     marca: "Stella Doro", tamanho: "300 g", fragrancia: "", fonte: "Open Food Facts" },
    produtoDaBase({ status: 1, product: {
      product_name_pt: "Molho de tomate tradicional stella doro sache 300g",
      brands: "STELLA DORO", quantity: "300 g" } }, "Open Food Facts"),
@@ -248,7 +248,7 @@ eq(null, produtoDaBase({ status: 0 }, "Open Food Facts"),
    "worker produto nao achado nao inventa");
 // 2a onda internet: loja VTEX so aceita SKU com o mesmo EAN
 eq({ encontrado: true, nome: "Creme Restaurador para Pés",
-     marca: "Hidramais", tamanho: "220 g", fonte: "Drogasil" },
+     marca: "Hidramais", tamanho: "220 g", fragrancia: "", fonte: "Drogasil" },
    produtoDaLoja([{ productName: "Creme Restaurador para Pés Hidramais 220g",
      brand: "Hidramais", items: [{ ean: "7896369163981" }] }],
      "7896369163981", "Drogasil"),
@@ -257,7 +257,7 @@ eq(null, produtoDaLoja([{ productName: "Outro", brand: "X",
      items: [{ ean: "7890000000000" }] }], "7896369163981", "Drogasil"),
    "worker loja VTEX EAN diferente nao inventa");
 eq({ encontrado: true, nome: "Molho de tomate", marca: "Stella Doro",
-     tamanho: "300 g", fonte: "Mercado Livre" },
+     tamanho: "300 g", fragrancia: "", fonte: "Mercado Livre" },
    produtoDoMercadoLivre({ results: [{ name:
      "Molho De Tomate Tradicional Stella Doro Sache 300g",
      attributes: [{ id: "BRAND", value_name: "Stella Doro" },
@@ -586,5 +586,13 @@ eq(true, mesmoProduto(
     }
   }
 }
+
+// fragrancia no /produto
+eq("Rosas Brancas e Avelã", tipoProduto("Sabonete Flor de Ypê Rosas Brancas e Avelã 85g","Ypê").fragrancia, "worker fragrancia rosas");
+eq("Sabonete", tipoProduto("Flor de Ypê Frésia e Pêssego 85g","Ypê").nome, "worker sabonete nome");
+eq("Gardênia e Argan", produtoDaBase({status:1,product:{product_name_pt:"Sabonete Flor de Ypê Gardênia e Argan 85g",brands:"Ypê",quantity:"85 g"}},"base").fragrancia, "worker produto base fragrancia");
+eq("", tipoProduto("Sabonete Ypê 85g","Ypê").fragrancia, "worker base so marca sem fragrancia");
+eq(true, mesmoProduto({nome:"Sabonete",marca:"Ypê",tamanhoEmbalagem:"85 g"},{nome:"Sabonete",marca:"Ypê",sabor:"Rosas Brancas e Avelã",tamanhoEmbalagem:"85 g"},{comparativo:true}), "worker comparativo sem fragrancia casa");
+eq(false, mesmoProduto({nome:"Sabonete",marca:"Ypê",sabor:"Frésia e Pêssego",tamanhoEmbalagem:"85 g"},{nome:"Sabonete",marca:"Ypê",sabor:"Gardênia e Argan",tamanhoEmbalagem:"85 g"},{comparativo:true}), "worker fragrancia diferente nao casa");
 console.log(`${ok} passaram, ${falhas} falharam`);
 process.exit(falhas ? 1 : 0);

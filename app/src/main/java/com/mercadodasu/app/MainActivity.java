@@ -342,17 +342,24 @@ public class MainActivity extends Activity {
   boolean categoriaRecolhida(String cat){
     return prefs!=null&&prefs.getBoolean("recolhida_"+tela+"_"
       +Logica.semAcento(cat),false); }
-  TextView tituloCategoriaRecolhivel(final String cat,int qtd){
+  View tituloCategoriaRecolhivel(final String cat,int qtd){
     boolean recolhida=categoriaRecolhida(cat);
+    LinearLayout linha=new LinearLayout(this);
+    linha.setOrientation(LinearLayout.HORIZONTAL);
+    linha.setGravity(Gravity.CENTER_VERTICAL);
     TextView t=tituloCategoria(cat
-      +(recolhida?"  ·  "+qtd+" oculto"+(qtd==1?"":"s")+" ▸":""));
-    t.setContentDescription(cat+(recolhida?", recolhida, toca pra mostrar"
-      :", toca pra recolher"));
-    t.setClickable(true); t.setForeground(rippleCard());
-    t.setOnClickListener(v->{ prefs.edit().putBoolean(
+      +(recolhida?"  ·  "+qtd+" oculto"+(qtd==1?"":"s"):""));
+    t.setContentDescription(cat+(recolhida?", oculta, toca em Mostrar"
+      :", toca em Ocultar pra esconder"));
+    linha.addView(t,new LinearLayout.LayoutParams(
+      0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
+    Button btn=botaoAcaoPrevia(recolhida?"Mostrar":"Ocultar",false);
+    btn.setContentDescription((recolhida?"Mostrar ":"Ocultar ")+cat);
+    btn.setOnClickListener(v->{ prefs.edit().putBoolean(
       "recolhida_"+tela+"_"+Logica.semAcento(cat),!recolhida).apply();
       desenhar(); });
-    return t; }
+    linha.addView(btn);
+    return linha; }
   boolean blocoOculto(){ return prefs!=null
     &&prefs.getBoolean("oculto_"+tela,false)
     &&!"comparativo".equals(tela)
@@ -2182,6 +2189,11 @@ public class MainActivity extends Activity {
       tituloCarrinho.setPadding(0,dp(14),0,dp(2));
       conteudo.addView(tituloCarrinho);
       for(JSONObject i:carrinhoSemanal)conteudo.addView(linhaItem(i)); }
+    java.util.Map<String,Integer> qtdPorCategoria=new java.util.HashMap<>();
+    for(JSONObject f0:faltasVis){
+      String cat0=f0.optString("categoria","");
+      if(cat0.isEmpty())cat0=Logica.categoriaSugerida(nome(f0));
+      qtdPorCategoria.put(cat0,qtdPorCategoria.getOrDefault(cat0,0)+1); }
     String categoriaAtual=null;
     for(final JSONObject f:faltasVis){ alguma=true;
       String categoriaFalta=f.optString("categoria","");
@@ -2190,9 +2202,13 @@ public class MainActivity extends Activity {
       String cabecalhoFalta=faltaPorNome?"Semanal":categoriaFalta;
       if(!cabecalhoFalta.equals(categoriaAtual)){
         categoriaAtual=cabecalhoFalta;
-        TextView catFalta=textoPrevia(cabecalhoFalta,17,COR_CAT,true);
-        catFalta.setPadding(0,dp(14),0,0);
-        conteudo.addView(catFalta); }
+        if(faltaPorNome){
+          TextView catFalta=textoPrevia(cabecalhoFalta,17,COR_CAT,true);
+          catFalta.setPadding(0,dp(14),0,0);
+          conteudo.addView(catFalta);
+        } else conteudo.addView(tituloCategoriaRecolhivel(
+          cabecalhoFalta,qtdPorCategoria.getOrDefault(cabecalhoFalta,0))); }
+      if(!faltaPorNome&&categoriaRecolhida(cabecalhoFalta))continue;
       LinearLayout c=new LinearLayout(this); c.setOrientation(LinearLayout.VERTICAL);
       aplicarCard(c); c.setPadding(0,dp(12),0,dp(11));
       LinearLayout linhaFalta=new LinearLayout(this);
@@ -2363,7 +2379,7 @@ public class MainActivity extends Activity {
       final EditText marca,final Spinner cat,String eanAtual){
     final String[] codigo=new String[]{
       Logica.eanValido(Logica.soDigitos(eanAtual))
-        ?Logica.soDigitos(eanAtual):"",""};
+        ?Logica.soDigitos(eanAtual):"","",""};
     form.addView(rotuloCampo("EAN (opcional)"));
     LinearLayout linha=new LinearLayout(this);
     linha.setOrientation(LinearLayout.HORIZONTAL);
@@ -2472,11 +2488,42 @@ public class MainActivity extends Activity {
       pendenteCodigoProd[1]=Logica.tamanhoConhecido(tam)?tam[2]:tamanhoProd;
       if(pendenteCampoEan!=null)
         pendenteCampoEan.setText(pendenteCodigoProd[0]); }
+    String fragProd=produto.optString("fragrancia","");
+    if(fragProd.isEmpty())fragProd=Logica.fragranciaProduto(
+      produto.optString("nome",""),marcaProd);
+    if(pendenteCodigoProd!=null&&pendenteCodigoProd.length>2)
+      pendenteCodigoProd[2]=fragProd;
     String rotulo=Logica.nomeComMarca(Logica.nomePadrao(nomeProd),marcaProd);
     Toast.makeText(this,"✓ "+rotulo
+      +(fragProd.isEmpty()?"":" · "+fragProd)
       +(tamanhoProd.isEmpty()?"":" · "+tamanhoProd)
       +" ("+produto.optString("fonte","base de produtos")+")",
-      Toast.LENGTH_LONG).show(); }
+      Toast.LENGTH_LONG).show();
+    // base so trouxe item/marca de produto perfumado: pergunta a
+    // fragrancia UMA vez; ao salvar, EAN->fragrancia fica guardado
+    // na variante e a proxima leitura reconhece sozinha.
+    if(fragProd.isEmpty()&&Logica.ehPerfumado(nomeProd,marcaProd)
+        &&pendenteCodigoProd!=null&&pendenteCodigoProd.length>2){
+      final String[] codigoFrag=pendenteCodigoProd;
+      LinearLayout formFrag=new LinearLayout(this);
+      formFrag.setOrientation(LinearLayout.VERTICAL);
+      formFrag.setPadding(dp(18),dp(8),dp(18),0);
+      formFrag.addView(texto("O código só trouxe "+rotulo
+        +". Qual a fragrância? Eu guardo pra próxima vez.",
+        15,CINZA,false));
+      final EditText campoFrag=campo("Fragrância (ex.: Rosas Brancas e Avelã)",
+        "",InputType.TYPE_CLASS_TEXT);
+      formFrag.addView(rotuloCampo("Fragrância"));
+      formFrag.addView(campoFrag);
+      new AlertDialog.Builder(this).setTitle("🌸 Fragrância")
+        .setView(formFrag)
+        .setPositiveButton("Guardar", (d,w)->{
+          String f=campoFrag.getText().toString().trim();
+          if(!f.isEmpty())codigoFrag[2]=Logica.fragranciaProduto(
+            nomeProd+" fragrancia "+f,marcaProd);
+          if(codigoFrag[2].isEmpty())codigoFrag[2]=f;
+          toast("Fragrância guardada: "+codigoFrag[2]); })
+        .setNegativeButton("Pular",null).show(); } }
   /** Detalhe da Falta: informacao uma vez, EAN discreto, acoes pequenas. */
   void abrirFalta(final JSONObject f){
     LinearLayout caixa=new LinearLayout(this);
@@ -2553,6 +2600,9 @@ public class MainActivity extends Activity {
             String.valueOf(unidadeFalta.getSelectedItem())));
           if(Logica.eanValido(codigoFalta[0]))f.put("codigoBarras",codigoFalta[0]);
           if(!codigoFalta[1].isEmpty())f.put("tamanhoEmbalagem",codigoFalta[1]);
+          if(codigoFalta.length>2&&!codigoFalta[2].isEmpty()){
+            f.put("sabor",codigoFalta[2]);
+            f.put("fragrancia",codigoFalta[2]); }
           long precoRapidoF=Long.parseLong(rapidoF[2]);
           if(precoRapidoF>0)f.put("precoReferenciaCentavos",precoRapidoF);
           f.put("atualizadoEm",System.currentTimeMillis()); }catch(Exception e){}
@@ -2753,6 +2803,9 @@ public class MainActivity extends Activity {
             String.valueOf(unidadeNovo.getSelectedItem())));
           if(Logica.eanValido(codigoNovo[0]))i.put("codigoBarras",codigoNovo[0]);
           if(!codigoNovo[1].isEmpty())i.put("tamanhoEmbalagem",codigoNovo[1]);
+          if(codigoNovo.length>2&&!codigoNovo[2].isEmpty()){
+            i.put("sabor",codigoNovo[2]);
+            i.put("fragrancia",codigoNovo[2]); }
           if(p>0||infiltrado){i.put("precoCentavos",p);
             if(p>0)i.put("precoGondolaCentavos",p);
             i.put("status","peguei");} }catch(Exception e){}
@@ -3025,6 +3078,8 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
           linha.setGravity(Gravity.CENTER_VERTICAL);
           linha.setPadding(0,dp(8),0,dp(2));
           String rotMarca=marcaV.isEmpty()?nome(i):marcaV;
+          String tamVar=v.optString("tamanhoEmbalagem","");
+          if(!tamVar.isEmpty())rotMarca+=" · "+tamVar;
           long[] precoInfo=precoInfoEstoque(nomeItem,marcaV);
           if(precoInfo[0]>0)rotMarca+="  ·  "+Logica.fmt(precoInfo[0])
             +(precoInfo[1]>0?"":" cada");
@@ -3151,10 +3206,15 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
     caixa.addView(rotuloCampo(rolosVar?"Rolos desta marca"
       :"Quantos tem desta marca"));
     caixa.addView(campoTemV);
-    final EditText campoSaborV=campo("Sabor (se tiver, ex.: limão)",
-      variante==null?"":variante.optString("sabor",""),
-      InputType.TYPE_CLASS_TEXT);
-    caixa.addView(rotuloCampo("Sabor (se tiver)"));
+    boolean perfumadoVar=Logica.ehPerfumado(item.optString("nome",""),
+      variante==null?"":variante.optString("marca",""));
+    String valorVariante=variante==null?""
+      :(!variante.optString("fragrancia","").isEmpty()
+        ?variante.optString("fragrancia",""):variante.optString("sabor",""));
+    final EditText campoSaborV=campo(perfumadoVar
+      ?"Fragrância (ex.: Rosas Brancas e Avelã)":"Sabor (se tiver, ex.: limão)",
+      valorVariante,InputType.TYPE_CLASS_TEXT);
+    caixa.addView(rotuloCampo(perfumadoVar?"Fragrância":"Sabor (se tiver)"));
     caixa.addView(campoSaborV);
     EditText nomeDummy=campo("Nome",nome(item),InputType.TYPE_CLASS_TEXT);
     String eanVarAtual=variante==null?"":eanDoItem(variante);
@@ -3178,6 +3238,8 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
             variante.optString("marca",""),
             variante.optString("sabor",""));
         String saborSalvar=campoSaborV.getText().toString().trim();
+        if(saborSalvar.isEmpty()&&codigoVar.length>2)
+          saborSalvar=codigoVar[2];
         if(saborSalvar.isEmpty()&&variante!=null)
           saborSalvar=variante.optString("sabor","");
         JSONObject salvo=estado.definirVarianteEstoque(
@@ -3195,6 +3257,9 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
               if(Logica.eanValido(codigoVar[0]))
                 vv.put("codigoBarras",codigoVar[0]);
               else if(codigoVar[0].isEmpty())vv.put("codigoBarras","");
+              if(!saborSalvar.isEmpty()){
+                vv.put("sabor",saborSalvar);
+                if(perfumadoVar)vv.put("fragrancia",saborSalvar); }
               if(!codigoVar[1].isEmpty())
                 vv.put("tamanhoEmbalagem",codigoVar[1]);
               vv.put("atualizadoEm",System.currentTimeMillis()); } }
@@ -3353,7 +3418,8 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
         // variante, EAN na variante dela); editar mantem o caminho
         JSONObject salvo=existente==null
           ?estado.registrarProdutoEstoque(nomeMarcaE[0],marcaE,tem,meta,
-              codigoEst[0],codigoEst[1])
+              codigoEst[0],codigoEst[1],
+              codigoEst.length>2?codigoEst[2]:"")
           :estado.definirEstoque(nomeMarcaE[0],tem,meta,null);
         String nomeSalvo=salvo.optString("nome",nomeMarcaE[0]);
         int minimoSalvar=parseIntSeguro(campoMinimo.getText().toString(),
@@ -3385,6 +3451,9 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
                 estado.definirVarianteEstoque(nomeSalvo,marcaE,0,-1);
                 varEan=Estado.acharVarianteEstoque(salvo,marcaE,null); }
               if(varEan!=null){
+                if(codigoEst.length>2&&!codigoEst[2].isEmpty()){
+                  varEan.put("sabor",codigoEst[2]);
+                  varEan.put("fragrancia",codigoEst[2]); }
                 varEan.put("codigoBarras",codigoEst[0]);
                 if(!codigoEst[1].isEmpty()
                     &&varEan.optString("tamanhoEmbalagem","").isEmpty())
@@ -5924,7 +5993,9 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
     if("FALTA_CASA".equals(c.tipo)){
       String nomeFalta=c.nome+(c.sabor.isEmpty()?"":" "+c.sabor);
       JSONObject faltaVoz=estado.adicionarFalta(nomeFalta,c.qtd,c.marca);
-      try{ if(!c.unidade.isEmpty())faltaVoz.put("unidade",c.unidade);
+      try{ if(!c.sabor.isEmpty())faltaVoz.put("sabor",c.sabor);
+        if(!c.fragrancia.isEmpty())faltaVoz.put("fragrancia",c.fragrancia);
+        if(!c.unidade.isEmpty())faltaVoz.put("unidade",c.unidade);
         if(c.precoUnit>0)faltaVoz.put("precoReferenciaCentavos",c.precoUnit);
         faltaVoz.put("atualizadoEm",System.currentTimeMillis());
       }catch(Exception e){}
@@ -5969,7 +6040,7 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
           if(c.meta>0&&c.meta<=4)c.meta=c.meta*pacoteVoz; } }
       int metaVoz=c.meta>=0?c.meta:(est!=null?-1:Math.max(c.qtd,1));
       if(!c.marca.isEmpty()){
-        estado.definirVarianteEstoque(c.nome,c.marca,c.qtd,metaVoz);
+        estado.definirVarianteEstoque(c.nome,c.marca,c.qtd,metaVoz,-1,c.sabor);
         estado.definirMarcaPreferida(c.nome,c.marca);
       } else estado.definirEstoque(c.nome,c.qtd,metaVoz,null);
       JSONObject depois=estado.acharEstoque(c.nome);
@@ -6037,6 +6108,7 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
     if(item==null){ long ref=estado.referencia(c.nome,marcaCompra);
       item=Estado.novoItem(c.nome,Logica.categoriaSugerida(c.nome),c.qtd,ref,marcaCompra); novo=true;
       try{ if(!c.sabor.isEmpty())item.put("sabor",c.sabor);
+        if(!c.fragrancia.isEmpty())item.put("fragrancia",c.fragrancia);
         if("falta".equals(contextoVoz)){
           item.put("origem","semanal"); item.put("classe",Estado.TIPO_POR_FORA);
           item.put("infiltrado",false); }
@@ -6051,6 +6123,7 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
       else { if(item.optInt("qtd",1)!=c.qtd&&c.total==null&&c.precoUnit==0)item.put("totalCentavos",JSONObject.NULL);
         item.put("qtd",c.qtd); if(!c.unidade.isEmpty())item.put("unidade",c.unidade);
         if(!c.sabor.isEmpty())item.put("sabor",c.sabor);
+        if(!c.fragrancia.isEmpty())item.put("fragrancia",c.fragrancia);
         if("falta".equals(contextoVoz)){
           item.put("origem","semanal"); item.put("classe",Estado.TIPO_POR_FORA);
           item.put("infiltrado",false); }

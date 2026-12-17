@@ -26,8 +26,8 @@ globalThis.localStorage = {getItem: () => null, setItem() {}};
 globalThis.location = {protocol: "file:"};
 globalThis.fetch = async () => { throw new Error("sem rede no teste"); };
 eval(script + `
-;globalThis.__pc = {sincronizarEan, temEstoque};`);
-const {sincronizarEan, temEstoque} = globalThis.__pc;
+;globalThis.__pc = {sincronizarEan, temEstoque, mesmoProduto, comparativoUltimasMensais, seriePrecosPc, setEstado:(e)=>{estado=e;}};`);
+const {sincronizarEan, temEstoque, mesmoProduto, comparativoUltimasMensais, seriePrecosPc, setEstado} = globalThis.__pc;
 
 const mkSabor = (nome, ts = 100) => ({nome, meta: 3, minimo: 1,
   atualizadoEm: ts, marcaPreferida: "Tang",
@@ -149,6 +149,56 @@ for (const [rot, est, meta, minimo] of [
       e.estoque.push(...estadoReal(15, 4, 200).estoque.slice(1));
     }
   }
+}
+{
+  eq(false, mesmoProduto(
+    {nome:"Amaciante", marca:"Downy", tamanhoEmbalagem:"500 ml"},
+    {nome:"Amaciante", marca:"Comfort", tamanhoEmbalagem:"500 ml"},
+    {comparativo:true}), "pc comparativo marca diferente fora");
+  eq(false, mesmoProduto(
+    {nome:"Amaciante", marca:"Downy", tamanhoEmbalagem:"500 ml"},
+    {nome:"Amaciante", marca:"Downy", tamanhoEmbalagem:"1,2 L"},
+    {comparativo:true}), "pc comparativo downy tamanho diferente fora");
+  eq(true, mesmoProduto(
+    {nome:"Café", marca:"Caboclo", tamanhoEmbalagem:"500 g"},
+    {nome:"Café", marca:"Caboclo", tamanhoEmbalagem:"500 g"},
+    {comparativo:true}), "pc comparativo mesma marca e tamanho dentro");
+  eq(true, mesmoProduto(
+    {nome:"Refresco em pó", sabor:"uva", marca:"Tang"},
+    {nome:"Suco em pó", sabor:"uva", marca:"Tang"}),
+    "pc refresco em po e suco em po");
+  eq(false, mesmoProduto(
+    {nome:"Feijão carioca", marca:"Saboroso"},
+    {nome:"Feijão preto", marca:"Saboroso"}),
+    "pc feijao carioca nao e feijao preto");
+  setEstado({historico:[
+    {data:1794827476000, tipo:"mensal", local:"Assaí", itens:[
+      {nome:"Café", marca:"Caboclo", qtd:1, precoCentavos:2589,
+       totalCentavos:2589, classe:"mensal", tamanhoEmbalagem:"500 g"},
+      {nome:"Molho de tomate", marca:"Predilecta", qtd:1,
+       precoCentavos:145, totalCentavos:145, classe:"mensal",
+       tamanhoEmbalagem:"300 g"},
+      {nome:"Amaciante", marca:"Downy", qtd:1, precoCentavos:1049,
+       totalCentavos:1049, classe:"mensal", tamanhoEmbalagem:"500 ml"}]},
+    {data:1797174000000, tipo:"mensal", local:"Assaí", itens:[
+      {nome:"Café", marca:"Caboclo", qtd:1, precoCentavos:1889,
+       totalCentavos:1889, classe:"mensal", tamanhoEmbalagem:"500 g"},
+      {nome:"Molho de tomate", marca:"Stella Doro", qtd:1,
+       precoCentavos:199, totalCentavos:199, classe:"mensal",
+       tamanhoEmbalagem:"300 g"},
+      {nome:"Amaciante", marca:"Downy", qtd:1, precoCentavos:1790,
+       totalCentavos:1790, classe:"mensal", tamanhoEmbalagem:"1,2 L"},
+      {nome:"Café", marca:"Pilão", qtd:1, precoCentavos:999,
+       totalCentavos:999, classe:"mensal", tamanhoEmbalagem:"500 g"}]}]});
+  const comp = comparativoUltimasMensais();
+  eq(["Café"], comp.itens.map((i)=>i.nome),
+     "pc comparativo so mesma marca e tamanho");
+  eq(-700, comp.itens[0].diferencaCentavos, "pc comparativo cafe delta");
+  eq(1, comp.tamanhosDiferentes.length,
+     "pc comparativo downy tamanho diferente separado");
+  eq([1889, 2589], seriePrecosPc("Café", "Caboclo")
+     .map((p)=>p.preco).sort((a,b)=>a-b),
+     "pc serie so da marca pedida");
 }
 console.log(`${ok} passaram, ${falhas} falharam`);
 process.exit(falhas ? 1 : 0);

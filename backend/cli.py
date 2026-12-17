@@ -502,6 +502,10 @@ def mesmo_produto(a, b, comparativo=False, estoque=False):
     if not estoque and ra["sabor"] and rb["sabor"] and \
             sem_acento(ra["sabor"]) != sem_acento(rb["sabor"]):
         return False
+    if comparativo:
+        ma, mb = sem_acento(ra["marca"]), sem_acento(rb["marca"])
+        if ma and mb and ma != mb:
+            return False
     if ra["eans"] & rb["eans"] and ra["tipo"] == rb["tipo"]:
         return True
     if comparativo and ra["codigo"] and ra["codigo"] == rb["codigo"]:
@@ -525,37 +529,36 @@ def referencia(e, nome, marca="", sabor=""):
             or refs.get(_chave_referencia_legada(nome, marca))
             or refs.get(sem_acento(nome_padrao(nome)), 0))
 def referencia_pago_anterior(e, nome, marca="", tamanho_chave="", sabor=""):
-    """Pago anterior do mesmo tipo+sabor+tamanho, qualquer marca
+    """Pago anterior da mesma marca+sabor+tamanho
     (500ml nao vira referencia do 1,2L; um lado sem tamanho nao
     compara, salvo referencia generica de tamanho compativel)."""
     refs = e.get("referencias", {})
     chave_marca = chave_referencia(nome, marca, sabor)
     chave_tipo = chave_referencia(nome, "", sabor)
     if tamanho_chave:
-        for chave in (chave_marca, chave_tipo,
-                      _chave_referencia_legada(nome, marca),
-                      sem_acento(nome_padrao(nome))):
+        for chave in (chave_marca,
+                      _chave_referencia_legada(nome, marca)):
             exata = refs.get(f"{chave}|{tamanho_chave}", 0)
             if exata: return exata
+            numero = tamanho_chave.split(":")[-1]
+            emb = refs.get(f"{chave}|emb:{numero}", 0)
+            if emb and _mesmo_tamanho_chave(f"emb:{numero}", tamanho_chave):
+                return emb
         # generica antiga so vale se o tamanho dela e esse mesmo
-        for chave in (chave_marca, chave_tipo,
-                      _chave_referencia_legada(nome, marca),
-                      sem_acento(nome_padrao(nome))):
+        for chave in (chave_marca,
+                      _chave_referencia_legada(nome, marca)):
             tam_generica = e.get("referenciasTamanho", {}).get(chave, "")
             if tam_generica and _mesmo_tamanho_chave(tam_generica,
                                                      tamanho_chave):
                 return refs.get(chave, 0)
         return 0
-    return (refs.get(chave_marca) or refs.get(chave_tipo)
-            or refs.get(_chave_referencia_legada(nome, marca))
-            or refs.get(sem_acento(nome_padrao(nome)), 0))
+    return (refs.get(chave_marca)
+            or refs.get(_chave_referencia_legada(nome, marca), 0))
 def referencia_gondola_anterior(e, nome, marca="", sabor=""):
     """Gondola ditada anterior, separada do preco da nota."""
     refs = e.get("referenciasGondola", {})
     return (refs.get(chave_referencia(nome, marca, sabor))
-            or refs.get(chave_referencia(nome, "", sabor))
-            or refs.get(_chave_referencia_legada(nome, marca))
-            or refs.get(sem_acento(nome_padrao(nome)), 0))
+            or refs.get(_chave_referencia_legada(nome, marca), 0))
 def gravar_referencia_gondola(e, nome, marca, preco, sabor=""):
     if not preco: return
     refs = e.setdefault("referenciasGondola", {})
@@ -4120,14 +4123,15 @@ def comparativo_ultimas_mensais(e):
                         _registro_produto(b["item"])["eans"])):
                 usados.add(id(a)); pares.append((a, b, 5)); break
     casados_b = {id(b) for _, b, _ in pares}
-    # 2) tipo x tipo, mesmo sabor e mesmo tamanho, qualquer marca;
-    # mesma marca desempata. Tamanho diferente vira tamanhosDiferentes
-    # (sem preco por litro/kg).
+    # 2) tipo x tipo, mesmo sabor, mesma marca e mesmo tamanho.
+    # Tamanho diferente vira tamanhosDiferentes (sem por litro/kg).
     for b in lista_agora:
         if id(b) in casados_b:
             continue
         restantes = [a for a in lista_antes if id(a) not in usados
-                     and _mesmo_tipo_sabor(a["item"], b["item"])]
+                     and _mesmo_tipo_sabor(a["item"], b["item"])
+                     and sem_acento(marca_padrao(a["marca"]))
+                         == sem_acento(marca_padrao(b["marca"]))]
         if not restantes:
             continue
         a, melhor = None, -1
@@ -4136,8 +4140,6 @@ def comparativo_ultimas_mensais(e):
                 continue
             if mesmo_produto(cand["item"], b["item"], comparativo=True):
                 nota = 4 if cand["tamanho"][0] else 1
-                if sem_acento(cand["marca"]) == sem_acento(b["marca"]):
-                    nota += 1
             else:
                 nota = 0
             if nota > melhor:

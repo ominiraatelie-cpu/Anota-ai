@@ -347,7 +347,30 @@ eq(false, mesmoProduto(
 eq(true, mesmoProduto(
     {nome:"Amaciante", marca:"Downy", tamanhoEmbalagem:"500 ml"},
     {nome:"Amaciante", marca:"Comfort", tamanhoEmbalagem:"500 ml"}),
-   "worker regra amaciante mesmo tamanho outra marca compara");
+   "worker regra estoque amaciante outra marca mesmo recipiente");
+eq(false, mesmoProduto(
+    {nome:"Amaciante", marca:"Downy", tamanhoEmbalagem:"500 ml"},
+    {nome:"Amaciante", marca:"Comfort", tamanhoEmbalagem:"500 ml"},
+    {comparativo:true}),
+   "worker regra comparativo marca diferente nao compara");
+eq(false, mesmoProduto(
+    {nome:"Amaciante", marca:"Downy", tamanhoEmbalagem:"500 ml"},
+    {nome:"Amaciante", marca:"Downy", tamanhoEmbalagem:"1,2 L"},
+    {comparativo:true}),
+   "worker regra comparativo downy tamanho diferente fora");
+eq(true, mesmoProduto(
+    {nome:"Café", marca:"Caboclo", tamanhoEmbalagem:"500 g"},
+    {nome:"Café", marca:"Caboclo", tamanhoEmbalagem:"500 g"},
+    {comparativo:true}),
+   "worker regra comparativo mesma marca e tamanho compara");
+eq(true, mesmoProduto(
+    {nome:"Refresco em pó", sabor:"uva", marca:"Tang"},
+    {nome:"Suco em pó", sabor:"uva", marca:"Tang"}),
+   "worker regra refresco em po e suco em po");
+eq(false, mesmoProduto(
+    {nome:"Feijão carioca", marca:"Saboroso"},
+    {nome:"Feijão preto", marca:"Saboroso"}),
+   "worker regra feijao carioca nao e feijao preto");
 eq(false, mesmoProduto(
     {nome:"Amaciante", marca:"Downy", tamanhoEmbalagem:"500 ml"},
     {nome:"Amaciante", marca:"Downy"}),

@@ -1869,8 +1869,8 @@ public class TesteEstado{ static int ok=0,falhas=0;
   eq(1,eanItens,"mesmo ean dois lugares um item so");
   eq(3,Estado.temTotalEstoque(eanDup.acharEstoque("Feijão")),
     "mesmo ean nao dobra quantidade");
-  // comparativo: cafe marcas diferentes mesmo tamanho compara;
-  // amaciante 500 x 1,2 nao compara (separado, sem delta)
+  // comparativo regra nova (Su 17/12/2026): mesma marca E tamanho;
+  // cafe outra marca fora; amaciante 500 x 1,2 separado sem delta
   Estado compMarca=Estado.deJson("{\"itens\":[],\"historico\":["
     +"{\"data\":1794827476000,\"tipo\":\"mensal\",\"local\":\"Assaí\",\"itens\":["
     +"{\"nome\":\"Café\",\"marca\":\"Caboclo\",\"tamanhoEmbalagem\":\"500 g\",\"qtd\":1,\"precoCentavos\":1889,\"totalCentavos\":1889,\"classe\":\"mensal\"},"
@@ -1879,21 +1879,19 @@ public class TesteEstado{ static int ok=0,falhas=0;
     +"{\"nome\":\"Café\",\"marca\":\"Pilão\",\"tamanhoEmbalagem\":\"500 g\",\"qtd\":1,\"precoCentavos\":2100,\"totalCentavos\":2100,\"classe\":\"mensal\"},"
     +"{\"nome\":\"Amaciante\",\"marca\":\"Downy\",\"tamanhoEmbalagem\":\"1,2 L\",\"qtd\":1,\"precoCentavos\":1790,\"totalCentavos\":1790,\"classe\":\"mensal\"}]}]}");
   JSONObject compMarcaJson=compMarca.comparativoUltimasMensais();
-  eq(1,compMarcaJson.optJSONArray("itens").length(),
-    "comparativo cafe outra marca mesmo tamanho entra");
-  eq(211L,compMarcaJson.optJSONArray("itens").optJSONObject(0)
-    .optLong("diferencaCentavos"),"comparativo cafe caboclo x pilao diferenca");
-  eq("Pilão",compMarcaJson.optJSONArray("itens").optJSONObject(0)
-    .optString("marca"),"comparativo cafe marca atual pilao");
+  eq(0,compMarcaJson.optJSONArray("itens").length(),
+    "comparativo cafe outra marca mesmo tamanho fica fora");
   eq(1,compMarcaJson.optJSONArray("tamanhosDiferentes").length(),
     "comparativo amaciante 500 x 1,2 separado");
-  // referencia pago: cafe outra marca mesmo tamanho vale, outro nao
+  // referencia pago: so mesma marca e tamanho vale
   Estado refMarca=Estado.novo();
   refMarca.gravarReferencia("Café","Caboclo",1889,"massa:500",
     "7896584300079");
-  eq(1889L,refMarca.referenciaPagoAnterior("Café","Pilão","massa:500",""),
-    "referencia cafe outra marca mesmo tamanho");
-  eq(0L,refMarca.referenciaPagoAnterior("Café","Pilão","massa:250",""),
+  eq(0L,refMarca.referenciaPagoAnterior("Café","Pilão","massa:500",""),
+    "referencia cafe outra marca nao vale");
+  eq(1889L,refMarca.referenciaPagoAnterior("Café","Caboclo","massa:500",""),
+    "referencia cafe mesma marca tamanho vale");
+  eq(0L,refMarca.referenciaPagoAnterior("Café","Caboclo","massa:250",""),
     "referencia cafe tamanho diferente nao vale");
   // sucos separados juntam no Suco em po sem dobrar (backup real)
   Estado sucoDup=Estado.novo();
@@ -2061,5 +2059,55 @@ public class TesteEstado{ static int ok=0,falhas=0;
   perf.garantirOrganizacao(); perf.garantirOrganizacao();
   long msPerf=System.currentTimeMillis()-t0;
   eq(true,msPerf<5000,"organizacao fixture grande sem loop ("+msPerf+"ms)");
-  System.out.println(ok+" passaram, "+falhas+" falharam"); if(falhas>0)System.exit(1);
+  
+  // ===== v2.9 exemplos da Su (so em teste, nunca dado real) =====
+  Estado semanal29=Estado.novo();
+  try{
+    JSONObject qijo=Estado.novoItem("Queijo ralado","Frios",3,0,"");
+    qijo.put("origem","semanal"); qijo.put("classe","por-fora");
+    qijo.put("status","peguei"); qijo.put("precoCentavos",500);
+    qijo.put("precoGondolaCentavos",500); qijo.put("unidade","pacote");
+    semanal29.adicionar(qijo);
+    JSONObject mensal29=Estado.novoItem("Arroz","Mercearia",1,2000,"");
+    mensal29.put("status","pendente"); semanal29.adicionar(mensal29);
+  }catch(Exception e){}
+  eq(1500L,semanal29.totalCarrinho("falta"),"carrinho semanal soma gondola");
+  eq(0L,semanal29.totalCarrinho("lista"),"carrinho mensal nao mistura semanal");
+  JSONObject regSemanal29=semanal29.fecharCompra(0,"Mercado","falta");
+  eq("por-fora",Estado.tipoCompra(regSemanal29),"fechar semanal vira extra/semanal");
+  eq(1500L,regSemanal29.optLong("totalCentavos"),"fechar semanal total");
+  eq(1,semanal29.itens().length(),"fechar semanal nao mexe na mensal");
+  eq("Arroz",semanal29.itens().optJSONObject(0).optString("nome"),
+    "mensal continua depois da semanal");
+  // meta - estoque e levando a mais
+  Estado meta29=Estado.novo();
+  meta29.definirEstoque("Café",2,4,null);
+  JSONObject cafeMeta=Estado.novoItem("Café","Mercearia",4,0,"");
+  meta29.adicionar(cafeMeta);
+  eq(2,meta29.quantidadeComprarItem(cafeMeta),"meta 4 tem 2 compra 2");
+  eq(true,meta29.levandoAMais(cafeMeta,3,"un"),"levando a mais que a meta");
+  eq(false,meta29.levandoAMais(cafeMeta,2,"un"),"na meta nao alerta");
+  // papel: pacote soma unidades, unidade nao multiplica, baixa 1
+  Estado papel29=Estado.novo();
+  papel29.definirEstoque("Papel higiênico",0,12,null);
+  papel29.garantirPapelRolos();
+  papel29.definirMinimoEstoque("Papel higiênico",4);
+  papel29.somarEstoque("Papel higiênico",1,12,"","","","","pacote");
+  eq(12,Estado.temTotalEstoque(papel29.acharEstoque("Papel higiênico")),
+    "1 pacote papel = 12 unidades");
+  papel29.somarEstoque("Papel higiênico",1,12,"","","","","unidade");
+  eq(13,Estado.temTotalEstoque(papel29.acharEstoque("Papel higiênico")),
+    "1 unidade papel nao vira pacote");
+  papel29.baixarEstoque("Papel higiênico","",1);
+  eq(12,Estado.temTotalEstoque(papel29.acharEstoque("Papel higiênico")),
+    "usei 1 papel baixa 1 unidade");
+  eq(4,Estado.minimoEstoque(papel29.acharEstoque("Papel higiênico")),
+    "minimo papel 4 unidades");
+  // peguei sem preco nao inventa total pela referencia
+  Estado semPreco29=Estado.novo();
+  try{ JSONObject sp29=Estado.novoItem("Leite","Frios",2,450,"");
+    sp29.put("status","peguei"); sp29.put("precoCentavos",0);
+    semPreco29.adicionar(sp29); }catch(Exception e){}
+  eq(0L,semPreco29.totalCarrinho(),"peguei sem preco total nao inventa");
+System.out.println(ok+" passaram, "+falhas+" falharam"); if(falhas>0)System.exit(1);
  } }

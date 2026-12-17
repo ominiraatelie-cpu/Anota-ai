@@ -1591,14 +1591,74 @@ public final class Estado {
     return i; }
   public static long subtotalItem(JSONObject i){
     Long total=i.isNull("totalCentavos")?null:i.optLong("totalCentavos");
-    long preco=i.optLong("precoCentavos"); if(preco==0&&total==null&&!i.optBoolean("porPeso")) preco=i.optLong("precoRefCentavos");
+    long preco=i.optLong("precoCentavos");
+    if(preco==0&&total==null&&!i.optBoolean("porPeso")
+        &&!"peguei".equals(i.optString("status")))
+      preco=i.optLong("precoRefCentavos");
     return Logica.subtotal(i.optInt("qtd",1),preco,total,i.optBoolean("porPeso"),i.optInt("pesoGramas"),i.optLong("precoKgCentavos")); }
+  public static boolean itemSemanal(JSONObject i){
+    return i!=null&&("semanal".equals(i.optString("origem",""))
+      ||"falta".equals(i.optString("origem",""))); }
+  public long totalCarrinho(String contexto){
+    long t=0; JSONArray a=itens();
+    for(int k=0;k<a.length();k++){ JSONObject i=a.optJSONObject(k);
+      if(i==null||i.optBoolean("excluido")
+          ||!"peguei".equals(i.optString("status")))continue;
+      boolean semanal=itemSemanal(i);
+      if("falta".equals(contexto)&&!semanal)continue;
+      if("lista".equals(contexto)&&semanal)continue;
+      t+=subtotalItem(i); }
+    return t; }
+  public int[] progresso(String contexto){
+    int pegos=0,total=0; JSONArray a=itens();
+    for(int k=0;k<a.length();k++){ JSONObject i=a.optJSONObject(k);
+      if(i==null||i.optBoolean("excluido")
+          ||"faltante".equals(i.optString("status")))continue;
+      boolean semanal=itemSemanal(i);
+      if("falta".equals(contexto)&&!semanal)continue;
+      if("lista".equals(contexto)&&semanal)continue;
+      total++; if("peguei".equals(i.optString("status")))pegos++; }
+    if("falta".equals(contexto)){
+      JSONArray fs=faltas();
+      for(int k=0;k<fs.length();k++){ JSONObject f=fs.optJSONObject(k);
+        if(f!=null&&!f.optBoolean("excluido"))total++; } }
+    return new int[]{pegos,total}; }
+  public int quantidadeComprarItem(JSONObject i){
+    if(i==null)return 1;
+    JSONObject est=acharEstoque(i.optString("nome",""));
+    if(est!=null&&est.optInt("meta")>0)return comprarParaMeta(est);
+    return Math.max(1,i.optInt("qtd",1)); }
+  public int necessarioMetaUnidades(JSONObject i){
+    if(i==null)return -1;
+    JSONObject est=acharEstoque(i.optString("nome",""));
+    if(est==null||est.optInt("meta")<=0)return -1;
+    return precisaComprar(est); }
+  public boolean levandoAMais(JSONObject i,int qtdRegistrada,String unidade){
+    int necessario=necessarioMetaUnidades(i);
+    if(necessario<0)return false;
+    JSONObject est=acharEstoque(i.optString("nome",""));
+    int unidades=qtdRegistrada;
+    if(est!=null&&estoqueEmRolos(est)
+        &&Logica.semAcento(unidade==null?"":unidade).startsWith("pacote")){
+      int pacote=rolosPorPacote(est); if(pacote<=0)pacote=12;
+      unidades=qtdRegistrada*pacote; }
+    return unidades>necessario; }
   public long totalCarrinho(){ long t=0; JSONArray a=itens();
     for(int k=0;k<a.length();k++){JSONObject i=a.optJSONObject(k);
       if(i!=null&&!i.optBoolean("excluido")&&"peguei".equals(i.optString("status")))t+=subtotalItem(i);} return t; }
   public long totalPrevisto(){ long t=0; JSONArray a=itens();
     for(int k=0;k<a.length();k++){JSONObject i=a.optJSONObject(k);
-      if(i!=null&&!i.optBoolean("excluido")&&!"faltante".equals(i.optString("status")))t+=subtotalItem(i);} return t; }
+      if(i==null||i.optBoolean("excluido")||itemSemanal(i)
+          ||"faltante".equals(i.optString("status")))continue;
+      if("peguei".equals(i.optString("status")))t+=subtotalItem(i);
+      else {
+        int comprar=quantidadeComprarItem(i);
+        long preco=i.optLong("precoCentavos");
+        if(preco<=0)preco=i.optLong("precoRefCentavos");
+        Long total=i.isNull("totalCentavos")?null:i.optLong("totalCentavos");
+        t+=Logica.subtotal(comprar,preco,total,i.optBoolean("porPeso"),
+          i.optInt("pesoGramas"),i.optLong("precoKgCentavos")); } }
+    return t; }
   public int[] progresso(){ int pegos=0,total=0; JSONArray a=itens();
     for(int k=0;k<a.length();k++){JSONObject i=a.optJSONObject(k);
       if(i==null||i.optBoolean("excluido")||"faltante".equals(i.optString("status")))continue;
@@ -1662,11 +1722,17 @@ public final class Estado {
     String legadoMarca=legado+(Logica.marcaPadrao(marca).isEmpty()?""
       :"|"+Logica.semAcento(Logica.marcaPadrao(marca)));
     return new String[]{comMarca,tipo,legadoMarca,legado}; }
+  String[] chavesReferenciaEstrita(String nome,String marca){
+    String comMarca=Logica.chaveReferencia(nomeDoTipo(nome,marca),marca);
+    String legado=Logica.semAcento(Logica.nomePadrao(nome));
+    String legadoMarca=legado+(Logica.marcaPadrao(marca).isEmpty()?""
+      :"|"+Logica.semAcento(Logica.marcaPadrao(marca)));
+    return new String[]{comMarca,legadoMarca}; }
   public long referencia(String nome,String marca){
     return lerReferencia(raiz.optJSONObject("referencias"),null,
       chavesReferencia(nome,marca),""); }
   /** Preco PAGO na compra anterior do MESMO produto: mesmo EAN, ou
-      mesmo tipo+tamanho de qualquer marca (cafe Caboclo 500 g e
+      mesma marca e mesmo tamanho (cafe Caboclo 500 g nao e
       referencia do cafe Pilao 500 g; 500 ml nunca do 1,2 L, nada
       de preco por litro). Base do comparativo pago x pago. */
   public long referenciaPagoAnterior(String nome,String marca){
@@ -1682,12 +1748,12 @@ public final class Estado {
       long porEan=refs.optLong("ean:"+codigo,0);
       if(porEan>0)return porEan; }
     return lerReferencia(refs,raiz.optJSONObject("referenciasTamanho"),
-      chavesReferencia(nome,marca),tamanhoChave); }
+      chavesReferenciaEstrita(nome,marca),tamanhoChave); }
   static boolean mesmoTamanhoChave(String a,String b){
     return Logica.mesmoTamanhoChave(a,b); }
   /** Preco de GONDOLA ditado por ela no mercado, guardado SEPARADO do
       preco da nota (sistema do mercado): gondola compara com gondola
-      anterior do mesmo tipo+tamanho, qualquer marca; pago compara
+      anterior da mesma marca e tamanho; pago compara
       com pago, sem misturar (Su 15/12). */
   public long referenciaGondolaAnterior(String nome,String marca){
     return referenciaGondolaAnterior(nome,marca,""); }
@@ -1695,7 +1761,7 @@ public final class Estado {
       String tamanhoChave){
     return lerReferencia(raiz.optJSONObject("referenciasGondola"),
       raiz.optJSONObject("referenciasGondolaTamanho"),
-      chavesReferencia(nome,marca),tamanhoChave); }
+      chavesReferenciaEstrita(nome,marca),tamanhoChave); }
   void gravarReferenciaGondola(String nome,String marca,long preco){
     gravarReferenciaGondola(nome,marca,preco,""); }
   void gravarReferenciaGondola(String nome,String marca,long preco,
@@ -1980,8 +2046,8 @@ public final class Estado {
 
   /** Aba Comparativo (Su 16+17/12/2026, previa aprovada "QUE
       LINDOOOOO"): as DUAS ultimas compras mensais, TIPO+TAMANHO que
-      repetiu, qualquer marca (cafe Caboclo 500 g compara com cafe
-      Pilao 500 g), preco PAGO cada (desconto discriminado entra;
+      repetiu, mesma marca e tamanho (cafe Caboclo 500 g nao compara
+      com cafe Pilao 500 g), preco PAGO cada (desconto entra;
       sem dono nao mexe em item nenhum). So compara MESMO tamanho
       ("vc nao pode fazer comparativo por litro, tem que comparar
       500 por 500"); tamanho diferente ou de um lado so separa, sem
@@ -2041,10 +2107,14 @@ public final class Estado {
       for(JSONObject a:listaAntes){
         if(usados.contains(a)
             ||a.optBoolean("porPeso")!=b.optBoolean("porPeso"))continue;
-        if(mesmoCodigoNota(a,b)
+        String marcaA=Logica.semAcento(Logica.marcaPadrao(a.optString("marca","")));
+        String marcaB=Logica.semAcento(Logica.marcaPadrao(b.optString("marca","")));
+        boolean marcasCompativeis=marcaA.isEmpty()||marcaB.isEmpty()
+          ||marcaA.equals(marcaB);
+        if(marcasCompativeis&&(mesmoCodigoNota(a,b)
             ||(Logica.eanValido(a.optString("codigoBarras",""))
               &&Logica.soDigitos(a.optString("codigoBarras",""))
-                .equals(Logica.soDigitos(b.optString("codigoBarras",""))))){
+                .equals(Logica.soDigitos(b.optString("codigoBarras","")))))){
           usados.add(a); casadosB.add(b);
           pares.add(new JSONObject[]{a,b}); notas.add(5); break; } } }
     for(JSONObject b:listaAgora){
@@ -2056,7 +2126,12 @@ public final class Estado {
             ||cand.optBoolean("porPeso")!=b.optBoolean("porPeso"))continue;
         String[] ta=tamanhoDoPonto(cand),tb=tamanhoDoPonto(b);
         boolean ka=Logica.tamanhoConhecido(ta),kb=Logica.tamanhoConhecido(tb);
+        String marcaCand=Logica.semAcento(Logica.marcaPadrao(
+          cand.optString("marca","")));
+        String marcaAtual=Logica.semAcento(Logica.marcaPadrao(
+          b.optString("marca","")));
         int nota;
+        if(!marcaCand.equals(marcaAtual)) continue;
         if(Logica.mesmoProduto(cand.optString("nome",""),
             cand.optString("marca",""),ta[3],"",b.optString("nome",""),
             b.optString("marca",""),tb[3],""))
@@ -2223,12 +2298,19 @@ public final class Estado {
   /** Fecha compra: arquiva peguei, faltantes viram próxima lista, referências atualizam. Retorna registro. */
   public JSONObject fecharCompra(long descontoCentavos){ return fecharCompra(descontoCentavos,""); }
   public JSONObject fecharCompra(long descontoCentavos,String mercado){
+    return fecharCompra(descontoCentavos,mercado,""); }
+  public JSONObject fecharCompra(long descontoCentavos,String mercado,
+      String contexto){
     String localFinal=(mercado!=null&&!mercado.trim().isEmpty())?mercado.trim():localCompra();
     JSONArray a=itens(); JSONArray comprados=new JSONArray(); JSONArray proxima=new JSONArray();
     long total=0,infiltrados=0,referenciaTotal=0; JSONObject refs=raiz.optJSONObject("referencias");
     for(int k=0;k<a.length();k++){JSONObject i=a.optJSONObject(k); if(i==null||i.optBoolean("excluido"))continue;
       String st=i.optString("status");
-      if("peguei".equals(st)){ comprados.put(i); long sub=subtotalItem(i); total+=sub;
+      boolean semanal=itemSemanal(i);
+      boolean noContexto=contexto==null||contexto.isEmpty()
+        ||("falta".equals(contexto)&&semanal)
+        ||("lista".equals(contexto)&&!semanal);
+      if("peguei".equals(st)&&noContexto){ comprados.put(i); long sub=subtotalItem(i); total+=sub;
         try{ if(!i.has("origem"))i.put("origem",
               i.optBoolean("infiltrado")?"desconhecido":"mensal");
           if(!i.has("classe"))i.put("classe",
@@ -2242,7 +2324,14 @@ public final class Estado {
         else somarEstoque(i.optString("nome"),Math.max(1,i.optInt("qtd",1)),
           Math.max(1,i.optInt("qtd",1)),marcaDoItem(i),
           i.optString("tamanhoEmbalagem",""),i.optString("codigoBarras",""),
-          saborItem(i));
+          saborItem(i),i.optString("unidade",""));
+      } else if("peguei".equals(st)&&!noContexto){
+        proxima.put(i); // carrinho da outra lista fica intacto
+      } else if("falta".equals(contexto)&&semanal){
+        // pendente semanal nao comprado continua na Falta; nao migra
+        // pra mensal nem some ao fechar a compra da semana
+      } else if("lista".equals(contexto)&&semanal){
+        proxima.put(i);
       } else { // pendente ou faltante: migra para a próxima lista, limpo
         try{ JSONObject n=new JSONObject(i.toString()); n.put("status","pendente"); n.put("infiltrado",false);
           n.put("precoCentavos",0); n.put("totalCentavos",JSONObject.NULL); n.put("atualizadoEm",System.currentTimeMillis());
@@ -2261,7 +2350,10 @@ public final class Estado {
     JSONObject reg=new JSONObject(); try{
       reg.put("id",UUID.randomUUID().toString()); reg.put("data",System.currentTimeMillis());
       reg.put("itens",comprados); reg.put("subtotalCentavos",total); reg.put("infiltradosCentavos",infiltrados);
-      reg.put("descontoCentavos",descontoCentavos); reg.put("limiteCentavos",limite());
+      reg.put("descontoCentavos",descontoCentavos);
+      reg.put("limiteCentavos","falta".equals(contexto)?0:limite());
+      if(contexto!=null&&!contexto.isEmpty())
+        reg.put("contextoCompra",contexto);
       reg.put("mercado",localFinal); reg.put("local",localFinal); reg.put("origem","manual");
       reg.put("comparativoPagoCentavos",compPago[0]);
       reg.put("comparativoItens",(int)compPago[1]);
@@ -3007,8 +3099,9 @@ public final class Estado {
     if(decisao!=null){
       if("mensal".equals(decisao.optString("destino")))return "mensal";
       if("semanal".equals(decisao.optString("destino")))return "falta"; }
-    if(acharItemExato(nome)!=null&&!acharItemExato(nome).optBoolean("infiltrado"))
-      return "mensal";
+    JSONObject naLista=acharItemExato(nome);
+    if(naLista!=null&&!naLista.optBoolean("infiltrado"))
+      return itemSemanal(naLista)?"semanal":"mensal";
     if(acharFalta(nome)!=null)return "falta";
     JSONArray at=atalhosSemanal();
     for(int k=0;k<at.length();k++)
@@ -3040,8 +3133,10 @@ public final class Estado {
       if(daLista==null&&daListaPorNota==null)
         daLista=acharItemExato(itemMarca[0]);
       String nome=daLista!=null?daLista.optString("nome"):itemMarca[0];
+      String origemGravada=daLista==null?"":daLista.optString("origem","");
       String origem=daLista!=null&&!daLista.optBoolean("infiltrado")
-        ?"mensal":origemItem(nome);
+        ?("semanal".equals(origemGravada)||"falta".equals(origemGravada)
+          ?"semanal":"mensal"):origemItem(nome);
       String classe=ni.optBoolean("classeManual")
         ?classeItem(ni):("mensal".equals(origem)?TIPO_MENSAL:TIPO_POR_FORA);
       try{ ni.put("origem",origem); ni.put("classe",classe); }catch(Exception e){}
@@ -3857,6 +3952,10 @@ public final class Estado {
       Logica.saborProduto(nome,marca)); }
   void somarEstoque(String nome,int qtdComprada,int metaSugerida,String marca,
       String tamanho,String ean,String sabor){
+    somarEstoque(nome,qtdComprada,metaSugerida,marca,tamanho,ean,sabor,
+      "pacote"); }
+  public void somarEstoque(String nome,int qtdComprada,int metaSugerida,String marca,
+      String tamanho,String ean,String sabor,String unidade){
     JSONObject i=acharEstoque(nome,tamanho,ean);
     if(i==null)return;
     String tamCompra=tamanho==null||tamanho.isEmpty()
@@ -3868,7 +3967,9 @@ public final class Estado {
     if(!tamCompra.isEmpty()&&!tamItem.isEmpty()
         &&!Logica.mesmoTamanhoChave(tamCompra,tamItem)&&!mesmoEan)
       return;
-    if(estoqueEmRolos(i)){ // comprou pacote fechado: soma os rolos
+    if(estoqueEmRolos(i)
+        &&Logica.semAcento(unidade==null?"":unidade).startsWith("pacote")){
+      // comprou pacote fechado: soma os rolos; unidade/rolo soma 1 a 1
       int pacote=rolosPorPacote(i); if(pacote<=0)pacote=12;
       qtdComprada=qtdComprada*pacote; }
     if(sabor==null)sabor="";

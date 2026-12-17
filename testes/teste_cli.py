@@ -733,6 +733,19 @@ _it_tam = cli.definir_tamanho_historico(e_tam, "Amaciante", "Downy", "1,2l",
 eq("1,2 L", _it_tam["tamanhoEmbalagem"], "cli corrige tamanho downy dez")
 eq(0, cli.referencia_pago_anterior(e_tam, "Amaciante", "Downy", "volume:500"),
    "cli referencia 1,2l nao vale pro 500ml")
+_e_ref_marca = {"referencias": {}, "referenciasGondola": {}}
+cli.gravar_referencia(_e_ref_marca, "Café", "Caboclo", 1889, "massa:500")
+cli.gravar_referencia_gondola(_e_ref_marca, "Café", "Caboclo", 1999)
+eq(0, cli.referencia_pago_anterior(_e_ref_marca, "Café", "Pilão", "massa:500"),
+   "cli referencia pago outra marca nao vale")
+eq(1889, cli.referencia_pago_anterior(_e_ref_marca, "Café", "Caboclo", "massa:500"),
+   "cli referencia pago mesma marca e tamanho vale")
+eq(0, cli.referencia_pago_anterior(_e_ref_marca, "Café", "Caboclo", "massa:250"),
+   "cli referencia pago tamanho diferente nao vale")
+eq(0, cli.referencia_gondola_anterior(_e_ref_marca, "Café", "Pilão"),
+   "cli referencia gondola outra marca nao vale")
+eq(1999, cli.referencia_gondola_anterior(_e_ref_marca, "Café", "Caboclo"),
+   "cli referencia gondola mesma marca vale")
 # menor preco UNICO (Su 16/12/2026): tamanho conhecido de um lado
 # herda pelo MESMO codigo da nota — Cafe Caboclo nov "pouch 500"
 # R$25,89 x dez sem tamanho R$18,89 = menor R$18,89 so; idem papel
@@ -993,7 +1006,31 @@ eq(False, cli.mesmo_produto(
 eq(True, cli.mesmo_produto(
     {"nome": "Amaciante", "marca": "Downy", "tamanhoEmbalagem": "500 ml"},
     {"nome": "Amaciante", "marca": "Comfort", "tamanhoEmbalagem": "500 ml"}),
-   "cli regra amaciante mesmo tamanho outra marca compara")
+   "cli regra estoque amaciante outra marca mesmo recipiente")
+eq(False, cli.mesmo_produto(
+    {"nome": "Amaciante", "marca": "Downy", "tamanhoEmbalagem": "500 ml"},
+    {"nome": "Amaciante", "marca": "Comfort", "tamanhoEmbalagem": "500 ml"},
+    comparativo=True),
+   "cli regra comparativo marca diferente nao compara")
+eq(True, cli.mesmo_produto(
+    {"nome": "Café", "marca": "Caboclo", "tamanhoEmbalagem": "500 g"},
+    {"nome": "Café", "marca": "Caboclo", "tamanhoEmbalagem": "500 g"},
+    comparativo=True),
+   "cli regra comparativo mesma marca e tamanho compara")
+eq(False, cli.mesmo_produto(
+    {"nome": "Café", "marca": "Caboclo", "tamanhoEmbalagem": "500 g",
+     "codigoNota": "1"},
+    {"nome": "Café", "marca": "Pilão", "tamanhoEmbalagem": "500 g",
+     "codigoNota": "1"}, comparativo=True),
+   "cli regra comparativo codigo nao vence marca diferente")
+eq(True, cli.mesmo_produto(
+    {"nome": "Refresco em pó", "sabor": "uva", "marca": "Tang"},
+    {"nome": "Suco em pó", "sabor": "uva", "marca": "Tang"}),
+   "cli regra refresco em po e suco em po")
+eq(False, cli.mesmo_produto(
+    {"nome": "Feijão carioca", "marca": "Saboroso"},
+    {"nome": "Feijão preto", "marca": "Saboroso"}),
+   "cli regra feijao carioca nao e feijao preto")
 eq(False, cli.mesmo_produto(
     {"nome": "Amaciante", "marca": "Downy", "tamanhoEmbalagem": "500 ml"},
     {"nome": "Amaciante", "marca": "Downy"}),
@@ -1066,7 +1103,7 @@ cli.baixar_estoque(_e_baixa, "Molho de tomate", "Quero", 1)
 eq(1, cli.achar_variante(cli.achar_estoque(_e_baixa, "Molho de tomate"),
                          "Quero")["tem"],
    "cli regra baixa com marca tira dela")
-# comparativo marcas diferentes mesmo tamanho; 500 x 1,2 separa
+# comparativo marca diferente mesmo tamanho fora; 500 x 1,2 fora
 _e_comp_marcas = {"itens": [], "historico": [
   {"data": 1794827476000, "tipo": "mensal", "local": "Assaí", "itens": [
     {"nome": "Molho de tomate", "marca": "Predilecta", "qtd": 1,
@@ -1083,12 +1120,10 @@ _e_comp_marcas = {"itens": [], "historico": [
      "precoCentavos": 2399, "totalCentavos": 2399, "classe": "mensal",
      "tamanhoEmbalagem": "1,2 L"}]}]}
 _comp_marcas = cli.comparativo_ultimas_mensais(_e_comp_marcas)
-eq(1, len(_comp_marcas["itens"]),
-   "cli regra comparativo marcas diferentes mesmo tamanho casa")
-eq(54, _comp_marcas["itens"][0]["diferencaCentavos"],
-   "cli regra comparativo delta molho outra marca")
-eq(1, len(_comp_marcas["tamanhosDiferentes"]),
-   "cli regra comparativo amaciante 500 x 1,2 separa sem delta")
+eq(0, len(_comp_marcas["itens"]),
+   "cli regra comparativo marca diferente mesmo tamanho fora")
+eq(0, len(_comp_marcas["tamanhosDiferentes"]),
+   "cli regra comparativo marca diferente nao vira tamanho diferente")
 # suco duplicado por sabor nao infla (uva usada 2 nao volta a 3)
 _e_suco_dup = {"itens": [], "faltas": [], "historico": [], "estoque": [
   {"nome": "Suco em pó", "meta": 15, "excluido": False,

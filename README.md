@@ -349,6 +349,13 @@ de segurança fora da máquina**, senão atualização futura não instala por c
   falar sem cobrir último item, novembro abrindo a compra real,
   comparativo com tamanho visível). Worker novo aguarda deploy
   aprovado por ela. Testes: 529 + 557 + 349 + 148 + 32 = 1615.
+- **v2.7 (17/12/2026, uma aba por vez — tela inicial)**: nome
+  "Anota Aí, Muse 🛒" centrado e maior (22), letra **Média** como
+  padrão de abertura (migração preserva Menor/Maior escolhidos),
+  menu ⇅ agrupado por assunto (Nesta tela / Semanal ou Compras /
+  Voz / App), Semanal com "Jogar tudo na lista mensal" visível,
+  categoria e Lista/Comprei na própria linha. Outras abas sem
+  correção nesta rodada, salvo topo/letra/menu compartilhados.
 - **v2.6 + PC v4.5 (17/12/2026)**: app igual as 5 telas mostradas
   a Su (folha margem 10/raio 18 no topo, cabecalho dentro da folha,
   nome "Anota Ai, Muse" centrado, abas em pilula, linhas 13,
@@ -374,3 +381,27 @@ de segurança fora da máquina**, senão atualização futura não instala por c
   sincronização só aparece se der problema. Sem deploy de Worker
   (aguarda sim dela), sem apagar dados. Testes: 535 + 562 + 349 +
   148 + 32 = 1626.
+- **v2.9 + PC v4.6 (17/12/2026, reformulação explicada pela Su)**:
+  tela inicial sem Compartilhar (foi pra Configurações → Família),
+  Semanal/Mensal/Receitas ao abrir; voz com destino explícito
+  ("anotar na lista semanal... três pacotes de queijo ralado"),
+  modo Anotar falta × Comprando separados por lista ("cheguei ao
+  mercado" na Semanal compra semanal, na Mensal compra mensal;
+  fora do mercado falar item anota e não risca; "comprei X" compra,
+  "falta X" anota; "terminei" mostra o valor previsto da nota pela
+  gôndola antes do QR); item comprado risca, vai pra "No carrinho"
+  e o total correndo fica em rodapé fixo com progresso/limite;
+  Mensal sem marca, quantidade = meta − estoque, Cheguei visível,
+  alerta "você está levando a mais"; voz mãos livres entende
+  quantidade/marca/sabor/preço por extenso ("quatro pacotes de suco
+  em pó da marca Tang sabor uva a noventa e nove centavos cada");
+  estoque Acabando em cima, pacote×unidade em unidades (papel
+  higiênico mínimo 4 un, pacote de 12, uso baixa 1 un), marca
+  dentro do item com total independente; refresco em pó = suco em
+  pó sem duplicar, feijão carioca ≠ feijão preto; Histórico por mês
+  Semanal/Extra × Mensal com detalhe abrindo por toque;
+  comparativo mesma marca E mesmo tamanho (500×500, 1 L×1 L,
+  500 g×500 g), marca/tamanho diferente fora, sem preço por litro,
+  referências pago/gôndola estritas por marca — espelhado em
+  app/PC/CLI/Worker (Worker sem deploy, aguarda sim dela).
+  Testes: 583 + 575 + 358 + 153 + 41 = 1710.

@@ -962,5 +962,38 @@ public class TesteLogica{ static int ok=0,falhas=0;
   eq("molho 300g|1|0",String.join("|",Logica.interpretarAdicaoRapida("molho 300g")),"tamanho nao vira preco");
   eq("leite 1l|1|0",String.join("|",Logica.interpretarAdicaoRapida("leite 1l")),"litro nao vira preco");
   eq("cafe|3|1890",String.join("|",Logica.interpretarAdicaoRapida("3 cafe por R$ 18,90")),"rapido por rs");
-  System.out.println(ok+" passaram, "+falhas+" falharam"); if(falhas>0)System.exit(1);
+  
+  // ===== v2.9 frases da Su =====
+  c=Logica.interpretar("anotar na lista semanal que eu preciso comprar três pacotes de queijo ralado");
+  eq("FALTA_CASA",c.tipo,"semanal explicita tipo");
+  eq("falta",c.destino,"semanal explicita destino");
+  eq(3,c.qtd,"semanal queijo qtd"); eq("pacote",c.unidade,"semanal queijo unidade");
+  eq("Queijo ralado",c.nome,"semanal queijo nome");
+  c=Logica.interpretar("cheguei ao mercado");
+  eq("MODO_COMPRAS",c.tipo,"cheguei ao mercado");
+  c=Logica.interpretar("terminei");
+  eq("FIM_COMPRAS",c.tipo,"terminei sozinho");
+  c=Logica.interpretar("terminei o café");
+  eq("FALTA_CASA",c.tipo,"terminei o cafe e acabou");
+  c=Logica.interpretarNaTela("cenoura","falta",false,"falta");
+  eq("FALTA_CASA",c.tipo,"fora do mercado semanal anota sem riscar");
+  c=Logica.interpretarNaTela("cenoura 3,50","falta",false,"falta");
+  eq("FALTA_CASA",c.tipo,"semanal com preco fora nao risca");
+  c=Logica.interpretarNaTela("cenoura 3,50","falta",true,"falta");
+  eq("PEGUEI",c.tipo,"comprando semanal registra");
+  eq("falta",c.destino,"comprando semanal destino");
+  c=Logica.interpretar("comprei cenoura por 3,50");
+  eq("PEGUEI",c.tipo,"comprei e compra"); eq(true,c.compraExplicita,"comprei explicito");
+  c=Logica.interpretar("falta três pacotes de queijo ralado");
+  eq("FALTA_CASA",c.tipo,"falta anota"); eq(3,c.qtd,"falta qtd extenso");
+  c=Logica.interpretar("quatro pacotes de suco em pó da marca Tang sabor uva a noventa e nove centavos cada");
+  eq("PEGUEI",c.tipo,"suco tang tipo"); eq(4,c.qtd,"suco tang qtd");
+  eq("pacote",c.unidade,"suco tang unidade"); eq("Tang",c.marca,"suco tang marca");
+  eq("uva",c.sabor,"suco tang sabor"); eq(99L,c.precoUnit,"suco tang 99 centavos");
+  eq(396L,c.subtotal(),"suco tang subtotal 3,96");
+  eq(true,Logica.mesmoProduto("Refresco em pó guaraná","Tang","","",
+    "Suco em pó","Tang","",""),"refresco em po = suco em po");
+  eq(false,Logica.mesmoProduto("Feijão carioca","","","",
+    "Feijão preto","","",""),"feijao carioca nao e preto");
+System.out.println(ok+" passaram, "+falhas+" falharam"); if(falhas>0)System.exit(1);
  } }

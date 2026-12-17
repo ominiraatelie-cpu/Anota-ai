@@ -473,6 +473,8 @@ function mesmoProduto(a, b, opcoes) {
   // estiver repetido nos dois (suco limao x guarana, 17/12/2026)
   if (!estoque && ra.sabor && rb.sabor
       && semAcento(ra.sabor) !== semAcento(rb.sabor)) return false;
+  if (comparativo && ra.marca && rb.marca
+      && semAcento(ra.marca) !== semAcento(rb.marca)) return false;
   if ([...ra.eans].some((e) => rb.eans.has(e)) && ra.tipo === rb.tipo)
     return true;
   if (comparativo && ra.codigo && ra.codigo === rb.codigo) return true;
@@ -1116,8 +1118,8 @@ function comparativoUltimasMensais(){
   const listaAntes=lista(anterior),listaAgora=lista(atual);
   // Regra unica: 1) mesmo EAN/codigo da nota ja existente casa
   // mesmo com tamanho de um lado so (sabor diferente nao casa);
-  // 2) tipo x tipo, mesmo sabor e mesmo tamanho, qualquer marca
-  // (mesma marca desempata). 500ml x 1,2L separa, sem por litro.
+  // 2) tipo x tipo, mesmo sabor, mesma marca e mesmo tamanho.
+  // 500ml x 1,2L separa, sem por litro.
   const usados=new Set(),pares=[];
   for(const b of listaAgora){
     for(const a of listaAntes){
@@ -1132,7 +1134,8 @@ function comparativoUltimasMensais(){
   for(const b of listaAgora){
     if(casadosB.has(b))continue;
     const restantes=listaAntes.filter(a=>!usados.has(a)
-      &&mesmoTipoSabor(a.item,b.item));
+      &&mesmoTipoSabor(a.item,b.item)
+      &&semAcento(marcaPadrao(a.marca))===semAcento(marcaPadrao(b.marca)));
     if(!restantes.length)continue;
     let a=null,melhor=-1;
     for(const cand of restantes){
@@ -1140,7 +1143,6 @@ function comparativoUltimasMensais(){
       let nota;
       if(mesmoProduto(cand.item,b.item,{comparativo:true})){
         nota=cand.tamanho.dim?4:1;
-        if(semAcento(cand.marca)===semAcento(b.marca))nota+=1;
       }else nota=0;
       if(nota>melhor){melhor=nota;a=cand;}}
     if(!a)continue;
@@ -1173,6 +1175,8 @@ function seriePrecosPc(nome,marca){
       const saborAlvo=tipoProduto(nome,marca).sabor;
       if(saborAlvo?!mesmoTipoSabor(i,{nome,marca,sabor:saborAlvo})
           :registroProduto(i).tipo!==tipoProduto(nome,marca).tipo)
+        continue;
+      if(semAcento(marcaExibicaoPc(i))!==semAcento(marcaPadrao(marca||"")))
         continue;
       const preco=precoPagoUnitPc(i);if(preco<=0)continue;
       const d=new Date(h.data||0);

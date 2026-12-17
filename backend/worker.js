@@ -889,6 +889,8 @@ export function mesmoProduto(a, b, opcoes) {
   // estiver repetido nos dois (suco limao x guarana, 17/12/2026)
   if (!estoque && ra.sabor && rb.sabor
       && semAcento(ra.sabor) !== semAcento(rb.sabor)) return false;
+  if (comparativo && ra.marca && rb.marca
+      && semAcento(ra.marca) !== semAcento(rb.marca)) return false;
   if ([...ra.eans].some((e) => rb.eans.has(e)) && ra.tipo === rb.tipo)
     return true;
   if (comparativo && ra.codigo && ra.codigo === rb.codigo) return true;

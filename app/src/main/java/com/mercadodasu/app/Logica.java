@@ -272,6 +272,7 @@ public final class Logica {
     public long precoUnit=0; public Long total=null; public boolean porPeso=false;
     public int pesoGramas=0; public long precoKg=0; public boolean infiltrado=false;
     public int meta=-1; // estoque: "tenho 3 creme de leite, meta 6"
+    public String destino=""; public boolean compraExplicita=false; public String sabor="";
     public long subtotal(){ return Logica.subtotal(qtd,precoUnit,total,porPeso,pesoGramas,precoKg); }
     public String resumo(){ if("FALTANTE".equals(tipo)) return nome+" → próxima lista";
       if("FALTA_CASA".equals(tipo)) return nome+" → falta em casa 🏠";
@@ -285,7 +286,9 @@ public final class Logica {
       if("MODO_COMPRAS".equals(tipo)) return "Modo compras ligado \uD83D\uDED2";
       if("FIM_COMPRAS".equals(tipo)) return "Compras terminadas \u2713";
       if("MARCA".equals(tipo)) return "Marca: "+marca;
-      String rotulo=nomeComMarca(nome,marca);
+      String rotulo=nomeComMarca(nome,marca)
+        +(sabor.isEmpty()||semAcento(nome).contains(semAcento(sabor))
+          ?"":" "+sabor);
       if(porPeso) return rotulo+" "+pesoGramas+" g × "+fmt(precoKg)+"/kg = "+fmt(subtotal());
       if(total!=null) return qtd+"× "+rotulo+" = "+fmt(total)+" (total)";
       if(precoUnit>0) return qtd+"× "+rotulo+" — "+fmt(precoUnit)+" cada = "+fmt(subtotal());
@@ -369,16 +372,29 @@ public final class Logica {
     s=s.replaceAll("\\bolhos? de (soja|girassol|milho|canola)\\b","oleo de $1")
        .replaceAll("\\bolhos? composto\\b","oleo composto");
     if(s.startsWith("infiltrado")){c.infiltrado=true;c.tipo="PEGUEI";s=s.replaceFirst("^infiltrado[:,\\s]*","");}
+    Matcher mdestino=Pattern.compile("^(?:anota|anotar|coloca|colocar|adiciona|adicionar|poe|por|bota|botar)?\\s*(?:na|no|pra|para a|para o)?\\s*lista\\s+(semanal|mensal)\\b\\s*(?:que\\s+(?:eu\\s+)?preciso\\s+comprar\\s*)?(.+)$").matcher(s);
+    if(!mdestino.matches()) mdestino=Pattern.compile("^(?:na|no)\\s+(semanal|mensal)\\b\\s*(?:que\\s+(?:eu\\s+)?preciso\\s+comprar\\s*)?(.+)$").matcher(s);
+    if(mdestino.matches()){
+      String destino="semanal".equals(mdestino.group(1))?"falta":"lista";
+      String restoDestino=mdestino.group(2).trim();
+      Comando item=interpretar(restoDestino);
+      item.destino=destino;
+      item.tipo="falta".equals(destino)?"FALTA_CASA":"ADICIONAR";
+      item.compraExplicita=false;
+      return item;
+    }
     // resposta a "qual a marca?": "marca caboclo" / "e caboclo" nao; so explicito
     Matcher mmarca=Pattern.compile("^(?:a\\s+)?marca\\s+(?:e\\s+|eh\\s+)?(.+)$").matcher(s);
     if(mmarca.matches()){ c.tipo="MARCA"; c.marca=marcaPadrao(mmarca.group(1));
       c.nome="Marca"; return c; }
     // modo compras: "cheguei no mercado, vamos fazer compras" / "terminei as compras"
-    if(s.matches(".*\\b(cheguei|chegamos|estou|to|tou)\\b.*\\bmercado\\b.*")
+    if(s.matches(".*\\b(cheguei|chegamos|estou|to|tou)\\b.*\\b(?:ao|no|na)\\s+mercado\\b.*")
+        ||s.matches(".*\\b(cheguei|chegamos|estou|to|tou)\\b.*\\bmercado\\b.*")
         ||s.contains("vamos fazer compras")||s.contains("modo compras")
         ||s.contains("comecar as compras")||s.contains("comecar a comprar")){
       c.tipo="MODO_COMPRAS"; c.nome="Modo compras"; return c; }
-    if(s.matches(".*\\b(terminei|acabei|finalizei|encerrei)\\b.*\\b(compras|compra|mercado)\\b.*")
+    if(s.matches("^(terminei|acabei|finalizei|encerrei)(\\s+(as\\s+compras|a\\s+compra|no\\s+mercado|por\\s+hoje))?$")
+        ||s.matches(".*\\b(terminei|acabei|finalizei|encerrei)\\b.*\\b(compras|compra|mercado)\\b.*")
         ||s.contains("fim das compras")){
       c.tipo="FIM_COMPRAS"; c.nome="Fim das compras"; return c; }
 
@@ -437,10 +453,13 @@ public final class Logica {
       c.total=Long.parseLong(ml.group(1))*100+(ml.group(2)==null?0:Long.parseLong(ml.group(2)));
       c.nome="Limite"; return c; }
     // falta em casa: "acabou o cafe" / "falta detergente em casa" / "ta faltando acucar"
-    Matcher mfc=Pattern.compile("^(?:acabou|terminou|falta|faltando|ta faltando|esta faltando|estamos sem|to sem|ficamos sem)\\s+(?:o |a |os |as )?(.+?)(?:\\s+em casa)?$").matcher(s);
+    Matcher mfc=Pattern.compile("^(?:acabou|terminou|terminei|falta|faltando|ta faltando|esta faltando|estamos sem|to sem|ficamos sem)\\s+(?:o |a |os |as )?(.+?)(?:\\s+em casa)?$").matcher(s);
     if(mfc.matches()){ c.tipo="FALTA_CASA"; String resto=mfc.group(1).trim();
-      Matcher mq=Pattern.compile("^(\\d+)\\s+(?:pacotes?|caixas?|unidades?|latas?|garrafas?|sacos?)?\\s*(?:de\\s+)?(.+)$").matcher(resto);
-      if(mq.matches()){ c.qtd=Integer.parseInt(mq.group(1)); resto=mq.group(2); }
+      Matcher mq=Pattern.compile("^(\\d+|um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze)\\s+(pacotes?|caixas?|unidades?|latas?|garrafas?|sacos?)?\\s*(?:de\\s+)?(.+)$").matcher(resto);
+      if(mq.matches()){ String q=mq.group(1);
+        c.qtd=q.matches("\\d+")?Integer.parseInt(q):numeroPalavra(q);
+        if(mq.group(2)!=null)c.unidade=mq.group(2).replaceAll("s$","");
+        resto=mq.group(3); }
       aplicarMarca(c,resto); return c; }
     // faltante
     Matcher mf=Pattern.compile("^(?:muse\\s+)?nao tem\\s+(?:o |a |os |as )?(.+)$").matcher(s);
@@ -448,6 +467,7 @@ public final class Logica {
     if(mf.matches()){c.tipo="FALTANTE";aplicarMarca(c,mf.group(1));return c;}
     if(md.matches()){c.tipo="FALTANTE";aplicarMarca(c,md.group(1));return c;}
     boolean peguei=s.matches(".*\\b(peguei|comprei|pegando)\\b.*");
+    c.compraExplicita=peguei||c.infiltrado;
     s=s.replaceAll("\\b(peguei|comprei|adiciona|adicionar|coloca|anota|anotar|poe)\\b"," ").replaceAll("\\s+"," ").trim();
     // peso
     Matcher mp=Pattern.compile("^(meio quilo|meia|\\d+\\s*gramas?|\\d+(?:,\\d+)?\\s*quilos?|um quilo)\\s+de\\s+(.+)$").matcher(s);
@@ -472,17 +492,33 @@ public final class Logica {
     Set<String> unidades=new HashSet<>(Arrays.asList("pacote","pacotes","caixa","caixas","unidade","unidades","lata","latas","garrafa","garrafas","saco","sacos","pote","potes","vidro","vidros","bandeja","bandejas","duzia","duzias"));
     if(i<t.length&&unidades.contains(t[i])){c.unidade=t[i].replaceAll("s$","");i++; if(i<t.length&&t[i].equals("de"))i++;}
     StringBuilder nome=new StringBuilder(); for(;i<t.length;i++){if(nome.length()>0)nome.append(' ');nome.append(t[i]);}
-    aplicarMarca(c,nome.toString());
+    String nomeFalado=nome.toString();
+    Matcher msabor=Pattern.compile("^(.*?)\\s+sabor\\s+([a-z]+(?:\\s+e\\s+[a-z]+)?)$").matcher(nomeFalado);
+    if(msabor.matches()){ c.sabor=msabor.group(2).trim();
+      nomeFalado=msabor.group(1).trim(); }
+    aplicarMarca(c,nomeFalado);
+    if(!c.sabor.isEmpty()) c.sabor=saborProduto(c.nome+" "+c.sabor,c.marca);
     return c;
   }
   /** Voz com contexto da tela aberta: no Estoque, item falado sem "tenho"
       e sem preco e levantamento do armario (nao vai pra lista mensal);
       na Falta, item falado e falta em casa. Comando explicito manda. */
   public static Comando interpretarNaTela(String frase,String tela){
+    return interpretarNaTela(frase,tela,false,tela); }
+  public static Comando interpretarNaTela(String frase,String tela,
+      boolean modoCompras,String listaComprando){
     Comando c=interpretar(frase);
+    if(!c.destino.isEmpty()) return c;
+    if(modoCompras&&("PEGUEI".equals(c.tipo)||"ADICIONAR".equals(c.tipo))
+        &&!c.nome.isEmpty()){
+      c.tipo="PEGUEI"; c.destino=listaComprando==null||listaComprando.isEmpty()
+        ?tela:listaComprando; return c; }
+    if(!modoCompras&&"falta".equals(tela)&&"PEGUEI".equals(c.tipo)
+        &&!c.compraExplicita&&!c.nome.isEmpty()){
+      c.tipo="FALTA_CASA"; c.destino="falta"; return c; }
     if("ADICIONAR".equals(c.tipo)&&!c.nome.isEmpty()){
       if("estoque".equals(tela)) c.tipo="ESTOQUE";
-      else if("falta".equals(tela)) c.tipo="FALTA_CASA"; }
+      else if("falta".equals(tela)){ c.tipo="FALTA_CASA"; c.destino="falta"; } }
     return c; }
   static String limparNome(String n){ return n.replaceAll("\\b(por|a|cada|no total|o quilo|reais|real|centavos)\\b.*$","")
       .replaceAll("[,]+$","").replaceAll("\\s+"," ").trim()
@@ -1007,13 +1043,20 @@ public final class Logica {
     m=Pattern.compile("\\b(?:por|a)?\\s*(\\d+)\\s*(?:reais|real)?\\s*(?:e\\s+(\\d{1,2})\\s*centavos?)?\\s*(?:cada|no total|o quilo)?\\s*$").matcher(s);
     if(m.find()&&s.substring(m.start()).matches(".*(reais|real|cada|total|quilo|por|\\ba\\b).*"))
       return new long[]{Long.parseLong(m.group(1))*100+(m.group(2)==null?0:Long.parseLong(m.group(2))),m.start()};
-    // por extenso: vinte e um reais e vinte e nove centavos
+    // por extenso: vinte e um reais e vinte e nove centavos;
+    // so centavos tambem vale ("a noventa e nove centavos cada")
     String[] t=s.split("\\s+");
     for(int i=0;i<t.length;i++){ int[] n=numeroExtenso(t,i); if(n==null)continue; int j=i+n[1];
+      if(j<t.length&&t[j].startsWith("centavo")){
+        int idx=0; for(int k=0;k<i;k++)idx=s.indexOf(t[k],idx)+t[k].length();
+        idx=s.indexOf(t[i],idx);
+        int por=s.lastIndexOf("por",idx); int a=s.lastIndexOf(" a ",idx);
+        return new long[]{n[0], Math.max(0,Math.max(por,a>=0?a+1:-1))}; }
       if(j<t.length&&(t[j].equals("reais")||t[j].equals("real"))){ long cent=n[0]*100L; j++;
         if(j<t.length&&t[j].equals("e")){ int[] n2=numeroExtenso(t,j+1);
           if(n2!=null&&j+1+n2[1]<t.length&&t[j+1+n2[1]].startsWith("centavo")) cent+=n2[0]; }
-        int idx=s.indexOf(t[i]); // aproxima inicio da clausula
+        int idx=0; for(int k=0;k<i;k++)idx=s.indexOf(t[k],idx)+t[k].length();
+        idx=s.indexOf(t[i],idx);
         int por=s.lastIndexOf("por",idx); int a=s.lastIndexOf(" a ",idx);
         return new long[]{cent, Math.max(0,Math.max(por,a>=0?a+1:-1))}; } }
     return null;

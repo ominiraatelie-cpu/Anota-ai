@@ -349,6 +349,11 @@ de segurança fora da máquina**, senão atualização futura não instala por c
   falar sem cobrir último item, novembro abrindo a compra real,
   comparativo com tamanho visível). Worker novo aguarda deploy
   aprovado por ela. Testes: 529 + 557 + 349 + 148 + 32 = 1615.
+- **v2.6 + PC v4.5 (17/12/2026)**: app igual as 5 telas mostradas
+  a Su (folha margem 10/raio 18 no topo, cabecalho dentro da folha,
+  nome "Anota Ai, Muse" centrado, abas em pilula, linhas 13,
+  contextos/secoes das telas, comparativo sem faixa, detalhe so ao
+  abrir; filtros e jogar tudo no seletor). Sem mudanca de dados.
 - **v2.5 + PC v4.4 (17/12/2026)**: correção do travamento relatado
   pela Su na v2.4 ("app travando, nem consegui ver") + emojis de
   volta nos itens ("tava fofo") + topo limpo ("não gostei desse

@@ -68,9 +68,30 @@ public final class Estado {
       raiz.put("diagnosticos",nova);
     }catch(Exception e){}
     tocar(); return id; }
-  public JSONObject acharFalta(String nome){ JSONArray a=faltas();
+  public JSONObject acharFalta(String nome){
+    String sabor=Logica.saborProduto(nome,"");
+    JSONArray a=faltas(); JSONObject semSabor=null;
     for(int k=0;k<a.length();k++){JSONObject i=a.optJSONObject(k);
-      if(i!=null&&!i.optBoolean("excluido")&&Logica.mesmoItem(i.optString("nome"),nome))return i;} return null; }
+      if(i==null||i.optBoolean("excluido"))continue;
+      if(!Logica.mesmoProduto(i.optString("nome"),marcaDoItem(i),
+          tamanhoItem(i)[3],"",nome,"",
+          Logica.tamanhoEmbalagem(nome)[3],""))continue;
+      if(Logica.semAcento(saborItem(i)).equals(Logica.semAcento(sabor)))
+        return i;
+      if(sabor.isEmpty()&&semSabor==null)semSabor=i; }
+    return semSabor; }
+  /** Falta do tipo com ESTE sabor (automatica do estoque: suco em
+      po sem sabor nao adota a falta do suco limao). */
+  JSONObject acharFalta(String nome,String sabor){
+    JSONArray a=faltas();
+    for(int k=0;k<a.length();k++){JSONObject i=a.optJSONObject(k);
+      if(i!=null&&!i.optBoolean("excluido")
+        &&Logica.mesmoProduto(i.optString("nome"),marcaDoItem(i),
+            tamanhoItem(i)[3],"",nome,"",
+            Logica.tamanhoEmbalagem(nome)[3],"")
+        &&Logica.semAcento(saborItem(i))
+            .equals(Logica.semAcento(sabor==null?"":sabor)))return i; }
+    return null; }
   /** Anota falta em casa (sem duplicar: se ja esta, mantem/atualiza quantidade). */
   public JSONObject adicionarFalta(String nome,int qtd){ return adicionarFalta(nome,qtd,""); }
   public JSONObject adicionarFalta(String nome,int qtd,String marca){
@@ -79,10 +100,16 @@ public final class Estado {
       suprimirFaltaAutomatica=true;
       try{ definirEstoque(nome,0,-1); }finally{ suprimirFaltaAutomatica=false; } }
     JSONObject f=acharFalta(nome);
+    String saborFalta=Logica.saborProduto(nome,marca);
     try{ if(f!=null){ if(qtd>f.optInt("qtd",1))f.put("qtd",qtd);
         f.put("automatica",false); // ela pediu: nao sai sozinha ao repor
+        if(!Logica.marcaPadrao(marca).isEmpty()
+            &&marcaPreferida(f).isEmpty())
+          f.put("marcaPreferida",Logica.marcaPadrao(marca));
         f.put("atualizadoEm",System.currentTimeMillis()); }
-      else { f=new JSONObject(); f.put("id",UUID.randomUUID().toString()); f.put("nome",Logica.nomePadrao(nome));
+      else { f=new JSONObject(); f.put("id",UUID.randomUUID().toString());
+        f.put("nome",Logica.tipoProduto(nome,marca));
+        if(!saborFalta.isEmpty())f.put("sabor",saborFalta);
         f.put("categoria",est!=null?est.optString("categoria",Logica.categoriaSugerida(nome))
           :Logica.categoriaSugerida(nome)); f.put("qtd",Math.max(1,qtd));
         f.put("marcaPreferida",Logica.marcaPadrao(marca));
@@ -102,7 +129,7 @@ public final class Estado {
   public int sincronizarFaltaAutomatica(JSONObject itemEstoque){
     if(suprimirFaltaAutomatica||itemEstoque==null)return 0;
     String nome=itemEstoque.optString("nome");
-    JSONObject f=acharFalta(nome);
+    JSONObject f=acharFalta(nome,saborItem(itemEstoque));
     long agora=System.currentTimeMillis();
     try{
       if(!itemEstoque.optBoolean("excluido")
@@ -177,7 +204,7 @@ public final class Estado {
       if(est!=null){
         String marca=marcaPreferida(f);
         if(marca.isEmpty())marca=marcaPreferida(est);
-        JSONObject v=acharVarianteEstoque(est,marca);
+        JSONObject v=acharVarianteEstoque(est,marca,saborItem(f));
         if(v==null&&marca.isEmpty()){
           JSONArray vs=variantesEstoque(est);
           for(int k=0;k<vs.length()&&v==null;k++){ JSONObject x=vs.optJSONObject(k);
@@ -419,6 +446,79 @@ public final class Estado {
   public static String rotuloTamanhoItem(JSONObject i){
     String[] t=tamanhoItem(i);
     return Logica.tamanhoConhecido(t)&&!"emb".equals(t[0])?t[2]:""; }
+  // ---------- identidade do produto (regra da Su 17/12/2026) ----
+  // Mesmo produto = mesmo EAN valido OU mesmo tipo+tamanho
+  // (Logica.mesmoProduto). Marca e variante, nao separa item.
+  /** Sabor do item: campo sabor, ou o sabor no nome do suco em po. */
+  public static String saborItem(JSONObject i){
+    if(i==null)return "";
+    String sabor=i.optString("sabor","");
+    if(!sabor.isEmpty())return sabor;
+    return Logica.saborProduto(i.optString("nome",""),marcaDoItem(i)); }
+  static String eanValidoItem(JSONObject i){
+    String ean=i==null?"":Logica.soDigitos(i.optString("codigoBarras",""));
+    return Logica.eanValido(ean)?ean:""; }
+  /** Todos os EAN validos do item do estoque (item + variantes). */
+  static java.util.Set<String> eansEstoque(JSONObject i){
+    java.util.Set<String> out=new java.util.HashSet<>();
+    String ean=eanValidoItem(i); if(!ean.isEmpty())out.add(ean);
+    JSONArray vs=i==null?null:i.optJSONArray("variantes");
+    if(vs!=null)for(int k=0;k<vs.length();k++){
+      JSONObject v=vs.optJSONObject(k);
+      if(v!=null&&!v.optBoolean("excluido")){
+        String ev=eanValidoItem(v); if(!ev.isEmpty())out.add(ev); } }
+    return out; }
+  /** Tamanho efetivo do item do estoque: campo do item, ou o unico
+      tamanho das variantes (oleo sem tamanho no item, variante
+      Soya 900 ml = item de 900 ml). Variantes de tamanhos
+      diferentes = sem tamanho efetivo (nao inventa). */
+  static String tamanhoEfetivoEstoque(JSONObject i){
+    if(i==null)return "";
+    String[] t=Logica.tamanhoEmbalagem(i.optString("tamanhoEmbalagem",""));
+    if(Logica.tamanhoConhecido(t))return t[3];
+    t=Logica.tamanhoEmbalagem(i.optString("nome",""));
+    if(Logica.tamanhoConhecido(t))return t[3];
+    String unico=""; boolean semTamanho=false;
+    JSONArray vs=i.optJSONArray("variantes");
+    if(vs!=null)for(int k=0;k<vs.length();k++){
+      JSONObject v=vs.optJSONObject(k);
+      if(v==null||v.optBoolean("excluido"))continue;
+      String[] tv=Logica.tamanhoEmbalagem(
+        v.optString("tamanhoEmbalagem",""));
+      if(!Logica.tamanhoConhecido(tv)){ semTamanho=true; continue; }
+      if(unico.isEmpty())unico=tv[3];
+      else if(!Logica.mesmoTamanhoChave(unico,tv[3]))return ""; }
+    // variante com tamanho + variante sem (suco guarana 18 g da
+    // nota, outros sabores sem): recipiente sem tamanho efetivo,
+    // senao sabor solto nao junta no recipiente
+    return semTamanho?"":unico; }
+  /** Dois itens do ESTOQUE sao o mesmo produto? EAN igual em
+      qualquer variante, ou mesmo tipo+tamanho estrito (um com
+      tamanho e outro sem NAO junta). */
+  static boolean mesmoProdutoEstoque(JSONObject a,JSONObject b){
+    if(a==null||b==null)return false;
+    java.util.Set<String> ea=eansEstoque(a);
+    for(String e:eansEstoque(b))if(ea.contains(e))return true;
+    return Logica.mesmoProduto(a.optString("nome",""),marcaPreferida(a),
+      tamanhoEfetivoEstoque(a),"",b.optString("nome",""),
+      marcaPreferida(b),tamanhoEfetivoEstoque(b),""); }
+  /** Dois itens de LISTA/FALTA sao o mesmo produto? Mesmo
+      tipo+tamanho+EAN e mesmo sabor (suco limao e linha separada
+      do suco uva; marca preferida nao separa). */
+  static boolean mesmoProdutoLista(JSONObject a,JSONObject b){
+    if(a==null||b==null)return false;
+    if(!Logica.semAcento(saborItem(a)).equals(Logica.semAcento(saborItem(b))))
+      return false;
+    return Logica.mesmoProduto(a.optString("nome",""),marcaDoItem(a),
+      tamanhoItem(a)[3],eanValidoItem(a),b.optString("nome",""),
+      marcaDoItem(b),tamanhoItem(b)[3],eanValidoItem(b)); }
+  /** Nome do tipo resolvido pelo armario dela: "Oleo" com estoque
+      "Oleo de soja" unico vira Oleo de soja; "Macarrao" vira
+      Macarrao parafuso. Sem estoque que resolva, o tipo generico. */
+  String nomeDoTipo(String nome,String marca){
+    JSONObject est=acharEstoque(nome);
+    if(est!=null)return est.optString("nome","");
+    return Logica.tipoProduto(nome,marca); }
   /** Peso do item em gramas, calculando da nota quando so ha total e
       preco/kg (mini salgados: total 11,81, kg 64,90 -> 182 g). */
   public static int pesoGramasItem(JSONObject i){
@@ -671,8 +771,13 @@ public final class Estado {
       JSONArray its=r.optJSONArray("itens");
       for(int j=0;j<its.length();j++){ JSONObject it=its.optJSONObject(j);
         if(it==null)continue;
-        String chave=Logica.semAcento(nomeExibicao(it))+"|"
-          +Logica.semAcento(marcaExibicao(it));
+        String saborFonte=saborItem(it);
+        if(saborFonte.isEmpty())
+          saborFonte=Logica.saborProduto(nomeExibicao(it),marcaExibicao(it));
+        String chave=Logica.semAcento(
+            nomeDoTipo(nomeExibicao(it),marcaExibicao(it)))+"|"
+          +Logica.semAcento(marcaExibicao(it))+"|"
+          +Logica.semAcento(saborFonte);
         String[] fonte=porNome.get(chave);
         if(fonte==null){ fonte=new String[]{"","","",""}; porNome.put(chave,fonte); }
         if(!it.optString("tamanhoEmbalagem","").isEmpty())
@@ -687,10 +792,11 @@ public final class Estado {
         if(i==null||i.optBoolean("excluido"))continue;
         String marcaI=marcaPreferida(i);
         if(marcaI.isEmpty())marcaI=marcaDoItem(i);
-        String[] fonte=porNome.get(Logica.semAcento(i.optString("nome",""))
-          +"|"+Logica.semAcento(marcaI));
-        if(fonte==null)fonte=porNome.get(
-          Logica.semAcento(i.optString("nome",""))+"|");
+        String tipoI=Logica.semAcento(nomeDoTipo(i.optString("nome",""),marcaI));
+        String saborI=Logica.semAcento(saborItem(i));
+        String[] fonte=porNome.get(tipoI+"|"+Logica.semAcento(marcaI)
+          +"|"+saborI);
+        if(fonte==null)fonte=porNome.get(tipoI+"||"+saborI);
         if(fonte==null)continue;
         try{
           if(!fonte[3].isEmpty()&&marcaI.isEmpty()){
@@ -733,6 +839,112 @@ public final class Estado {
     if(i==null)return 0;
     if(i.has("minimo"))return Math.max(0,i.optInt("minimo"));
     return minimoPadrao(i.optInt("meta")); }
+  /** Ordem da edicao de meta/minimo: edicao explicita carimbada
+      (metaAtualizadoEm) vence copia legada sem carimbo (organizar/
+      canonizar carimba atualizadoEm e fazia duplicado velho
+      parecer edicao nova); entre carimbadas, a mais nova;
+      legadas, a de atualizadoEm maior; empate, meta/minimo
+      maior (nao encolhe). */
+  static int compararEdicaoMeta(JSONObject a,JSONObject b){
+    long ca=a.optLong("metaAtualizadoEm"),cb=b.optLong("metaAtualizadoEm");
+    if((ca>0)!=(cb>0))return ca>0?1:-1;
+    long ta=ca>0?ca:a.optLong("atualizadoEm");
+    long tb=cb>0?cb:b.optLong("atualizadoEm");
+    if(ta!=tb)return ta>tb?1:-1;
+    if(a.optInt("meta")!=b.optInt("meta"))
+      return a.optInt("meta")>b.optInt("meta")?1:-1;
+    if(a.optInt("minimo")!=b.optInt("minimo"))
+      return a.optInt("minimo")>b.optInt("minimo")?1:-1;
+    return 0; }
+  /** Meta/minimo do grupo do mesmo tipo. Pelo grupo inteiro:
+      recipiente do tipo (sem sabor) manda, vale a edicao
+      explicita MAIS NOVA dele (baixar a meta vence copia antiga
+      maior); sabor/lapide de sabor com o MESMO id do recipiente
+      nunca apaga o recipiente (17/12/2026: Suco em po meta6/15
+      virava 9/6 somando meta3 dos sabores, porque canonizar
+      carimbava o duplicado de sabor como mais novo e o colapso
+      por id descartava o recipiente). Lapide nao conta meta
+      havendo ativo. So sabores separados = soma dos sabores
+      distintos; duplicado do mesmo sabor nao dobra. Retorna
+      {meta, minimo (-1=ausente), virouRecipiente 0/1,
+      metaAtualizadoEm (0=ausente), metaDerivada 0/1}. */
+  static long[] metaMinimoGrupo(List<JSONObject> membros){
+    List<JSONObject> base=new ArrayList<>();
+    for(JSONObject i:membros)if(!i.optBoolean("excluido"))base.add(i);
+    if(base.isEmpty())base.addAll(membros);
+    List<JSONObject> tipos=new ArrayList<>();
+    Map<String,List<JSONObject>> sabores=new LinkedHashMap<>();
+    for(JSONObject i:base){
+      String sabor=saborItem(i);
+      if(sabor.isEmpty())tipos.add(i);
+      else sabores.computeIfAbsent(Logica.semAcento(sabor),
+        k->new ArrayList<>()).add(i); }
+    boolean recipiente=!tipos.isEmpty()||sabores.size()>1;
+    // meta derivada da soma de sabores nao e edicao do recipiente
+    List<JSONObject> candidatos=new ArrayList<>();
+    for(JSONObject i:tipos)
+      if(!i.optBoolean("metaDerivada")
+          &&(i.optInt("meta")>0
+            ||(i.has("meta")&&i.optLong("metaAtualizadoEm")>0)))
+        candidatos.add(i);
+    if(!candidatos.isEmpty()){
+      candidatos.sort((a,b)->compararEdicaoMeta(b,a));
+      JSONObject vencedor=candidatos.get(0);
+      int minimo=vencedor.has("minimo")?vencedor.optInt("minimo"):-1;
+      if(minimo<0)for(JSONObject i:candidatos)
+        if(i.has("minimo")){ minimo=i.optInt("minimo"); break; }
+      return new long[]{vencedor.optInt("meta"),minimo,1,
+        vencedor.optLong("metaAtualizadoEm"),0}; }
+    if(!sabores.isEmpty()){
+      int meta=0,minimo=0;
+      for(List<JSONObject> grupoSabor:sabores.values()){
+        JSONObject vencedor=null;
+        for(JSONObject i:grupoSabor)
+          if(vencedor==null||compararEdicaoMeta(i,vencedor)>0)
+            vencedor=i;
+        int metaSabor=vencedor.optInt("meta");
+        meta+=metaSabor;
+        minimo+=vencedor.has("minimo")?vencedor.optInt("minimo")
+          :minimoPadrao(metaSabor);
+      }
+      // soma de sabores = meta derivada, sem carimbo de edicao
+      return new long[]{meta,minimo,recipiente?1:0,0,1}; }
+    JSONObject derivada=null;
+    for(JSONObject i:tipos)
+      if(i.optBoolean("metaDerivada")&&i.optInt("meta")>0
+          &&(derivada==null||compararEdicaoMeta(i,derivada)>0))
+        derivada=i;
+    if(derivada!=null)
+      return new long[]{derivada.optInt("meta"),
+        derivada.has("minimo")?derivada.optInt("minimo"):-1,
+        recipiente?1:0,0,1};
+    JSONObject vencedor=null;
+    for(JSONObject i:tipos)
+      if(i.has("minimo")&&(vencedor==null
+          ||compararEdicaoMeta(i,vencedor)>0))vencedor=i;
+    if(vencedor!=null)
+      return new long[]{0,vencedor.optInt("minimo"),
+        recipiente?1:0,vencedor.optLong("metaAtualizadoEm"),0};
+    return new long[]{0,-1,recipiente?1:0,0,0}; }
+  static void aplicarMetaMinimo(JSONObject alvo,List<JSONObject> membros)
+      throws Exception{
+    long[] mm=metaMinimoGrupo(membros);
+    alvo.put("meta",(int)mm[0]);
+    if(mm[1]<0)alvo.remove("minimo");
+    else alvo.put("minimo",(int)mm[1]);
+    if(mm[3]>0)alvo.put("metaAtualizadoEm",mm[3]);
+    else alvo.remove("metaAtualizadoEm");
+    if(mm[4]==1)alvo.put("metaDerivada",true);
+    else alvo.remove("metaDerivada");
+    if(mm[2]==1){
+      // recipiente nao guarda sabor: nome de sabor (Suco limao)
+      // vira o tipo, senao a proxima fusao par a par classifica
+      // o recipiente como sabor e soma a meta dele de novo
+      if(!saborItem(alvo).isEmpty()){
+        String tipo=Logica.tipoProduto(alvo.optString("nome",""),
+          marcaDoItem(alvo));
+        if(!tipo.isEmpty())alvo.put("nome",tipo); }
+      alvo.remove("sabor"); } }
   /** Chegou no minimo = acabando (alerta/Falta). */
   public static boolean abaixoMinimo(JSONObject i){
     if(i==null||i.optInt("meta")<=0)return false;
@@ -749,8 +961,11 @@ public final class Estado {
     return faltam; }
   public JSONObject definirMinimoEstoque(String nome,int minimo){
     JSONObject i=garantirItemEstoque(nome);
-    try{ i.put("minimo",Math.max(0,minimo));
-      i.put("atualizadoEm",System.currentTimeMillis()); }catch(Exception e){}
+    try{ long agora=System.currentTimeMillis();
+      i.put("minimo",Math.max(0,minimo));
+      i.put("atualizadoEm",agora);
+      i.put("metaAtualizadoEm",agora);
+      i.remove("metaDerivada"); }catch(Exception e){}
     sincronizarFaltaAutomatica(i); tocar(); return i; }
   public int garantirPapelRolos(){
     int mudados=0; JSONArray a=estoque();
@@ -812,41 +1027,56 @@ public final class Estado {
     String y=Logica.semAcento(b==null?"":b).replaceAll("[^0-9]","");
     return x.isEmpty()||y.isEmpty()||x.equals(y); }
 
-  /** Reorganizacao v2 (Su 17/12/2026): nome canonico unico,
-      meta/minimo coerentes, variante zerada nao polui, EAN da
-      marca certa. Nao inventa quantidade. Espelha CLI. */
+  /** Reorganizacao pela regra do mesmo produto (Su 17/12/2026):
+      nome vira o TIPO (marca/sabor/tamanho nos campos deles),
+      duplicado do mesmo tipo+tamanho (ou mesmo EAN) junta sem
+      dobrar — estoque por variante marca+sabor (vale o maior),
+      lista/falta por tipo+sabor+tamanho (qtd maior). Um com
+      tamanho e outro sem NAO junta. Meta/minimo sao do tipo.
+      Nao inventa quantidade. */
   public int garantirOrganizacao(){
     int mudados=0; long agora=System.currentTimeMillis();
     try{
-      java.util.Map<String,String> canon=new java.util.HashMap<>();
-      canon.put("atum solido","Atum"); canon.put("tempero sazon","Tempero");
-      canon.put("requeijao cremoso","Requeijão");
-      for(String f:new String[]{"tang limao","suco de guarana",
-          "suco baunilha e limao","suco de maracuja","suco de uva",
-          "suco tang limao","suco tang guarana","suco tang uva"})
-        canon.put(f,"Suco em pó");
       // lapide nao guarda quantidade (ressurreicao inflava o
-      // tempero 2 -> 12); sabores do suco sao a excecao
+      // tempero 2 -> 12); lapide de sabor do suco em po e a excecao
+      // (a restauracao de sabores le a quantidade dela)
       JSONArray estLap=estoque();
       for(int k=0;k<estLap.length();k++){ JSONObject i=estLap.optJSONObject(k);
         if(i==null||!i.optBoolean("excluido"))continue;
-        String nl=Logica.semAcento(i.optString("nome",""));
-        if(nl.equals("suco baunilha e limao")||nl.equals("suco de maracuja")
-          ||nl.equals("suco tang limao")||nl.equals("suco tang guarana")
-          ||nl.equals("suco tang uva"))continue;
+        if(!saborItem(i).isEmpty()
+            &&Logica.semAcento(i.optString("nome",""))
+              .matches(".*(suco|refresco|tang|mid).*"))continue;
         JSONArray vsLap=variantesEstoque(i);
         for(int j=0;j<vsLap.length();j++){ JSONObject v=vsLap.optJSONObject(j);
           if(v!=null&&v.optInt("tem")!=0){ v.put("tem",0);
             v.put("atualizadoEm",agora); mudados++; } }
         if(i.optInt("tem")!=0){ i.put("tem",0); mudados++; } }
+      // nome -> tipo; sabor e marca que estavam no nome vao pros
+      // campos deles; tamanho no nome vai pro campo tamanho
       for(String chave:new String[]{"itens","faltas","estoque"}){
         JSONArray arr=raiz.optJSONArray(chave); if(arr==null)continue;
         for(int k=0;k<arr.length();k++){ JSONObject i=arr.optJSONObject(k);
           if(i==null||i.optBoolean("excluido"))continue;
-          String novo=canon.get(Logica.semAcento(i.optString("nome","")));
-          if(novo!=null){ String sabor=Logica.saborSucoEmPo(i.optString("nome",""));
-            i.put("nome",novo); if(!sabor.isEmpty())i.put("sabor",sabor);
-            i.put("atualizadoEm",agora); mudados++; } } }
+          String nome=i.optString("nome","");
+          String marca=marcaDoItem(i);
+          String tipo=Logica.tipoProduto(nome,marca);
+          if(tipo.isEmpty())continue;
+          boolean mudou=false;
+          if(!Logica.semAcento(tipo).equals(Logica.semAcento(nome))){
+            i.put("nome",tipo); mudou=true; }
+          String sabor=Logica.saborProduto(nome,marca);
+          if(!sabor.isEmpty()&&i.optString("sabor","").isEmpty()){
+            i.put("sabor",sabor); mudou=true; }
+          if(marcaPreferida(i).isEmpty()){
+            String marcaNome=Logica.marcaNoNome(nome);
+            if(!marcaNome.isEmpty()){
+              i.put("marcaPreferida",marcaNome); mudou=true; } }
+          String[] tamNome=Logica.tamanhoEmbalagem(nome);
+          if(Logica.tamanhoConhecido(tamNome)
+              &&i.optString("tamanhoEmbalagem","").isEmpty()
+              &&!estoqueEmRolos(i)){
+            i.put("tamanhoEmbalagem",tamNome[2]); mudou=true; }
+          if(mudou){ i.put("atualizadoEm",agora); mudados++; } } }
       JSONArray est=estoque();
       for(int k=0;k<est.length();k++){ JSONObject i=est.optJSONObject(k);
         if(i==null||i.optBoolean("excluido"))continue;
@@ -866,75 +1096,171 @@ public final class Estado {
         JSONArray vs=variantesEstoque(i); boolean temAlgum=false;
         for(int j=0;j<vs.length();j++){ JSONObject v=vs.optJSONObject(j);
           if(v!=null&&!v.optBoolean("excluido")&&v.optInt("tem")>0)temAlgum=true; }
+        // variante zerada nao polui; com sabor ou EAN fica (sabor
+        // usado continua na lista, EAN da marca nova nao some)
         if(temAlgum)for(int j=0;j<vs.length();j++){ JSONObject v=vs.optJSONObject(j);
           if(v!=null&&!v.optBoolean("excluido")&&v.optInt("tem")<=0
-              &&v.optString("sabor","").isEmpty()){
+              &&v.optString("sabor","").isEmpty()
+              &&v.optString("codigoBarras","").isEmpty()){
             v.put("excluido",true); v.put("atualizadoEm",agora); mudados++; } }
         sincronizarTemEstoque(i); }
+      // lapide mais nova nao ressuscita copia ativa antiga do
+      // mesmo tipo (lapide de sabor so mata o mesmo sabor; lapide
+      // do tipo mata sabor antigo dele; readicionado mais novo fica)
+      for(int k=0;k<est.length();k++){ JSONObject i=est.optJSONObject(k);
+        if(i==null||i.optBoolean("excluido"))continue;
+        for(int j=0;j<est.length();j++){ JSONObject lap=est.optJSONObject(j);
+          if(lap==null||!lap.optBoolean("excluido")
+              ||lap.optLong("atualizadoEm")<=i.optLong("atualizadoEm")
+              ||!mesmoProdutoEstoque(lap,i))continue;
+          String saborLap=saborItem(lap);
+          if(!saborLap.isEmpty()&&!Logica.semAcento(saborLap)
+              .equals(Logica.semAcento(saborItem(i))))continue;
+          i.put("excluido",true); i.put("tem",0);
+          JSONArray vsLap=variantesEstoque(i);
+          for(int q=0;q<vsLap.length();q++){ JSONObject v=vsLap.optJSONObject(q);
+            if(v!=null&&v.optInt("tem")!=0){ v.put("tem",0);
+              v.put("lapideZerada",true); v.put("atualizadoEm",agora); } }
+          mudados++; break; } }
+      // duplicado de estoque: mesmo tipo+tamanho ou mesmo EAN junta
+      // num item so, variantes marca+sabor sem dobrar (vale o maior)
+      List<JSONObject> alvosEst=new ArrayList<>();
+      Map<JSONObject,List<JSONObject>> membrosEst=new HashMap<>();
+      for(int k=0;k<est.length();k++){ JSONObject i=est.optJSONObject(k);
+        if(i==null||i.optBoolean("excluido"))continue;
+        JSONObject alvo=null;
+        for(JSONObject cand:alvosEst)
+          if(mesmoProdutoEstoque(cand,i)){ alvo=cand; break; }
+        if(alvo==null){ alvosEst.add(i);
+          List<JSONObject> membros=new ArrayList<>();
+          membros.add(new JSONObject(i.toString()));
+          membrosEst.put(i,membros); continue; }
+        membrosEst.get(alvo).add(new JSONObject(i.toString()));
+        JSONArray vsAlvo=variantesEstoque(alvo);
+        JSONArray vsI=variantesEstoque(i);
+        for(int j=0;j<vsI.length();j++){ JSONObject v=vsI.optJSONObject(j);
+          if(v==null||v.optBoolean("excluido"))continue;
+          String marcaV=Logica.marcaPadrao(v.optString("marca",""));
+          if(marcaV.isEmpty())marcaV=marcaPreferida(i);
+          String saborV=v.optString("sabor","");
+          if(saborV.isEmpty())saborV=saborItem(i);
+          JSONObject dest=null;
+          for(int q=0;q<vsAlvo.length();q++){ JSONObject w=vsAlvo.optJSONObject(q);
+            if(w==null||w.optBoolean("excluido"))continue;
+            // variante sem sabor do item de um sabor so e a daquele
+            // sabor (duplicado nao dobra criando variante nova)
+            String saborW=w.optString("sabor","");
+            if(saborW.isEmpty())saborW=saborItem(alvo);
+            if(Logica.semAcento(Logica.marcaPadrao(w.optString("marca","")))
+                .equals(Logica.semAcento(marcaV))
+              &&Logica.semAcento(saborW)
+                .equals(Logica.semAcento(saborV)))dest=w; }
+          if(dest==null){ dest=new JSONObject(v.toString());
+            dest.put("marca",marcaV);
+            if(!saborV.isEmpty())dest.put("sabor",saborV);
+            vsAlvo.put(dest); }
+          else{ // duplicado sem dobrar/inflar: copia mais nova
+            // vence (uva usada 2 nao volta a 3), empate vale o maior
+            if(v.optBoolean("lapideZerada")&&v.optInt("tem")==0){
+              // lapide zerada nao apaga o que tem
+            }else if(v.optLong("atualizadoEm")>dest.optLong("atualizadoEm")){
+              dest.put("tem",Math.max(0,v.optInt("tem")));
+              if(v.optInt("pesoGramas")>0||dest.optInt("tem")==0)
+                dest.put("pesoGramas",Math.max(0,v.optInt("pesoGramas")));
+            }else if(v.optLong("atualizadoEm")==dest.optLong("atualizadoEm")){
+              dest.put("tem",Math.max(dest.optInt("tem"),v.optInt("tem")));
+              dest.put("pesoGramas",Math.max(dest.optInt("pesoGramas"),
+                v.optInt("pesoGramas"))); }
+            if(dest.optString("sabor","").isEmpty()&&!saborV.isEmpty())
+              dest.put("sabor",saborV);
+            dest.remove("lapideZerada");
+            if(dest.optString("codigoBarras","").isEmpty()
+              &&!v.optString("codigoBarras","").isEmpty())
+              dest.put("codigoBarras",v.optString("codigoBarras",""));
+            if(dest.optString("tamanhoEmbalagem","").isEmpty()
+              &&!v.optString("tamanhoEmbalagem","").isEmpty())
+              dest.put("tamanhoEmbalagem",v.optString("tamanhoEmbalagem",""));
+            dest.put("atualizadoEm",agora); }
+          v.put("tem",0); v.put("atualizadoEm",agora); }
+        aplicarMetaMinimo(alvo,membrosEst.get(alvo));
+        if(marcaPreferida(alvo).isEmpty()&&!marcaPreferida(i).isEmpty())
+          alvo.put("marcaPreferida",marcaPreferida(i));
+        if(alvo.optString("codigoBarras","").isEmpty()
+            &&!i.optString("codigoBarras","").isEmpty()
+            &&Logica.semAcento(marcaPreferida(alvo))
+              .equals(Logica.semAcento(marcaPreferida(i))))
+          alvo.put("codigoBarras",i.optString("codigoBarras",""));
+        if(alvo.optString("tamanhoEmbalagem","").isEmpty()
+            &&!i.optString("tamanhoEmbalagem","").isEmpty())
+          alvo.put("tamanhoEmbalagem",i.optString("tamanhoEmbalagem",""));
+        if(estoqueEmRolos(i)&&!estoqueEmRolos(alvo)){
+          alvo.put("unidadeEstoque","rolos");
+          alvo.put("unidadesPorPacote",i.optInt("unidadesPorPacote")); }
+        if(i.optBoolean("porPeso"))alvo.put("porPeso",true);
+        sincronizarTemEstoque(alvo); alvo.put("atualizadoEm",agora);
+        i.put("excluido",true); i.put("tem",0); i.put("atualizadoEm",agora);
+        mudados++; }
+      // EAN da variante certa chega na lista/falta do mesmo
+      // tipo+marca+sabor (guarana nao vaza pro limao)
       java.util.Map<String,String> eanMarca=new java.util.HashMap<>();
       for(int k=0;k<est.length();k++){ JSONObject i=est.optJSONObject(k);
-        if(i==null)continue; JSONArray vs=variantesEstoque(i);
+        if(i==null||i.optBoolean("excluido"))continue;
+        JSONArray vs=variantesEstoque(i);
         for(int j=0;j<vs.length();j++){ JSONObject v=vs.optJSONObject(j);
-          if(v!=null&&!v.optString("codigoBarras","").isEmpty())
+          if(v!=null&&!v.optBoolean("excluido")
+              &&!v.optString("codigoBarras","").isEmpty())
             eanMarca.put(Logica.semAcento(i.optString("nome",""))+"|"
-              +Logica.semAcento(Logica.marcaPadrao(v.optString("marca",""))),
+              +Logica.semAcento(Logica.marcaPadrao(v.optString("marca","")))
+              +"|"+Logica.semAcento(v.optString("sabor","")),
               v.optString("codigoBarras","")); } }
       for(String chave:new String[]{"itens","faltas"}){
         JSONArray arr=raiz.optJSONArray(chave); if(arr==null)continue;
         for(int k=0;k<arr.length();k++){ JSONObject i=arr.optJSONObject(k);
           if(i==null||i.optBoolean("excluido"))continue;
           String certo=eanMarca.get(Logica.semAcento(i.optString("nome",""))
-            +"|"+Logica.semAcento(marcaPreferida(i)));
+            +"|"+Logica.semAcento(marcaPreferida(i))
+            +"|"+Logica.semAcento(saborItem(i)));
           if(certo!=null&&!certo.equals(i.optString("codigoBarras",""))){
             i.put("codigoBarras",certo); i.put("atualizadoEm",agora); mudados++; } } }
-
-      // duplicado de nome canonico (Atum x Atum solido, Su
-      // 17/12/2026): renomear nao basta, JUNTA sem dobrar --
-      // estoque por nome, lista/falta por nome+sabor+marca
-      java.util.Map<String,JSONObject> vistosEst=new java.util.HashMap<>();
-      for(int k=0;k<est.length();k++){ JSONObject i=est.optJSONObject(k);
-        if(i==null||i.optBoolean("excluido"))continue;
-        String chave=Logica.semAcento(i.optString("nome",""));
-        JSONObject alvo=vistosEst.get(chave);
-        if(alvo==null){ vistosEst.put(chave,i); continue; }
-        JSONArray vsAlvo=variantesEstoque(alvo);
-        JSONArray vsI=variantesEstoque(i);
-        for(int j=0;j<vsI.length();j++){ JSONObject v=vsI.optJSONObject(j);
-          if(v==null||v.optBoolean("excluido"))continue;
-          JSONObject dest=null;
-          for(int q=0;q<vsAlvo.length();q++){ JSONObject w=vsAlvo.optJSONObject(q);
-            if(w!=null&&!w.optBoolean("excluido")
-              &&Logica.semAcento(Logica.marcaPadrao(w.optString("marca","")))
-                .equals(Logica.semAcento(Logica.marcaPadrao(v.optString("marca",""))))
-              &&Logica.semAcento(w.optString("sabor",""))
-                .equals(Logica.semAcento(v.optString("sabor",""))))dest=w; }
-          if(dest==null){ vsAlvo.put(new JSONObject(v.toString())); }
-          else{ dest.put("tem",Math.max(dest.optInt("tem"),v.optInt("tem")));
-            if(dest.optString("codigoBarras","").isEmpty()
-              &&!v.optString("codigoBarras","").isEmpty())
-              dest.put("codigoBarras",v.optString("codigoBarras",""));
-            dest.put("atualizadoEm",agora); } }
-        alvo.put("meta",Math.max(alvo.optInt("meta"),i.optInt("meta")));
-        alvo.put("minimo",Math.max(alvo.optInt("minimo"),i.optInt("minimo")));
-        if(marcaPreferida(alvo).isEmpty()&&!marcaPreferida(i).isEmpty())
-          alvo.put("marcaPreferida",marcaPreferida(i));
-        sincronizarTemEstoque(alvo); alvo.put("atualizadoEm",agora);
-        i.put("excluido",true); i.put("tem",0); i.put("atualizadoEm",agora);
-        mudados++; }
+      // duplicado de lista/falta: mesmo tipo+sabor+tamanho (marca
+      // preferida nao separa), qtd maior, sem dobrar; lapide mais
+      // nova nao ressuscita copia ativa antiga
       for(String chaveArr:new String[]{"itens","faltas"}){
         JSONArray arr=raiz.optJSONArray(chaveArr); if(arr==null)continue;
-        java.util.Map<String,JSONObject> vistos=new java.util.HashMap<>();
         for(int k=0;k<arr.length();k++){ JSONObject i=arr.optJSONObject(k);
           if(i==null||i.optBoolean("excluido"))continue;
-          String chave=Logica.semAcento(i.optString("nome",""))+"|"
-            +Logica.semAcento(i.optString("sabor",""))+"|"
-            +Logica.semAcento(marcaPreferida(i));
-          JSONObject alvo=vistos.get(chave);
-          if(alvo==null){ vistos.put(chave,i); continue; }
+          for(int j=0;j<arr.length();j++){
+            JSONObject lap=arr.optJSONObject(j);
+            if(lap!=null&&lap.optBoolean("excluido")
+                &&lap.optLong("atualizadoEm")>i.optLong("atualizadoEm")
+                &&mesmoProdutoLista(lap,i)
+                &&!lap.optBoolean("automatica")){
+              i.put("excluido",true); mudados++; break; } } }
+        List<JSONObject> alvos=new ArrayList<>();
+        for(int k=0;k<arr.length();k++){ JSONObject i=arr.optJSONObject(k);
+          if(i==null||i.optBoolean("excluido"))continue;
+          JSONObject alvo=null;
+          for(JSONObject cand:alvos)
+            if(mesmoProdutoLista(cand,i)){ alvo=cand; break; }
+          if(alvo==null){ alvos.add(i); continue; }
           alvo.put("qtd",Math.max(alvo.optInt("qtd",1),i.optInt("qtd",1)));
           if(alvo.optString("codigoBarras","").isEmpty()
             &&!i.optString("codigoBarras","").isEmpty())
             alvo.put("codigoBarras",i.optString("codigoBarras",""));
+          if(alvo.optString("tamanhoEmbalagem","").isEmpty()
+            &&!i.optString("tamanhoEmbalagem","").isEmpty())
+            alvo.put("tamanhoEmbalagem",i.optString("tamanhoEmbalagem",""));
+          if(marcaPreferida(alvo).isEmpty()&&!marcaPreferida(i).isEmpty())
+            alvo.put("marcaPreferida",marcaPreferida(i));
+          if("peguei".equals(i.optString("status"))
+              &&!"peguei".equals(alvo.optString("status"))){
+            alvo.put("status","peguei");
+            alvo.put("precoCentavos",i.optLong("precoCentavos"));
+            if(!i.isNull("totalCentavos"))
+              alvo.put("totalCentavos",i.optLong("totalCentavos"));
+            if(!marcaDoItem(i).isEmpty())alvo.put("marca",marcaDoItem(i)); }
+          if(alvo.optBoolean("infiltrado")&&!i.optBoolean("infiltrado"))
+            alvo.put("infiltrado",false);
           alvo.put("atualizadoEm",agora);
           i.put("excluido",true); i.put("atualizadoEm",agora); mudados++; } }
       JSONArray hist=raiz.optJSONArray("historico");
@@ -948,6 +1274,24 @@ public final class Estado {
     }catch(Exception e){}
     if(mudados>0)tocar();
     return mudados; }
+  /** Fonte EAN/tamanho da nota por tipo+marca+sabor; reserva:
+      tipo da nota e comeco do tipo do armario (ou o contrario),
+      mesma marca e sabor. */
+  String[] fonteDaNota(java.util.Map<String,String[]> fonte,String nome,
+      String marca,String sabor){
+    String tipo=Logica.semAcento(nomeDoTipo(nome,marca));
+    String chave=tipo+"|"+Logica.semAcento(Logica.marcaPadrao(marca))
+      +"|"+Logica.semAcento(sabor==null?"":sabor);
+    String[] f=fonte.get(chave);
+    if(f!=null)return f;
+    for(java.util.Map.Entry<String,String[]> en:fonte.entrySet()){
+      String[] partes=en.getKey().split("\\|",-1);
+      if(partes.length==3
+          &&partes[1].equals(Logica.semAcento(Logica.marcaPadrao(marca)))
+          &&partes[2].equals(Logica.semAcento(sabor==null?"":sabor))
+          &&(tipo.startsWith(partes[0]+" ")
+            ||partes[0].startsWith(tipo+" ")))return en.getValue(); }
+    return null; }
   public int garantirAuditoriaEstoque(){
     int mudados=0;
     try{
@@ -968,7 +1312,9 @@ public final class Estado {
           if(Logica.marcaPadrao(v.optString("marca","")).isEmpty())semMarca=v;
           else if(Logica.semAcento(Logica.marcaPadrao(v.optString("marca","")))
               .equals(Logica.semAcento(marcaPreferida(i))))comMarca=v; }
-        if(semMarca!=null&&comMarca!=null){
+        if(semMarca!=null&&comMarca!=null
+            &&Logica.semAcento(semMarca.optString("sabor",""))
+              .equals(Logica.semAcento(comMarca.optString("sabor","")))){
           comMarca.put("tem",Math.max(comMarca.optInt("tem"),semMarca.optInt("tem")));
           semMarca.put("excluido",true); semMarca.put("tem",0);
           semMarca.put("atualizadoEm",System.currentTimeMillis());
@@ -986,58 +1332,10 @@ public final class Estado {
             unica.put("codigoBarras",i.optString("codigoBarras",""));
           unica.put("atualizadoEm",System.currentTimeMillis());
           i.put("atualizadoEm",System.currentTimeMillis()); mudados++; } }
-      // Item que entrou pelo codigo de barras com nome cru da base
-      // ("Molho de tomate tradicional stella doro sache 300g") junta
-      // no item que ja existe, como variante da marca (Su 16/12/2026).
-      JSONArray estM=estoque();
-      for(int k=0;k<estM.length();k++){ JSONObject i=estM.optJSONObject(k);
-        if(i==null||i.optBoolean("excluido"))continue;
-        String limpo=Logica.nomeProdutoLimpo(i.optString("nome",""),
-          marcaPreferida(i));
-        if(limpo.isEmpty()||Logica.semAcento(limpo)
-            .equals(Logica.semAcento(i.optString("nome",""))))continue;
-        JSONObject alvo=acharEstoque(limpo);
-        if(alvo==null||alvo==i){
-          i.put("nome",limpo);
-          i.put("atualizadoEm",System.currentTimeMillis()); mudados++;
-          continue; }
-        JSONArray vsAlvo=variantesEstoque(alvo);
-        JSONArray vsI=variantesEstoque(i);
-        for(int j=0;j<vsI.length();j++){ JSONObject v=vsI.optJSONObject(j);
-          if(v==null||v.optBoolean("excluido"))continue;
-          String marcaV=Logica.marcaPadrao(v.optString("marca",""));
-          if(marcaV.isEmpty())marcaV=marcaPreferida(i);
-          String saborV=v.optString("sabor","");
-          if(saborV.isEmpty())saborV=Logica.saborSucoEmPo(
-            i.optString("nome",""));
-          JSONObject dest=null;
-          for(int q=0;q<vsAlvo.length();q++){ JSONObject w=vsAlvo.optJSONObject(q);
-            if(w!=null&&!w.optBoolean("excluido")
-                &&Logica.semAcento(Logica.marcaPadrao(w.optString("marca","")))
-                  .equals(Logica.semAcento(marcaV))
-                &&Logica.semAcento(w.optString("sabor",""))
-                  .equals(Logica.semAcento(saborV)))dest=w; }
-          if(dest==null){ dest=new JSONObject(); dest.put("marca",marcaV);
-            dest.put("tem",0); dest.put("excluido",false); vsAlvo.put(dest); }
-          // duplicado de nome (requeijao cremoso, tempero sazon):
-          // mesmo estoque com outro nome, nunca dois somando
-          // (tempero inflou 2 -> 12 em 17/12/2026) — vale o maior
-          dest.put("tem",Math.max(dest.optInt("tem"),v.optInt("tem")));
-          if(!saborV.isEmpty())dest.put("sabor",saborV);
-          String eanV=v.optString("codigoBarras","");
-          if(eanV.isEmpty())eanV=i.optString("codigoBarras","");
-          if(!eanV.isEmpty()&&dest.optString("codigoBarras","").isEmpty())
-            dest.put("codigoBarras",eanV);
-          String tamV=v.optString("tamanhoEmbalagem","");
-          if(tamV.isEmpty())tamV=i.optString("tamanhoEmbalagem","");
-          if(!tamV.isEmpty()&&dest.optString("tamanhoEmbalagem","").isEmpty())
-            dest.put("tamanhoEmbalagem",tamV);
-          dest.put("atualizadoEm",System.currentTimeMillis()); }
-        sincronizarTemEstoque(alvo);
-        alvo.put("atualizadoEm",System.currentTimeMillis());
-        i.put("excluido",true); i.put("tem",0);
-        i.put("atualizadoEm",System.currentTimeMillis());
-        mudados++; }
+      // Item que entrou com nome cru (codigo de barras, outro nome
+      // do mesmo tipo) junta no tipo pela organizacao generica:
+      // mesmo tipo+tamanho ou mesmo EAN, sem dobrar.
+      mudados+=garantirOrganizacao();
       JSONObject suco=acharEstoque("Suco em pó");
       // Sem depender da flag: sabor que SUMIU da lista de variantes
       // e colapso de sincronizacao (usado ate zerar continua na
@@ -1090,16 +1388,13 @@ public final class Estado {
         JSONArray its=r.optJSONArray("itens");
         for(int j=0;j<its.length();j++){ JSONObject it=its.optJSONObject(j);
           if(it==null)continue;
-          String nomeFonte=Logica.semAcento(it.optString("nome",""));
-          // nome da nota -> nome do estoque (Macarrao -> parafuso...)
-          if(nomeFonte.equals("macarrao"))nomeFonte="macarrao parafuso";
-          else if(nomeFonte.equals("oleo"))nomeFonte="oleo de soja";
-          else if(nomeFonte.equals("acucar"))nomeFonte="acucar refinado";
-          else if(nomeFonte.equals("fuba"))nomeFonte="fuba mimoso";
-          else if(nomeFonte.equals("atum solido"))nomeFonte="atum";
-          else if(nomeFonte.equals("tempero sazon"))nomeFonte="tempero";
+          // nome da nota -> tipo (resolvido pelo armario dela:
+          // Macarrao -> Macarrao parafuso, Oleo -> Oleo de soja)
+          String nomeFonte=Logica.semAcento(
+            nomeDoTipo(it.optString("nome",""),marcaDoItem(it)));
           String chave=nomeFonte+"|"
-            +Logica.semAcento(marcaDoItem(it));
+            +Logica.semAcento(marcaDoItem(it))+"|"
+            +Logica.semAcento(saborItem(it));
           String[] f=fonte.get(chave);
           if(f==null){ f=new String[]{"","",""}; fonte.put(chave,f); }
           if(!it.optString("codigoBarras","").isEmpty()){
@@ -1108,26 +1403,23 @@ public final class Estado {
             f[1]=it.optString("tamanhoEmbalagem",""); }
           if(!it.optString("tamanhoEmbalagem","").isEmpty())
             f[2]=it.optString("tamanhoEmbalagem",""); } }
-      String[][] canon={{"oleo","Óleo de soja"},{"sazon nordeste","Tempero Sazón"},
-        {"acucar","Açúcar refinado"},{"macarrao","Macarrão parafuso"},
-        {"fuba","Fubá mimoso"}};
       JSONArray its2=itens();
       for(int k=0;k<its2.length();k++){ JSONObject it=its2.optJSONObject(k);
         if(it==null||it.optBoolean("excluido"))continue;
-        String n=Logica.semAcento(it.optString("nome",""));
-        for(String[] c:canon)if(n.equals(c[0])
-            &&acharEstoque(c[1])!=null){
-          it.put("nome",c[1]);
-          it.put("atualizadoEm",System.currentTimeMillis()); mudados++; }
-        if("atum".equals(n)&&marcaPreferida(it).isEmpty()){
-          JSONObject estAtum=acharEstoque("Atum sólido");
-          if(estAtum!=null&&!marcaPreferida(estAtum).isEmpty()){
-            it.put("marcaPreferida",marcaPreferida(estAtum));
-            it.put("marca",marcaPreferida(estAtum));
+        // nome da lista = nome do tipo no armario (Oleo -> Oleo de
+        // soja quando e o unico oleo dela; marca preferida idem)
+        JSONObject estLista=acharEstoque(it.optString("nome",""));
+        if(estLista!=null){
+          if(!Logica.semAcento(estLista.optString("nome",""))
+              .equals(Logica.semAcento(it.optString("nome","")))){
+            it.put("nome",estLista.optString("nome",""));
+            it.put("atualizadoEm",System.currentTimeMillis()); mudados++; }
+          if(marcaPreferida(it).isEmpty()
+              &&!marcaPreferida(estLista).isEmpty()){
+            it.put("marcaPreferida",marcaPreferida(estLista));
             it.put("atualizadoEm",System.currentTimeMillis()); mudados++; } }
-        String chave=Logica.semAcento(it.optString("nome",""))+"|"
-          +Logica.semAcento(marcaPreferida(it));
-        String[] f=fonte.get(chave);
+        String[] f=fonteDaNota(fonte,it.optString("nome",""),
+          marcaPreferida(it),saborItem(it));
         if(f!=null&&!f[2].isEmpty()
             &&!f[2].equals(it.optString("tamanhoEmbalagem",""))){
           it.put("tamanhoEmbalagem",f[2]);
@@ -1145,16 +1437,8 @@ public final class Estado {
       JSONArray a2=estoque();
       for(int k=0;k<a2.length();k++){ JSONObject i=a2.optJSONObject(k);
         if(i==null||i.optBoolean("excluido"))continue;
-        String chave=Logica.semAcento(i.optString("nome",""))+"|"
-          +Logica.semAcento(marcaPreferida(i));
-        String[] f=fonte.get(chave);
-        if(f==null){ // nome do estoque mais longo que o da nota
-          for(java.util.Map.Entry<String,String[]> en:fonte.entrySet()){
-            String[] partes=en.getKey().split("\\|",-1);
-            if(partes.length==2&&partes[1].equals(
-                Logica.semAcento(marcaPreferida(i)))
-                &&Logica.semAcento(i.optString("nome",""))
-                  .startsWith(partes[0]+" ")){ f=en.getValue(); break; } } }
+        String[] f=fonteDaNota(fonte,i.optString("nome",""),
+          marcaPreferida(i),saborItem(i));
         if(f!=null&&!f[0].isEmpty()
             &&i.optString("codigoBarras","").isEmpty()
             &&tamanhoCompativel(i.optString("tamanhoEmbalagem",""),f[1])){
@@ -1172,9 +1456,8 @@ public final class Estado {
         JSONArray vsE=variantesEstoque(i);
         for(int j=0;j<vsE.length();j++){ JSONObject v=vsE.optJSONObject(j);
           if(v==null||v.optBoolean("excluido"))continue;
-          String[] fv=fonte.get(Logica.semAcento(i.optString("nome",""))
-            +"|"+Logica.semAcento(Logica.marcaPadrao(
-              v.optString("marca",""))));
+          String[] fv=fonteDaNota(fonte,i.optString("nome",""),
+            v.optString("marca",""),v.optString("sabor",""));
           String tamV=v.optString("tamanhoEmbalagem","");
           if(tamV.isEmpty())tamV=i.optString("tamanhoEmbalagem","");
           if(fv!=null&&!fv[0].isEmpty()
@@ -1216,7 +1499,8 @@ public final class Estado {
           comEan++; unico=eanV;
           eanPorItemMarca.put(Logica.semAcento(i.optString("nome",""))
             +"|"+Logica.semAcento(Logica.marcaPadrao(
-              v.optString("marca",""))),eanV); }
+              v.optString("marca","")))
+            +"|"+Logica.semAcento(v.optString("sabor","")),eanV); }
         if(comEan==1)eanUnicoItem.put(
           Logica.semAcento(i.optString("nome","")),unico); }
       for(JSONArray lista:new JSONArray[]{itens(),faltas()}){
@@ -1225,7 +1509,8 @@ public final class Estado {
               ||!it.optString("codigoBarras","").isEmpty())continue;
           String nomeIt=Logica.semAcento(it.optString("nome",""));
           String eanNovo=eanPorItemMarca.get(nomeIt+"|"
-            +Logica.semAcento(marcaPreferida(it)));
+            +Logica.semAcento(marcaPreferida(it))+"|"
+            +Logica.semAcento(saborItem(it)));
           if(eanNovo==null&&marcaPreferida(it).isEmpty())
             eanNovo=eanUnicoItem.get(nomeIt);
           if(eanNovo!=null&&!eanNovo.isEmpty()){
@@ -1256,8 +1541,14 @@ public final class Estado {
     return novoItem(nome,categoria,qtd,refUnit,""); }
   public static JSONObject novoItem(String nome,String categoria,int qtd,long refUnit,String marca){
     JSONObject i=new JSONObject(); try{
-      i.put("id",UUID.randomUUID().toString()); i.put("nome",Logica.nomePadrao(nome)); i.put("categoria",categoria);
-      i.put("marca",Logica.marcaPadrao(marca)); i.put("marcaPreferida",Logica.marcaPadrao(marca));
+      String marcaFinal=Logica.marcaPadrao(marca);
+      if(marcaFinal.isEmpty())marcaFinal=Logica.marcaNoNome(nome);
+      i.put("id",UUID.randomUUID().toString());
+      i.put("nome",Logica.tipoProduto(nome,marcaFinal));
+      String sabor=Logica.saborProduto(nome,marcaFinal);
+      if(!sabor.isEmpty())i.put("sabor",sabor);
+      i.put("categoria",categoria);
+      i.put("marca",marcaFinal); i.put("marcaPreferida",marcaFinal);
       i.put("qtd",qtd); i.put("unidade",""); i.put("precoRefCentavos",refUnit); i.put("precoCentavos",0);
       i.put("totalCentavos",JSONObject.NULL); i.put("porPeso",false); i.put("pesoGramas",0); i.put("precoKgCentavos",0);
       i.put("status","pendente"); i.put("infiltrado",false); i.put("excluido",false);
@@ -1298,57 +1589,95 @@ public final class Estado {
         n++; }catch(Exception e){} }
     tocar(); return n; }
   /** Preco de referencia do item+marca; sem marca especifica, cai no nome. */
-  public long referencia(String nome,String marca){
-    JSONObject refs=raiz.optJSONObject("referencias"); if(refs==null)return 0;
-    long comMarca=refs.optLong(Logica.chaveReferencia(nome,marca),0);
-    if(comMarca>0)return comMarca;
-    return refs.optLong(Logica.semAcento(Logica.nomePadrao(nome)),0); }
-  /** Preco PAGO na compra anterior do MESMO item+marca (com marca, so a
-      chave da marca — nunca preco de outra marca nem valor ditado/base).
-      E a base do comparativo pago x pago (ex. Su: Downy pago 17,90 com
-      desconto; mes que vem pagando 22,00, diferenca +4,10). */
-  public long referenciaPagoAnterior(String nome,String marca){
-    return referenciaPagoAnterior(nome,marca,""); }
-  /** Com tamanho conhecido, so referencia do MESMO tamanho: 500 ml
-      nao vira referencia do 1,2 L (erro do comparativo, Su 16/12).
-      Sem tamanho informado, vale a ultima referencia generica. */
-  public long referenciaPagoAnterior(String nome,String marca,String tamanhoChave){
-    JSONObject refs=raiz.optJSONObject("referencias"); if(refs==null)return 0;
-    String chave=Logica.chaveReferencia(nome,marca);
+  String chaveTipoReferencia(String nome,String marca){
+    return Logica.semAcento(nomeDoTipo(nome,marca)); }
+  /** Le referencia por chaves em ordem de preferencia, respeitando
+      tamanho: chave|tamanho exata primeiro; generica so se foi
+      gravada sem tamanho ou do mesmo tamanho (500 ml nunca vira
+      referencia do 1,2 L). */
+  long lerReferencia(JSONObject refs,JSONObject tams,String[] chaves,
+      String tamanhoChave){
+    if(refs==null)return 0;
     if(tamanhoChave!=null&&!tamanhoChave.isEmpty()){
-      long exata=refs.optLong(chave+"|"+tamanhoChave,0);
-      if(exata>0)return exata;
-      // referencia generica so vale se foi gravada sem tamanho ou do
-      // mesmo tamanho (referenciasTamanho guarda o tamanho da generica)
-      JSONObject tams=raiz.optJSONObject("referenciasTamanho");
-      String tamGenerica=tams==null?"":tams.optString(chave,"");
-      if(!tamGenerica.isEmpty()&&!tamGenerica.equals(tamanhoChave)
-          &&!mesmoTamanhoChave(tamGenerica,tamanhoChave))return 0;
-      return refs.optLong(chave,0); }
-    if(!Logica.marcaPadrao(marca).isEmpty())
-      return refs.optLong(chave,0);
-    return refs.optLong(Logica.semAcento(Logica.nomePadrao(nome)),0); }
+      for(String chave:chaves){
+        long exata=refs.optLong(chave+"|"+tamanhoChave,0);
+        if(exata>0)return exata;
+        // emb:500 gravado casa com massa:500/volume:500 pedido
+        String numero=tamanhoChave.split(":").length==2
+          ?tamanhoChave.split(":")[1]:"";
+        if(!numero.isEmpty()){
+          long emb=refs.optLong(chave+"|emb:"+numero,0);
+          if(emb>0&&Logica.mesmoTamanhoChave("emb:"+numero,tamanhoChave))
+            return emb; } }
+      for(String chave:chaves){
+        String tamGenerica=tams==null?"":tams.optString(chave,"");
+        if(!tamGenerica.isEmpty()
+            &&!Logica.mesmoTamanhoChave(tamGenerica,tamanhoChave))
+          continue;
+        long generica=refs.optLong(chave,0);
+        if(generica>0)return generica; }
+      return 0; }
+    for(String chave:chaves){
+      long v=refs.optLong(chave,0);
+      if(v>0)return v; }
+    return 0; }
+  String[] chavesReferencia(String nome,String marca){
+    String tipo=chaveTipoReferencia(nome,marca);
+    String comMarca=Logica.chaveReferencia(nomeDoTipo(nome,marca),marca);
+    String legado=Logica.semAcento(Logica.nomePadrao(nome));
+    String legadoMarca=legado+(Logica.marcaPadrao(marca).isEmpty()?""
+      :"|"+Logica.semAcento(Logica.marcaPadrao(marca)));
+    return new String[]{comMarca,tipo,legadoMarca,legado}; }
+  public long referencia(String nome,String marca){
+    return lerReferencia(raiz.optJSONObject("referencias"),null,
+      chavesReferencia(nome,marca),""); }
+  /** Preco PAGO na compra anterior do MESMO produto: mesmo EAN, ou
+      mesmo tipo+tamanho de qualquer marca (cafe Caboclo 500 g e
+      referencia do cafe Pilao 500 g; 500 ml nunca do 1,2 L, nada
+      de preco por litro). Base do comparativo pago x pago. */
+  public long referenciaPagoAnterior(String nome,String marca){
+    return referenciaPagoAnterior(nome,marca,"",""); }
+  public long referenciaPagoAnterior(String nome,String marca,
+      String tamanhoChave){
+    return referenciaPagoAnterior(nome,marca,tamanhoChave,""); }
+  public long referenciaPagoAnterior(String nome,String marca,
+      String tamanhoChave,String ean){
+    JSONObject refs=raiz.optJSONObject("referencias"); if(refs==null)return 0;
+    String codigo=Logica.soDigitos(ean);
+    if(Logica.eanValido(codigo)){
+      long porEan=refs.optLong("ean:"+codigo,0);
+      if(porEan>0)return porEan; }
+    return lerReferencia(refs,raiz.optJSONObject("referenciasTamanho"),
+      chavesReferencia(nome,marca),tamanhoChave); }
   static boolean mesmoTamanhoChave(String a,String b){
-    String[] ta=a.split(":"),tb=b.split(":");
-    if(ta.length!=2||tb.length!=2||!ta[1].equals(tb[1]))return false;
-    return ta[0].equals(tb[0])||ta[0].equals("emb")||tb[0].equals("emb"); }
+    return Logica.mesmoTamanhoChave(a,b); }
   /** Preco de GONDOLA ditado por ela no mercado, guardado SEPARADO do
       preco da nota (sistema do mercado): gondola compara com gondola
-      anterior, pago compara com pago, sem misturar (Su 15/12). */
+      anterior do mesmo tipo+tamanho, qualquer marca; pago compara
+      com pago, sem misturar (Su 15/12). */
   public long referenciaGondolaAnterior(String nome,String marca){
-    JSONObject refs=raiz.optJSONObject("referenciasGondola");
-    if(refs==null)return 0;
-    if(!Logica.marcaPadrao(marca).isEmpty())
-      return refs.optLong(Logica.chaveReferencia(nome,marca),0);
-    return refs.optLong(Logica.semAcento(Logica.nomePadrao(nome)),0); }
+    return referenciaGondolaAnterior(nome,marca,""); }
+  public long referenciaGondolaAnterior(String nome,String marca,
+      String tamanhoChave){
+    return lerReferencia(raiz.optJSONObject("referenciasGondola"),
+      raiz.optJSONObject("referenciasGondolaTamanho"),
+      chavesReferencia(nome,marca),tamanhoChave); }
   void gravarReferenciaGondola(String nome,String marca,long preco){
+    gravarReferenciaGondola(nome,marca,preco,""); }
+  void gravarReferenciaGondola(String nome,String marca,long preco,
+      String tamanhoChave){
     if(preco<=0)return;
     try{ JSONObject refs=raiz.optJSONObject("referenciasGondola");
       if(refs==null){ refs=new JSONObject();
         raiz.put("referenciasGondola",refs); }
-      refs.put(Logica.semAcento(Logica.nomePadrao(nome)),preco);
-      if(!Logica.marcaPadrao(marca).isEmpty())
-        refs.put(Logica.chaveReferencia(nome,marca),preco);
+      for(String chave:chavesReferencia(nome,marca)){
+        refs.put(chave,preco);
+        if(tamanhoChave!=null&&!tamanhoChave.isEmpty()){
+          refs.put(chave+"|"+tamanhoChave,preco);
+          JSONObject tams=raiz.optJSONObject("referenciasGondolaTamanho");
+          if(tams==null){ tams=new JSONObject();
+            raiz.put("referenciasGondolaTamanho",tams); }
+          tams.put(chave,tamanhoChave); } }
     }catch(Exception e){} }
   /** Comparativo pago x pago anterior dos itens comprados, calculado
       ANTES de gravar as referencias novas: {diferencaCentavos, itens}.
@@ -1360,7 +1689,7 @@ public final class Estado {
       if(it==null||itemPorPeso(it))continue;
       long pago=precoPagoUnit(it); if(pago<=0)continue;
       long ref=referenciaPagoAnterior(it.optString("nome"),marcaDoItem(it),
-        tamanhoItem(it)[3]);
+        tamanhoItem(it)[3],it.optString("codigoBarras",""));
       if(ref<=0)continue;
       dif+=(pago-ref)*Math.max(1,it.optInt("qtd",1)); itens++; }
     return new long[]{dif,itens}; }
@@ -1409,19 +1738,26 @@ public final class Estado {
       for(String l:menos)sb.append(l).append("\n"); }
     return sb.toString().trim(); }
   void gravarReferencia(String nome,String marca,long preco){
-    gravarReferencia(nome,marca,preco,""); }
-  public void gravarReferencia(String nome,String marca,long preco,String tamanhoChave){
+    gravarReferencia(nome,marca,preco,"",""); }
+  public void gravarReferencia(String nome,String marca,long preco,
+      String tamanhoChave){
+    gravarReferencia(nome,marca,preco,tamanhoChave,""); }
+  /** Grava a referencia do tipo (qualquer marca le), da marca, do
+      tamanho e do EAN; chaves legadas pelo nome continuam lendo. */
+  public void gravarReferencia(String nome,String marca,long preco,
+      String tamanhoChave,String ean){
     JSONObject refs=raiz.optJSONObject("referencias");
     if(refs==null||preco<=0)return;
-    try{ refs.put(Logica.semAcento(Logica.nomePadrao(nome)),preco);
-      String chave=Logica.chaveReferencia(nome,marca);
-      if(!Logica.marcaPadrao(marca).isEmpty())refs.put(chave,preco);
-      if(tamanhoChave!=null&&!tamanhoChave.isEmpty()){
-        refs.put(chave+"|"+tamanhoChave,preco);
-        JSONObject tams=raiz.optJSONObject("referenciasTamanho");
-        if(tams==null){ tams=new JSONObject();
-          raiz.put("referenciasTamanho",tams); }
-        tams.put(chave,tamanhoChave); }
+    try{ for(String chave:chavesReferencia(nome,marca)){
+        refs.put(chave,preco);
+        if(tamanhoChave!=null&&!tamanhoChave.isEmpty()){
+          refs.put(chave+"|"+tamanhoChave,preco);
+          JSONObject tams=raiz.optJSONObject("referenciasTamanho");
+          if(tams==null){ tams=new JSONObject();
+            raiz.put("referenciasTamanho",tams); }
+          tams.put(chave,tamanhoChave); } }
+      String codigo=Logica.soDigitos(ean);
+      if(Logica.eanValido(codigo))refs.put("ean:"+codigo,preco);
     }catch(Exception e){} }
   /** Marcas ja compradas deste item (historico) + preferida da lista/estoque. */
   public List<String> marcasDoItem(String nome){
@@ -1442,10 +1778,10 @@ public final class Estado {
       if(r==null||r.optJSONArray("itens")==null)continue;
       JSONArray its=r.optJSONArray("itens");
       for(int j=0;j<its.length();j++){ JSONObject it=its.optJSONObject(j);
-        if(it==null||(!Logica.semAcento(it.optString("nome"))
-            .equals(Logica.semAcento(Logica.nomePadrao(nome)))
-          &&!Logica.semAcento(Logica.itemMarcaDaNota(it.optString("nome"))[0])
-            .equals(Logica.semAcento(Logica.nomePadrao(nome)))))continue;
+        if(it==null)continue;
+        String tipoIt=Logica.semAcento(
+          nomeDoTipo(nomeExibicao(it),marcaExibicao(it)));
+        if(!tipoIt.equals(Logica.semAcento(nomeDoTipo(nome,""))))continue;
         String m=marcaDoItem(it);
         if(m.isEmpty())m=Logica.itemMarcaDaNota(it.optString("nome"))[1];
         if(!m.isEmpty())marcas.putIfAbsent(Logica.semAcento(m),m); } }
@@ -1459,14 +1795,25 @@ public final class Estado {
       [{mes,precoCentavos,data,local,marca}] ordenada. */
   public List<JSONObject> seriePrecos(String nome,String marca){
     TreeMap<String,JSONObject> porMes=new TreeMap<>();
-    String alvo=Logica.semAcento(Logica.nomePadrao(nome));
+    String alvo=Logica.semAcento(nomeDoTipo(nome,marca));
+    String saborAlvo=Logica.saborProduto(nome,marca);
     String marcaAlvo=Logica.semAcento(Logica.marcaPadrao(marca));
     JSONArray h=historicoVisivel(); Calendar cal=Calendar.getInstance();
     for(int k=0;k<h.length();k++){ JSONObject r=h.optJSONObject(k);
       if(r==null||r.optJSONArray("itens")==null)continue;
       JSONArray its=r.optJSONArray("itens");
       for(int j=0;j<its.length();j++){ JSONObject it=its.optJSONObject(j);
-        if(it==null||!Logica.semAcento(nomeExibicao(it)).equals(alvo))continue;
+        if(it==null)continue;
+        String tipoIt=Logica.semAcento(
+          nomeDoTipo(nomeExibicao(it),marcaExibicao(it)));
+        if(!tipoIt.equals(alvo))continue;
+        String saborIt=saborItem(it);
+        if(saborIt.isEmpty())
+          saborIt=Logica.saborProduto(nomeExibicao(it),marcaExibicao(it));
+        // suco em po: serie e do sabor; sem sabor no pedido, so
+        // pontos sem sabor (nao mistura limao com uva)
+        if(!Logica.semAcento(saborIt).equals(Logica.semAcento(saborAlvo))
+            &&(alvo.equals("suco em po")||!saborAlvo.isEmpty()))continue;
         if(!Logica.semAcento(marcaExibicao(it)).equals(marcaAlvo))continue;
         long preco=precoPagoUnit(it); if(preco<=0)continue;
         cal.setTimeInMillis(r.optLong("data"));
@@ -1492,6 +1839,7 @@ public final class Estado {
               &&!"emb".equals(tam[0])?tam[2]:"");
             ponto.put("tamanhoChave",tam[3]);
             ponto.put("codigoNota",it.optString("codigoNota",""));
+            ponto.put("codigoBarras",it.optString("codigoBarras",""));
             ponto.put("porPeso",itemPorPeso(it));
           }catch(Exception e){}
           porMes.put(chave,ponto); } } }
@@ -1519,6 +1867,8 @@ public final class Estado {
       String chaveTam=ponto.optString("tamanhoChave","");
       if(chaveTam.isEmpty())continue;
       String codigo=ponto.optString("codigoNota","");
+      if(codigo.isEmpty()&&Logica.eanValido(ponto.optString("codigoBarras","")))
+        codigo="ean:"+Logica.soDigitos(ponto.optString("codigoBarras",""));
       if(!codigo.isEmpty()){
         Set<String> conj=porCodigo.get(codigo);
         if(conj==null){ conj=new LinkedHashSet<>();
@@ -1532,7 +1882,11 @@ public final class Estado {
       String chaveTam=ponto.optString("tamanhoChave","");
       String tamChave=chaveTam.isEmpty()?"":canonica.get(chaveTam);
       if(tamChave.isEmpty()){
-        Set<String> conj=porCodigo.get(ponto.optString("codigoNota",""));
+        String codPonto=ponto.optString("codigoNota","");
+        if(codPonto.isEmpty()
+            &&Logica.eanValido(ponto.optString("codigoBarras","")))
+          codPonto="ean:"+Logica.soDigitos(ponto.optString("codigoBarras",""));
+        Set<String> conj=porCodigo.get(codPonto);
         // sem o mesmo codigo da nota, tamanho desconhecido nao inventa
         if(conj!=null&&conj.size()==1)tamChave=conj.iterator().next(); }
       try{ ponto.put("tamanhoChave",tamChave);
@@ -1590,15 +1944,16 @@ public final class Estado {
         b.optLong("ultimoCentavos")); });
     return out; }
 
-  /** Aba Comparativo (Su 16/12/2026, previa aprovada "QUE LINDOOOOO"):
-      as DUAS ultimas compras mensais, item+marca+TAMANHO que repetiu,
-      preco PAGO cada (desconto discriminado entra; sem dono nao mexe
-      em item nenhum). So compara MESMO tamanho (Su 16/12/2026: "vc
-      nao pode fazer comparativo por litro, tem que comparar 500 por
-      500"); tamanho diferente ou de um lado so sem o mesmo codigo
-      da nota separa, sem delta (vai pra
-      tamanhosDiferentes, dito na tela). Mesmo codigo da nota = mesmo
-      produto, herda o tamanho conhecido. Compra mista: so mensal. */
+  /** Aba Comparativo (Su 16+17/12/2026, previa aprovada "QUE
+      LINDOOOOO"): as DUAS ultimas compras mensais, TIPO+TAMANHO que
+      repetiu, qualquer marca (cafe Caboclo 500 g compara com cafe
+      Pilao 500 g), preco PAGO cada (desconto discriminado entra;
+      sem dono nao mexe em item nenhum). So compara MESMO tamanho
+      ("vc nao pode fazer comparativo por litro, tem que comparar
+      500 por 500"); tamanho diferente ou de um lado so separa, sem
+      delta (tamanhosDiferentes), salvo mesmo EAN ou mesmo codigo
+      da nota ja existente, que casa e herda o tamanho conhecido.
+      Sabor do suco em po separa a linha. Compra mista: so mensal. */
   public JSONObject comparativoUltimasMensais(){
     JSONObject out=new JSONObject(); JSONArray linhas=new JSONArray();
     JSONArray separados=new JSONArray();
@@ -1630,9 +1985,9 @@ public final class Estado {
     }catch(Exception e){}
     Map<String,List<JSONObject>> antes=mapaPrecosMensal(anterior);
     Map<String,List<JSONObject>> agora=mapaPrecosMensal(atual);
-    // Su 16/12/2026: casar PRIMEIRO pelo codigo da nota (mesmo
-    // codigo = mesmo produto, mesmo que nome/marca/tamanho venham
-    // escritos diferente); sem codigo igual, item+marca+tamanho.
+    // Casar PRIMEIRO pelo EAN/codigo da nota (mesmo codigo = mesmo
+    // produto, mesmo que nome/marca/tamanho venham escritos
+    // diferente); sem codigo igual, mesmo tipo+sabor+tamanho.
     List<JSONObject> listaAntes=new ArrayList<>(),listaAgora=new ArrayList<>();
     for(Map.Entry<String,List<JSONObject>> en:antes.entrySet())
       for(JSONObject v:en.getValue()){
@@ -1647,11 +2002,15 @@ public final class Estado {
     List<JSONObject[]> pares=new ArrayList<>();
     List<Integer> notas=new ArrayList<>();
     for(JSONObject b:listaAgora){
-      if(b.optString("codigoNota","").isEmpty())continue;
+      if(b.optString("codigoNota","").isEmpty()
+          &&!Logica.eanValido(b.optString("codigoBarras","")))continue;
       for(JSONObject a:listaAntes){
         if(usados.contains(a)
             ||a.optBoolean("porPeso")!=b.optBoolean("porPeso"))continue;
-        if(mesmoCodigoNota(a,b)){
+        if(mesmoCodigoNota(a,b)
+            ||(Logica.eanValido(a.optString("codigoBarras",""))
+              &&Logica.soDigitos(a.optString("codigoBarras",""))
+                .equals(Logica.soDigitos(b.optString("codigoBarras",""))))){
           usados.add(a); casadosB.add(b);
           pares.add(new JSONObject[]{a,b}); notas.add(5); break; } } }
     for(JSONObject b:listaAgora){
@@ -1664,8 +2023,10 @@ public final class Estado {
         String[] ta=tamanhoDoPonto(cand),tb=tamanhoDoPonto(b);
         boolean ka=Logica.tamanhoConhecido(ta),kb=Logica.tamanhoConhecido(tb);
         int nota;
-        if(ka&&kb)nota=Logica.mesmoTamanho(ta,tb)?4:0;
-        else if(!ka&&!kb)nota=1;
+        if(Logica.mesmoProduto(cand.optString("nome",""),
+            cand.optString("marca",""),ta[3],"",b.optString("nome",""),
+            b.optString("marca",""),tb[3],""))
+          nota=ka&&kb?4:1;
         else nota=0;
         if(nota>melhorNota){ melhorNota=nota; a=cand; } }
       if(a==null)continue;
@@ -1689,6 +2050,7 @@ public final class Estado {
       JSONObject linha=new JSONObject();
       try{ linha.put("nome",b.optString("nome"));
         linha.put("marca",b.optString("marca"));
+        linha.put("marcaAnterior",a.optString("marca"));
         linha.put("categoria",b.optString("categoria","Outros"));
         linha.put("precoAnteriorCentavos",precoAntes);
         linha.put("precoAtualCentavos",precoAgora);
@@ -1711,13 +2073,14 @@ public final class Estado {
     return Logica.tamanhoEmbalagem(ponto.optString("tamanhoBruto","")); }
   static String rotuloTamanhoPonto(JSONObject ponto){
     String[] t=tamanhoDoPonto(ponto);
-    return Logica.tamanhoConhecido(t)&&!"emb".equals(t[0])?t[2]:""; }
+    return Logica.tamanhoConhecido(t)?t[2]:""; }
   static boolean mesmoCodigoNota(JSONObject a,JSONObject b){
     String ca=a.optString("codigoNota",""),cb=b.optString("codigoNota","");
     return !ca.isEmpty()&&ca.equals(cb); }
-  /** Precos pagos dos itens MENSAIS de uma compra, por item+marca
-      (lista: mesmo item em tamanhos diferentes nao se sobrescreve;
-      nome/marca de exibicao: "Milho pip yoki" nao vira fuba). */
+  /** Precos pagos dos itens MENSAIS de uma compra, por TIPO+sabor
+      (marca nao separa; lista: mesmo tipo em tamanhos diferentes
+      nao se sobrescreve; nome/marca de exibicao: "Milho pip yoki"
+      nao vira fuba). */
   Map<String,List<JSONObject>> mapaPrecosMensal(JSONObject reg){
     Map<String,List<JSONObject>> mapa=new LinkedHashMap<>();
     JSONArray its=reg.optJSONArray("itens"); if(its==null)return mapa;
@@ -1727,30 +2090,101 @@ public final class Estado {
       long preco=precoPagoUnit(it); if(preco<=0)continue;
       String nome=nomeExibicao(it), marca=marcaExibicao(it);
       if(nome.isEmpty())continue;
+      String tipo=nomeDoTipo(nome,marca);
+      String sabor=saborItem(it);
+      if(sabor.isEmpty())sabor=Logica.saborProduto(nome,marca);
+      String nomePonto=tipo;
+      if(!sabor.isEmpty()
+          &&!Logica.semAcento(nomePonto).contains(Logica.semAcento(sabor)))
+        nomePonto=nomePonto+" "+sabor;
       String[] tam=tamanhoItem(it);
       JSONObject ponto=new JSONObject();
-      try{ ponto.put("nome",nome); ponto.put("marca",marca);
+      try{ ponto.put("nome",nomePonto); ponto.put("marca",marca);
+        ponto.put("sabor",sabor);
         ponto.put("categoria",it.optString("categoria","Outros"));
         ponto.put("precoCentavos",preco);
         ponto.put("porPeso",itemPorPeso(it));
         ponto.put("tamanhoBruto",Logica.tamanhoConhecido(tam)?tam[2]:"");
         ponto.put("codigoNota",it.optString("codigoNota",""));
+        ponto.put("codigoBarras",it.optString("codigoBarras",""));
       }catch(Exception e){}
-      String chave=Logica.semAcento(nome)+"|"+Logica.semAcento(marca);
+      String chave=Logica.semAcento(tipo)+"|"+Logica.semAcento(sabor);
       List<JSONObject> lista=mapa.get(chave);
       if(lista==null){ lista=new ArrayList<>(); mapa.put(chave,lista); }
       lista.add(ponto); }
     return mapa; }
-  public JSONObject acharPorNome(String nome){ JSONArray a=itens();
-    for(int k=0;k<a.length();k++){JSONObject i=a.optJSONObject(k);
-      if(i!=null&&!i.optBoolean("excluido")&&Logica.mesmoItem(i.optString("nome"),nome))return i;} return null; }
-  public void adicionar(JSONObject item){ itens().put(item); tocar(); }
-  /** Item da lista com nome EXATO (sem acento) — pra categoria nao confundir
-      "Creme de leite" com "Leite". */
+  /** Item da lista pelo mesmo produto: tipo+sabor (Tang limao acha
+      a linha Suco em po limao, nao a do guarana); tamanho no nome
+      falado separa; tipo unico por comeco resolve ("oleo" -> Oleo
+      de soja se for o unico). */
+  public JSONObject acharPorNome(String nome){
+    JSONArray a=itens();
+    String tipoBusca=Logica.semAcento(Logica.tipoProduto(nome,""));
+    String saborBusca=Logica.saborProduto(nome,"");
+    String tamBusca=Logica.tamanhoEmbalagem(nome)[3];
+    JSONObject tolerante=null;
+    List<JSONObject> prefixo=new ArrayList<>();
+    for(int k=0;k<a.length();k++){ JSONObject i=a.optJSONObject(k);
+      if(i==null||i.optBoolean("excluido"))continue;
+      String tipoItem=Logica.semAcento(
+        Logica.tipoProduto(i.optString("nome",""),marcaDoItem(i)));
+      if(tipoItem.equals(tipoBusca)){
+        if(!saborBusca.isEmpty()
+            &&!Logica.semAcento(saborItem(i))
+              .equals(Logica.semAcento(saborBusca)))continue;
+        String tamItem=tamanhoItem(i)[3];
+        if(Logica.mesmoProduto(nome,"",tamBusca,"",
+            i.optString("nome",""),marcaDoItem(i),tamItem,
+            i.optString("codigoBarras","")))return i;
+        if(tamBusca.isEmpty()!=tamItem.isEmpty()&&tolerante==null)
+          tolerante=i;
+      } else if(tipoItem.startsWith(tipoBusca+" ")
+          ||tipoBusca.startsWith(tipoItem+" "))
+        prefixo.add(i); }
+    if(tolerante!=null)return tolerante;
+    return prefixo.size()==1?prefixo.get(0):null; }
+  /** Adiciona na lista; mesmo EAN valido ja na lista soma na linha
+      que existe (duplicado que ela pos de proposito, sem EAN, nao
+      se toca — quem junta nome escrito diferente e a organizacao). */
+  public void adicionar(JSONObject item){
+    if(item!=null&&!item.optBoolean("infiltrado")
+        &&!"peguei".equals(item.optString("status"))
+        &&Logica.eanValido(item.optString("codigoBarras",""))){
+      JSONArray a=itens();
+      for(int k=0;k<a.length();k++){ JSONObject i=a.optJSONObject(k);
+        if(i!=null&&!i.optBoolean("excluido")
+            &&!i.optBoolean("infiltrado")
+            &&!"peguei".equals(i.optString("status"))
+            &&mesmoProdutoLista(i,item)){
+          try{ i.put("qtd",Math.max(1,i.optInt("qtd",1))
+              +Math.max(1,item.optInt("qtd",1)));
+            if(marcaPreferida(i).isEmpty()
+                &&!marcaPreferida(item).isEmpty())
+              i.put("marcaPreferida",marcaPreferida(item));
+            if(i.optString("codigoBarras","").isEmpty()
+                &&!item.optString("codigoBarras","").isEmpty())
+              i.put("codigoBarras",item.optString("codigoBarras",""));
+            if(i.optString("tamanhoEmbalagem","").isEmpty()
+                &&!item.optString("tamanhoEmbalagem","").isEmpty())
+              i.put("tamanhoEmbalagem",item.optString("tamanhoEmbalagem",""));
+            i.put("atualizadoEm",System.currentTimeMillis());
+          }catch(Exception e){}
+          tocar(); return; } } }
+    itens().put(item); tocar(); }
+  /** Item da lista do mesmo TIPO (nome cru acha o tipo: "Atum
+      solido" acha Atum) sem confundir "Creme de leite" com "Leite". */
   public JSONObject acharItemExato(String nome){ JSONArray a=itens();
     for(int k=0;k<a.length();k++){JSONObject i=a.optJSONObject(k);
       if(i!=null&&!i.optBoolean("excluido")
         &&Logica.semAcento(i.optString("nome")).equals(Logica.semAcento(nome)))return i;}
+    String saborBusca=Logica.saborProduto(nome,"");
+    for(int k=0;k<a.length();k++){JSONObject i=a.optJSONObject(k);
+      if(i!=null&&!i.optBoolean("excluido")
+        &&Logica.semAcento(Logica.tipoProduto(i.optString("nome",""),
+            marcaDoItem(i)))
+          .equals(Logica.semAcento(Logica.tipoProduto(nome,"")))
+        &&(saborBusca.isEmpty()||Logica.semAcento(saborItem(i))
+            .equals(Logica.semAcento(saborBusca))))return i;}
     return null; }
   /** Fecha compra: arquiva peguei, faltantes viram próxima lista, referências atualizam. Retorna registro. */
   public JSONObject fecharCompra(long descontoCentavos){ return fecharCompra(descontoCentavos,""); }
@@ -1771,7 +2205,10 @@ public final class Estado {
         if(itemPorPeso(i)) // qtd ditada = unidades; peso se ela informou
           somarEstoquePeso(i.optString("nome"),Math.max(1,i.optInt("qtd",1)),
             pesoGramasItem(i),marcaDoItem(i));
-        else somarEstoque(i.optString("nome"),Math.max(1,i.optInt("qtd",1)),Math.max(1,i.optInt("qtd",1)),marcaDoItem(i));
+        else somarEstoque(i.optString("nome"),Math.max(1,i.optInt("qtd",1)),
+          Math.max(1,i.optInt("qtd",1)),marcaDoItem(i),
+          i.optString("tamanhoEmbalagem",""),i.optString("codigoBarras",""),
+          saborItem(i));
       } else { // pendente ou faltante: migra para a próxima lista, limpo
         try{ JSONObject n=new JSONObject(i.toString()); n.put("status","pendente"); n.put("infiltrado",false);
           n.put("precoCentavos",0); n.put("totalCentavos",JSONObject.NULL); n.put("atualizadoEm",System.currentTimeMillis());
@@ -1782,11 +2219,11 @@ public final class Estado {
     long[] compPago=comparativoPago(comprados);
     for(int k=0;k<comprados.length();k++){ JSONObject i=comprados.optJSONObject(k);
       if(i!=null&&!i.optBoolean("porPeso")&&precoPagoUnit(i)>0){
-        gravarReferencia(i.optString("nome"),marcaDoItem(i),precoPagoUnit(i),tamanhoItem(i)[3]);
+        gravarReferencia(i.optString("nome"),marcaDoItem(i),precoPagoUnit(i),tamanhoItem(i)[3],i.optString("codigoBarras",""));
         // fechamento manual: preco ditado na gondola e o preco da compra
         long gondola=i.optLong("precoGondolaCentavos")>0
           ?i.optLong("precoGondolaCentavos"):i.optLong("precoCentavos");
-        gravarReferenciaGondola(i.optString("nome"),marcaDoItem(i),gondola); } }
+        gravarReferenciaGondola(i.optString("nome"),marcaDoItem(i),gondola,tamanhoItem(i)[3]); } }
     JSONObject reg=new JSONObject(); try{
       reg.put("id",UUID.randomUUID().toString()); reg.put("data",System.currentTimeMillis());
       reg.put("itens",comprados); reg.put("subtotalCentavos",total); reg.put("infiltradosCentavos",infiltrados);
@@ -1912,12 +2349,26 @@ public final class Estado {
     tocar(); return true; }
   /** Item da lista atual que casa com um item da nota (ou null = infiltrado). */
   public JSONObject casarComLista(String nomeNota){
-    String itemNota=Logica.itemMarcaDaNota(nomeNota)[0];
+    String[] im=Logica.itemMarcaDaNota(nomeNota);
+    String itemNota=im[0];
+    String tipoNota=Logica.semAcento(Logica.tipoProduto(itemNota,im[1]));
+    String saborNota=Logica.saborProduto(itemNota,im[1]);
     JSONArray a=itens();
     for(int k=0;k<a.length();k++){ JSONObject i=a.optJSONObject(k);
-      if(i!=null&&!i.optBoolean("excluido")
-        &&(Logica.casaComLista(nomeNota,i.optString("nome"))
-           ||Logica.semAcento(i.optString("nome")).equals(Logica.semAcento(itemNota)))) return i; }
+      if(i==null||i.optBoolean("excluido"))continue;
+      if(!Logica.semAcento(Logica.tipoProduto(i.optString("nome",""),
+            marcaDoItem(i))).equals(tipoNota))continue;
+      if(!saborNota.isEmpty()&&!Logica.semAcento(saborItem(i))
+          .equals(Logica.semAcento(saborNota)))continue;
+      return i; }
+    for(int k=0;k<a.length();k++){ JSONObject i=a.optJSONObject(k);
+      if(i==null||i.optBoolean("excluido"))continue;
+      String saborItem=saborItem(i);
+      if(!saborNota.isEmpty()&&!saborItem.isEmpty()
+          &&!Logica.semAcento(saborItem)
+            .equals(Logica.semAcento(saborNota)))continue;
+      if(Logica.casaComLista(nomeNota,i.optString("nome"))
+           ||Logica.semAcento(i.optString("nome")).equals(Logica.semAcento(itemNota))) return i; }
     return null;
   }
   /** Pontuacao de casamento entre item ja arquivado e item da nota lida
@@ -1936,10 +2387,18 @@ public final class Estado {
     String marcaNota=Logica.marcaPadrao(ni.optString("marca",""));
     if(marcaNota.isEmpty())marcaNota=itemMarca[1];
     String nomeExistente=nomeExibicao(existente);
-    if(Logica.semAcento(nomeExistente).equals(Logica.semAcento(itemMarca[0])))
+    if(Logica.semAcento(Logica.tipoProduto(nomeExistente,marcaExibicao(existente)))
+        .equals(Logica.semAcento(Logica.tipoProduto(itemMarca[0],marcaNota))))
       pontos+=50;
     else if(Logica.casaComLista(ni.optString("nome"),nomeExistente))pontos+=35;
     else if(Logica.mesmoItem(nomeExistente,itemMarca[0]))pontos+=20;
+    String saborExistente=saborItem(existente);
+    if(saborExistente.isEmpty())
+      saborExistente=Logica.saborProduto(nomeExistente,marcaExibicao(existente));
+    String saborNota=Logica.saborProduto(itemMarca[0],marcaNota);
+    if(!saborExistente.isEmpty()&&!saborNota.isEmpty()
+        &&!Logica.semAcento(saborExistente)
+          .equals(Logica.semAcento(saborNota)))pontos-=60;
     String marcaExistente=marcaExibicao(existente);
     if(!marcaNota.isEmpty()&&!marcaExistente.isEmpty()){
       if(Logica.semAcento(marcaNota).equals(Logica.semAcento(marcaExistente)))
@@ -2234,7 +2693,7 @@ public final class Estado {
         if(it.optBoolean("infiltrado"))
           deltaInfiltrados+=subtotalItem(it)-subtotalAntes;
         if(!itemPorPeso(it)&&precoPagoUnit(it)>0)
-          gravarReferencia(it.optString("nome"),marcaDoItem(it),precoPagoUnit(it),tamanhoItem(it)[3]);
+          gravarReferencia(it.optString("nome"),marcaDoItem(it),precoPagoUnit(it),tamanhoItem(it)[3],it.optString("codigoBarras",""));
       }
     try{
       if(existente.optString("chaveHash","").isEmpty())
@@ -2404,6 +2863,9 @@ public final class Estado {
             :daLista.optLong("precoCentavos");
         if(gondolaNota>0)item.put("precoGondolaCentavos",gondolaNota);
         item.put("descricaoNota",ni.optString("nome",""));
+        String saborNota=daLista!=null?saborItem(daLista)
+          :Logica.saborProduto(itemMarca[0],marcaNota);
+        if(!saborNota.isEmpty())item.put("sabor",saborNota);
         String[] tamNota=Logica.tamanhoEmbalagem(ni.optString("nome",""));
         if(Logica.tamanhoConhecido(tamNota))
           item.put("tamanhoEmbalagem",tamNota[2]);
@@ -2424,16 +2886,20 @@ public final class Estado {
         somarEstoquePeso(nome,Math.max(0,ni.optInt("unidades")),
           pesoGramasItem(ni),marcaNota);
       else somarEstoque(nome,Math.max(1,ni.optInt("qtd",1)),
-        daLista!=null?Math.max(1,daLista.optInt("qtd",1)):Math.max(1,ni.optInt("qtd",1)),marcaNota);
+        daLista!=null?Math.max(1,daLista.optInt("qtd",1)):Math.max(1,ni.optInt("qtd",1)),
+        marcaNota,Logica.tamanhoEmbalagem(ni.optString("nome",""))[2],
+        ni.optString("codigoBarras",""),
+        daLista!=null?saborItem(daLista)
+          :Logica.saborProduto(itemMarca[0],marcaNota));
     }
     long subtotal=nota.optLong("subtotalCentavos"), desconto=nota.optLong("descontoCentavos");
     long[] compPagoNota=comparativoPago(comprados);
     for(int k=0;k<comprados.length();k++){ JSONObject it=comprados.optJSONObject(k);
       if(it!=null&&precoPagoUnit(it)>0){
-        gravarReferencia(it.optString("nome"),marcaDoItem(it),precoPagoUnit(it),tamanhoItem(it)[3]);
+        gravarReferencia(it.optString("nome"),marcaDoItem(it),precoPagoUnit(it),tamanhoItem(it)[3],it.optString("codigoBarras",""));
         // gondola so quando ela ditou; nota sozinha nao inventa gondola
         gravarReferenciaGondola(it.optString("nome"),marcaDoItem(it),
-          it.optLong("precoGondolaCentavos")); } }
+          it.optLong("precoGondolaCentavos"),tamanhoItem(it)[3]); } }
     String local=nota.optString("local","");
     JSONObject reg=new JSONObject(); try{
       reg.put("id","qr-"+nota.optString("chaveHash",UUID.randomUUID().toString()));
@@ -2500,8 +2966,10 @@ public final class Estado {
     return a; }
   /** De onde o item veio: mensal (modelo), falta, receita ou desconhecido. */
   public String origemItem(String nome){
-    String chave=Logica.semAcento(Logica.nomePadrao(nome));
+    String chave=Logica.semAcento(Logica.tipoProduto(nome,""));
     JSONObject decisao=decisoesDestino().optJSONObject(chave);
+    if(decisao==null)decisao=decisoesDestino().optJSONObject(
+      Logica.semAcento(Logica.nomePadrao(nome)));
     if(decisao!=null){
       if("mensal".equals(decisao.optString("destino")))return "mensal";
       if("semanal".equals(decisao.optString("destino")))return "falta"; }
@@ -2510,13 +2978,15 @@ public final class Estado {
     if(acharFalta(nome)!=null)return "falta";
     JSONArray at=atalhosSemanal();
     for(int k=0;k<at.length();k++)
-      if(Logica.semAcento(at.optString(k)).equals(chave))return "falta";
+      if(Logica.semAcento(Logica.tipoProduto(at.optString(k),""))
+          .equals(chave))return "falta";
     JSONArray recs=raiz.optJSONArray("receitas");
     if(recs!=null) for(int k=0;k<recs.length();k++){ JSONObject r=recs.optJSONObject(k);
       if(r==null||r.optBoolean("excluido")||r.optJSONArray("ingredientes")==null)continue;
       JSONArray ings=r.optJSONArray("ingredientes");
       for(int j=0;j<ings.length();j++){ JSONObject ing=ings.optJSONObject(j);
-        if(ing!=null&&Logica.semAcento(ing.optString("nome")).equals(chave))
+        if(ing!=null&&Logica.semAcento(
+            Logica.tipoProduto(ing.optString("nome"),"")).equals(chave))
           return "receita"; } }
     return "desconhecido"; }
   /** Classifica os itens de uma nota (mutando a nota): origem, classe e
@@ -2685,12 +3155,17 @@ public final class Estado {
       for(int j=0;j<its.length();j++){ JSONObject it=its.optJSONObject(j);
         if(it==null||it.optBoolean("infiltrado")
           ||!TIPO_POR_FORA.equals(classeItem(it)))continue;
-        String chave=Logica.semAcento(it.optString("nome"));
+        String tipo=Logica.tipoProduto(nomeExibicao(it),marcaExibicao(it));
+        String sabor=saborItem(it);
+        if(sabor.isEmpty())
+          sabor=Logica.saborProduto(nomeExibicao(it),marcaExibicao(it));
+        String chave=Logica.semAcento(tipo)+"|"+Logica.semAcento(sabor);
         comprasPorItem.computeIfAbsent(chave,x->new HashSet<>())
           .add(r.optString("id"));
         JSONObject cand=porItem.get(chave);
         if(cand==null){ cand=new JSONObject();
-          try{ cand.put("nome",Logica.nomePadrao(it.optString("nome")));
+          try{ cand.put("nome",tipo);
+            if(!sabor.isEmpty())cand.put("sabor",sabor);
             cand.put("categoria",it.optString("categoria","Outros"));
             cand.put("marcaPreferida",marcaDoItem(it)); }catch(Exception e){}
           porItem.put(chave,cand); }
@@ -2714,7 +3189,7 @@ public final class Estado {
   /** Destino decidido por ela: mensal entra no modelo, semanal vira
       atalho da Falta, nao silencia a pergunta por um bom tempo. */
   public void definirDestinoItem(String nome,String destino){
-    String chave=Logica.semAcento(Logica.nomePadrao(nome));
+    String chave=Logica.semAcento(Logica.tipoProduto(nome,""));
     int vezes=0; Set<String> compras=new HashSet<>();
     List<Integer> qtds=new ArrayList<>(); String marca="", categoria="Outros";
     JSONArray h=historicoVisivel();
@@ -2722,14 +3197,15 @@ public final class Estado {
       if(r==null||r.optJSONArray("itens")==null)continue;
       JSONArray its=r.optJSONArray("itens");
       for(int j=0;j<its.length();j++){ JSONObject it=its.optJSONObject(j);
-        if(it==null||!Logica.semAcento(it.optString("nome")).equals(chave))continue;
+        if(it==null||!Logica.semAcento(Logica.tipoProduto(
+            nomeExibicao(it),marcaExibicao(it))).equals(chave))continue;
         if(TIPO_POR_FORA.equals(classeItem(it))&&!it.optBoolean("infiltrado")
             &&compras.add(r.optString("id")))vezes++;
         qtds.add(Math.max(1,it.optInt("qtd",1)));
         if(marca.isEmpty())marca=marcaDoItem(it);
         categoria=it.optString("categoria",categoria); } }
     try{ JSONObject d=new JSONObject();
-      d.put("nome",Logica.nomePadrao(nome)); d.put("destino",destino);
+      d.put("nome",Logica.tipoProduto(nome,"")); d.put("destino",destino);
       d.put("vezesQuandoRecusou",vezes);
       d.put("atualizadoEm",System.currentTimeMillis());
       decisoesDestino().put(chave,d);
@@ -2741,8 +3217,9 @@ public final class Estado {
       if("semanal".equals(destino)){
         boolean ja=false; JSONArray at=atalhosSemanal();
         for(int k=0;k<at.length();k++)
-          if(Logica.semAcento(at.optString(k)).equals(chave))ja=true;
-        if(!ja)at.put(Logica.nomePadrao(nome)); }
+          if(Logica.semAcento(Logica.tipoProduto(at.optString(k),""))
+              .equals(chave))ja=true;
+        if(!ja)at.put(Logica.tipoProduto(nome,"")); }
     }catch(Exception e){}
     tocar(); }
 
@@ -2805,11 +3282,47 @@ public final class Estado {
     return e;
   }
   public JSONObject acharEstoque(String nome){
+    return acharEstoque(nome,"",""); }
+  /** Acha o item do armario pelo mesmo produto: EAN igual em
+      qualquer variante vence; depois mesmo tipo+tamanho estrito;
+      depois tipo igual com tamanho desconhecido de um lado (busca
+      por nome falado nao sabe o tamanho); por ultimo tipo unico
+      que comeca com o nome falado ("oleo" -> Oleo de soja, se for
+      o unico oleo; com Oleo composto junto, "oleo" nao escolhe).
+      Tamanho conhecido diferente nunca casa (500 ml != 1,2 L). */
+  public JSONObject acharEstoque(String nome,String tamanho,String ean){
     JSONArray a=estoque();
+    String eanBusca=Logica.soDigitos(ean);
+    if(Logica.eanValido(eanBusca))
+      for(int k=0;k<a.length();k++){ JSONObject i=a.optJSONObject(k);
+        if(i!=null&&!i.optBoolean("excluido")
+            &&eansEstoque(i).contains(eanBusca))return i; }
+    String tipoBusca=Logica.semAcento(Logica.tipoProduto(nome,""));
+    if(tipoBusca.isEmpty())return null;
+    String tamBusca=tamanho==null||tamanho.isEmpty()
+      ?Logica.tamanhoEmbalagem(nome)[3]
+      :Logica.tamanhoEmbalagem(tamanho)[3];
+    JSONObject tolerante=null;
+    List<JSONObject> prefixo=new ArrayList<>();
     for(int k=0;k<a.length();k++){ JSONObject i=a.optJSONObject(k);
-      if(i!=null&&!i.optBoolean("excluido")
-        &&Logica.semAcento(i.optString("nome")).equals(Logica.semAcento(nome)))return i; }
-    return null;
+      if(i==null||i.optBoolean("excluido"))continue;
+      String tipoItem=Logica.semAcento(
+        Logica.tipoProduto(i.optString("nome",""),marcaPreferida(i)));
+      if(tipoItem.equals(tipoBusca)){
+        String tamItem=tamanhoEfetivoEstoque(i);
+        if(Logica.mesmoProduto(nome,"",tamBusca,"",
+            i.optString("nome",""),marcaPreferida(i),tamItem,""))
+          return i;
+        boolean buscaConhecida=!tamBusca.isEmpty();
+        boolean itemConhecido=!tamItem.isEmpty();
+        if(buscaConhecida!=itemConhecido&&tolerante==null)
+          tolerante=i;
+        // ambos conhecidos e diferentes: outro produto, nao casa
+      } else if(tipoItem.startsWith(tipoBusca+" ")
+          ||tipoBusca.startsWith(tipoItem+" "))
+        prefixo.add(i); }
+    if(tolerante!=null)return tolerante;
+    return prefixo.size()==1?prefixo.get(0):null;
   }
   /** Variantes por marca do item agrupado (desenho da Su 15/12/2026:
       "tenho 3 creme de leite Itambe, 2 Batavo" -> Creme de leite total 5,
@@ -2859,25 +3372,34 @@ public final class Estado {
     if(estoquePorPeso(est))return true;
     JSONObject f=acharFalta(nome);
     if(f!=null&&f.optBoolean("porPeso"))return true;
-    String alvo=Logica.semAcento(Logica.nomePadrao(nome));
+    String alvo=Logica.semAcento(Logica.tipoProduto(nome,""));
     JSONArray h=historicoVisivel();
     if(h!=null)for(int k=0;k<h.length();k++){ JSONObject r=h.optJSONObject(k);
       if(r==null||r.optJSONArray("itens")==null)continue;
       JSONArray its=r.optJSONArray("itens");
       for(int j=0;j<its.length();j++){ JSONObject it=its.optJSONObject(j);
         if(it==null||!itemPorPeso(it))continue;
-        String nomeItem=Logica.semAcento(Logica.nomePadrao(it.optString("nome")));
-        String nomeNota=Logica.semAcento(
-          Logica.itemMarcaDaNota(it.optString("nome"))[0]);
+        String nomeItem=Logica.semAcento(
+          Logica.tipoProduto(it.optString("nome"),marcaDoItem(it)));
+        String nomeNota=Logica.semAcento(Logica.tipoProduto(
+          Logica.itemMarcaDaNota(it.optString("nome"))[0],
+          Logica.itemMarcaDaNota(it.optString("nome"))[1]));
         if(nomeItem.equals(alvo)||nomeNota.equals(alvo))return true; } }
     return false; }
   public static JSONObject acharVarianteEstoque(JSONObject i,String marca){
+    return acharVarianteEstoque(i,marca,null); }
+  /** Variante marca+sabor (suco Tang limao != Tang uva).
+      sabor null = qualquer sabor da marca. */
+  public static JSONObject acharVarianteEstoque(JSONObject i,String marca,
+      String sabor){
     if(i==null)return null;
     String alvo=Logica.semAcento(Logica.marcaPadrao(marca));
     JSONArray vs=variantesEstoque(i);
     for(int k=0;k<vs.length();k++){ JSONObject v=vs.optJSONObject(k);
       if(v!=null&&!v.optBoolean("excluido")
-        &&Logica.semAcento(Logica.marcaPadrao(v.optString("marca",""))).equals(alvo))
+        &&Logica.semAcento(Logica.marcaPadrao(v.optString("marca",""))).equals(alvo)
+        &&(sabor==null||Logica.semAcento(v.optString("sabor",""))
+            .equals(Logica.semAcento(sabor))))
         return v; }
     return null; }
   public static int precisaComprar(JSONObject itemEstoque){
@@ -2886,27 +3408,47 @@ public final class Estado {
   }
   /** Cria/revive o item agrupado (sem mexer em quantidade/meta). */
   JSONObject garantirItemEstoque(String nome){
-    JSONObject i=acharEstoque(nome);
-    if(i==null){ // revive lapide (item limpo/excluido que ela readiciona)
+    return garantirItemEstoque(nome,"",""); }
+  /** Cria/revive o item do TIPO (sem mexer em quantidade/meta).
+      Nome cru ("Atum solido", "Molho ... sache 300g") cai no item
+      do tipo que ja existe; tamanho conhecido diferente cria item
+      separado do mesmo tipo (amaciante 500 ml != 1,2 L). */
+  JSONObject garantirItemEstoque(String nome,String tamanho,String ean){
+    JSONObject i=acharEstoque(nome,tamanho,ean);
+    String tipo=Logica.tipoProduto(nome,"");
+    String tamBusca=tamanho==null||tamanho.isEmpty()
+      ?Logica.tamanhoEmbalagem(nome)[3]
+      :Logica.tamanhoEmbalagem(tamanho)[3];
+    if(i==null){ // revive lapide do mesmo produto que ela readiciona
       JSONArray a=estoque();
       for(int k=0;k<a.length();k++){ JSONObject x=a.optJSONObject(k);
-        if(x!=null&&Logica.semAcento(x.optString("nome")).equals(Logica.semAcento(nome))){
-          i=x; try{ i.put("excluido",false);
+        if(x!=null&&x.optBoolean("excluido")
+            &&(Logica.mesmoProduto(nome,"",tamBusca,ean,
+                x.optString("nome",""),marcaPreferida(x),
+                tamanhoEfetivoEstoque(x),"")
+              ||(!eanValidoItem(x).isEmpty()
+                &&eanValidoItem(x).equals(Logica.soDigitos(ean))))){
+          i=x; try{ i.put("excluido",false); i.put("nome",tipo);
             JSONArray vs=i.optJSONArray("variantes");
             if(vs!=null)for(int j=0;j<vs.length();j++){
               JSONObject v=vs.optJSONObject(j);
-              if(v!=null)v.put("excluido",true); }
+              if(v!=null){ v.put("excluido",true); v.put("tem",0); } }
             i.put("tem",0);
           }catch(Exception e){} break; } } }
     if(i==null){ try{ i=new JSONObject();
-        i.put("id","estoque-"+Logica.semAcento(nome).replace(" ","-"));
-        i.put("nome",Logica.nomePadrao(nome));
+        i.put("id","estoque-"+Logica.semAcento(tipo).replace(" ","-")
+          +(tamBusca.isEmpty()?"":"-"+tamBusca.replace(":","-")));
+        i.put("nome",tipo);
         JSONObject daLista=acharItemExato(nome);
         i.put("categoria",daLista!=null?daLista.optString("categoria","Outros")
-          :Logica.categoriaSugerida(nome));
+          :Logica.categoriaSugerida(tipo));
         i.put("tem",0); i.put("meta",0); i.put("variantes",new JSONArray());
         i.put("porPeso",nomePorPeso(nome));
         i.put("marcaPreferida",daLista!=null?marcaPreferida(daLista):"");
+        String[] tam=Logica.tamanhoEmbalagem(
+          tamanho==null||tamanho.isEmpty()?nome:tamanho);
+        if(Logica.tamanhoConhecido(tam))
+          i.put("tamanhoEmbalagem",tam[2]);
         i.put("excluido",false); estoque().put(i);
       }catch(Exception e){} }
     variantesEstoque(i);
@@ -2919,24 +3461,84 @@ public final class Estado {
       peso); -1 mantem o que ja estava. */
   public JSONObject definirVarianteEstoque(String nome,String marca,int tem,
       int meta,int pesoGramas){
+    return definirVarianteEstoque(nome,marca,tem,meta,pesoGramas,
+      Logica.saborProduto(nome,marca)); }
+  JSONObject definirVarianteEstoque(String nome,String marca,int tem,
+      int meta,int pesoGramas,String sabor){
     JSONObject i=garantirItemEstoque(nome);
     String m=Logica.marcaPadrao(marca);
+    if(sabor==null)sabor="";
     try{
-      JSONObject v=acharVarianteEstoque(i,m);
-      if(v==null){ // revive variante excluida da mesma marca
+      JSONObject v=acharVarianteEstoque(i,m,sabor);
+      if(v==null){ // revive variante excluida da mesma marca+sabor
         JSONArray vs=variantesEstoque(i);
         for(int k=0;k<vs.length();k++){ JSONObject x=vs.optJSONObject(k);
           if(x!=null&&Logica.semAcento(Logica.marcaPadrao(x.optString("marca","")))
-              .equals(Logica.semAcento(m))){ v=x; v.put("excluido",false); break; } }
+              .equals(Logica.semAcento(m))
+              &&Logica.semAcento(x.optString("sabor",""))
+                .equals(Logica.semAcento(sabor))){
+            v=x; v.put("excluido",false); break; } }
         if(v==null){ v=new JSONObject(); v.put("marca",m); v.put("tem",0);
+          if(!sabor.isEmpty())v.put("sabor",sabor);
           v.put("excluido",false); vs.put(v); } }
       if(tem>=0)v.put("tem",tem);
       if(pesoGramas>=0){ v.put("pesoGramas",pesoGramas);
         if(pesoGramas>0)i.put("porPeso",true); }
       if(tem==0&&pesoGramas<0)v.put("pesoGramas",0);
       v.put("atualizadoEm",System.currentTimeMillis());
-      if(meta>=0)i.put("meta",meta);
+      if(meta>=0){ i.put("meta",meta);
+        i.put("metaAtualizadoEm",System.currentTimeMillis());
+        i.remove("metaDerivada"); }
       if(!m.isEmpty())i.put("marcaPreferida",m);
+      sincronizarTemEstoque(i);
+      i.put("atualizadoEm",System.currentTimeMillis());
+    }catch(Exception e){}
+    sincronizarFaltaAutomatica(i);
+    tocar(); return i; }
+  /** Adiciona/salva produto pelo codigo de barras (ou nome cru da
+      base): EAN novo de marca nova entra como VARIANTE do tipo que
+      ja existe, sem item novo (oleo Liza 900 ml entra no Oleo de
+      soja das outras marcas); tamanho diferente do tipo existente
+      e item separado (amaciante 500 ml != 1,2 L). EAN fica na
+      variante da marca; o EAN do item so muda se a marca e a
+      preferida. tem>=0 define o tem DESTA variante; meta>=0 e a
+      meta do tipo. */
+  public JSONObject registrarProdutoEstoque(String nome,String marca,
+      int tem,int meta,String ean,String tamanho){
+    String m=Logica.marcaPadrao(marca);
+    if(m.isEmpty())m=Logica.marcaNoNome(nome);
+    String codigo=Logica.eanValido(ean)?Logica.soDigitos(ean):"";
+    JSONObject i=garantirItemEstoque(nome,tamanho,codigo);
+    String sabor=Logica.saborProduto(nome,m);
+    try{
+      JSONObject v=acharVarianteEstoque(i,m,sabor);
+      if(v==null){ JSONArray vs=variantesEstoque(i);
+        for(int k=0;k<vs.length()&&v==null;k++){ JSONObject x=vs.optJSONObject(k);
+          if(x!=null&&Logica.semAcento(Logica.marcaPadrao(x.optString("marca","")))
+              .equals(Logica.semAcento(m))
+              &&Logica.semAcento(x.optString("sabor",""))
+                .equals(Logica.semAcento(sabor))){
+            v=x; v.put("excluido",false); } }
+        if(v==null){ v=new JSONObject(); v.put("marca",m); v.put("tem",0);
+          if(!sabor.isEmpty())v.put("sabor",sabor);
+          v.put("excluido",false); vs.put(v); } }
+      if(tem>=0)v.put("tem",tem);
+      if(!codigo.isEmpty())v.put("codigoBarras",codigo);
+      String[] tam=Logica.tamanhoEmbalagem(
+        tamanho==null||tamanho.isEmpty()?nome:tamanho);
+      if(Logica.tamanhoConhecido(tam)){
+        v.put("tamanhoEmbalagem",tam[2]);
+        if(i.optString("tamanhoEmbalagem","").isEmpty())
+          i.put("tamanhoEmbalagem",tam[2]); }
+      v.put("atualizadoEm",System.currentTimeMillis());
+      if(meta>=0){ i.put("meta",meta);
+        i.put("metaAtualizadoEm",System.currentTimeMillis());
+        i.remove("metaDerivada"); }
+      if(marcaPreferida(i).isEmpty()&&!m.isEmpty())
+        i.put("marcaPreferida",m);
+      if(!codigo.isEmpty()
+          &&Logica.semAcento(m).equals(Logica.semAcento(marcaPreferida(i))))
+        i.put("codigoBarras",codigo);
       sincronizarTemEstoque(i);
       i.put("atualizadoEm",System.currentTimeMillis());
     }catch(Exception e){}
@@ -2949,14 +3551,6 @@ public final class Estado {
       marcaPreferida p/ o card; null = item nao esta no armario. */
   public JSONObject baixarEstoque(String nome,String marca,int qtd){
     JSONObject i=acharEstoque(nome);
-    if(i==null){ // nome falado mais curto/longo: unico que contem/esta contido
-      String alvo=Logica.semAcento(nome); JSONObject unico=null; int achados=0;
-      JSONArray a=estoque();
-      for(int k=0;k<a.length();k++){ JSONObject x=a.optJSONObject(k);
-        if(x==null||x.optBoolean("excluido"))continue;
-        String n=Logica.semAcento(x.optString("nome"));
-        if(n.startsWith(alvo+" ")||alvo.startsWith(n+" ")){ unico=x; achados++; } }
-      if(achados==1)i=unico; }
     if(i==null)return null;
     int totalAntes=temTotalEstoque(i);
     int falta=Math.max(1,qtd), baixado=0; String marcaBaixada="";
@@ -2966,7 +3560,13 @@ public final class Estado {
       for(int k=0;k<arr.length();k++){ JSONObject v=arr.optJSONObject(k);
         if(v!=null&&!v.optBoolean("excluido")&&v.optInt("tem")>0)vs.add(v); }
       String alvoMarca=Logica.semAcento(Logica.marcaPadrao(marca));
+      String alvoSabor=Logica.semAcento(Logica.saborProduto(nome,marca));
       vs.sort((x,y)->{
+        boolean xs=!alvoSabor.isEmpty()&&Logica.semAcento(
+          x.optString("sabor","")).equals(alvoSabor);
+        boolean ys=!alvoSabor.isEmpty()&&Logica.semAcento(
+          y.optString("sabor","")).equals(alvoSabor);
+        if(xs!=ys)return xs?-1:1;
         boolean xm=!alvoMarca.isEmpty()&&Logica.semAcento(
           Logica.marcaPadrao(x.optString("marca",""))).equals(alvoMarca);
         boolean ym=!alvoMarca.isEmpty()&&Logica.semAcento(
@@ -3007,7 +3607,7 @@ public final class Estado {
           v.put("pesoGramas",0); v.put("atualizadoEm",agora); } }
       i.put("tem",0); i.put("excluido",true);
       i.put("atualizadoEm",agora);
-      JSONObject f=acharFalta(i.optString("nome"));
+      JSONObject f=acharFalta(i.optString("nome"),saborItem(i));
       if(f!=null&&f.optBoolean("automatica")){
         f.put("excluido",true); f.put("atualizadoEm",agora); }
     }catch(Exception e){ return false; }
@@ -3037,14 +3637,12 @@ public final class Estado {
       0 = sem preco -> a tela deixa em branco, nunca inventa. */
   public long ultimoPrecoMarca(String nome,String marca){
     String m=Logica.marcaPadrao(marca);
-    if(m.isEmpty()){ // sem marca: preco da nota pelo nome (referencia)
-      JSONObject refs0=raiz.optJSONObject("referencias");
-      return refs0!=null?refs0.optLong(Logica.semAcento(Logica.nomePadrao(nome)),0):0; }
+    if(m.isEmpty())return referencia(nome,"");
     List<JSONObject> serie=seriePrecos(nome,m);
     if(!serie.isEmpty())return serie.get(serie.size()-1).optLong("precoCentavos");
     // nome do armario mais curto que o da compra ("Suco" x "Suco Tang uva"):
     // mesma marca e um nome contem o outro, compra mais recente vence
-    String alvo=Logica.semAcento(Logica.nomePadrao(nome));
+    String alvo=Logica.semAcento(Logica.tipoProduto(nome,m));
     long melhorData=-1, preco=0;
     JSONArray h=historicoVisivel();
     for(int k=0;k<h.length();k++){ JSONObject r=h.optJSONObject(k);
@@ -3055,14 +3653,14 @@ public final class Estado {
         String marcaItem=marcaDoItem(it);
         if(marcaItem.isEmpty())marcaItem=Logica.itemMarcaDaNota(it.optString("nome"))[1];
         if(!Logica.semAcento(marcaItem).equals(Logica.semAcento(m)))continue;
-        String nomeItem=Logica.semAcento(Logica.nomePadrao(it.optString("nome")));
+        String nomeItem=Logica.semAcento(
+          Logica.tipoProduto(nomeExibicao(it),marcaExibicao(it)));
         if(!(nomeItem.equals(alvo)||nomeItem.startsWith(alvo+" ")
             ||alvo.startsWith(nomeItem+" ")))continue;
         long p=precoPagoUnit(it);
         if(p>0&&r.optLong("data")>=melhorData){ melhorData=r.optLong("data"); preco=p; } } }
     if(preco>0)return preco;
-    JSONObject refs=raiz.optJSONObject("referencias");
-    return refs!=null?refs.optLong(Logica.chaveReferencia(nome,m),0):0; }
+    return referencia(nome,m); }
   /** Preco que ela PAGOU na compra mais recente deste item+marca, pro
       card do estoque: {precoCentavos, porPeso?1:0}. Item por peso
       mostra o total pago daquela compra (cenoura: cheio R$ 2,53,
@@ -3070,7 +3668,7 @@ public final class Estado {
       Sem marca tambem le o historico (referencia antiga era o cheio).
       0 = sem preco, tela deixa em branco. */
   public long[] ultimoPrecoEstoque(String nome,String marca){
-    String alvo=Logica.semAcento(Logica.nomePadrao(nome));
+    String alvo=Logica.semAcento(Logica.tipoProduto(nome,marca));
     String marcaAlvo=Logica.semAcento(Logica.marcaPadrao(marca));
     long melhorData=-1; long[] melhor=null;
     JSONArray h=historicoVisivel();
@@ -3079,8 +3677,11 @@ public final class Estado {
       JSONArray its=r.optJSONArray("itens");
       for(int j=0;j<its.length();j++){ JSONObject it=its.optJSONObject(j);
         if(it==null)continue;
-        String nomeItem=Logica.semAcento(Logica.nomePadrao(it.optString("nome")));
-        String nomeNota=Logica.semAcento(Logica.itemMarcaDaNota(it.optString("nome"))[0]);
+        String nomeItem=Logica.semAcento(
+          Logica.tipoProduto(nomeExibicao(it),marcaExibicao(it)));
+        String nomeNota=Logica.semAcento(Logica.tipoProduto(
+          Logica.itemMarcaDaNota(it.optString("nome"))[0],
+          Logica.itemMarcaDaNota(it.optString("nome"))[1]));
         if(!nomeItem.equals(alvo)&&!nomeNota.equals(alvo))continue;
         String marcaItem=marcaDoItem(it);
         if(marcaItem.isEmpty())marcaItem=Logica.itemMarcaDaNota(it.optString("nome"))[1];
@@ -3093,9 +3694,9 @@ public final class Estado {
     if(melhor!=null)return melhor;
     long ref=ultimoPrecoMarca(nome,marca);
     return new long[]{marcaAlvo.isEmpty()?0:ref,0}; }
-  /** Chave do mapa de precos do estoque: nome+marca normalizados. */
+  /** Chave do mapa de precos do estoque: tipo+marca normalizados. */
   public static String chavePrecoEstoque(String nome,String marca){
-    return Logica.semAcento(Logica.nomePadrao(nome))+"|"
+    return Logica.semAcento(Logica.tipoProduto(nome,marca))+"|"
       +Logica.semAcento(Logica.marcaPadrao(marca)); }
   /** TODOS os ultimos precos pagos do estoque numa passada so pelo
       historico (desempenho ao toque, Su 15/12/2026): desenhar o
@@ -3120,8 +3721,11 @@ public final class Estado {
         if(preco<=0)continue;
         String marcaItem=marcaDoItem(it);
         if(marcaItem.isEmpty())marcaItem=Logica.itemMarcaDaNota(it.optString("nome"))[1];
-        String nomeItem=Logica.semAcento(Logica.nomePadrao(it.optString("nome")));
-        String nomeNota=Logica.semAcento(Logica.itemMarcaDaNota(it.optString("nome"))[0]);
+        String nomeItem=Logica.semAcento(
+          Logica.tipoProduto(nomeExibicao(it),marcaExibicao(it)));
+        String nomeNota=Logica.semAcento(Logica.tipoProduto(
+          Logica.itemMarcaDaNota(it.optString("nome"))[0],
+          Logica.itemMarcaDaNota(it.optString("nome"))[1]));
         String marcaChave=Logica.semAcento(Logica.marcaPadrao(marcaItem));
         for(String nomeChave:new String[]{nomeItem,nomeNota}){
           String chave=nomeChave+"|"+marcaChave;
@@ -3175,7 +3779,9 @@ public final class Estado {
             v.put("tem",v.optInt("tem")-tira); resto-=tira;
             v.put("atualizadoEm",System.currentTimeMillis()); } }
         sincronizarTemEstoque(i); }
-      if(meta>=0)i.put("meta",meta);
+      if(meta>=0){ i.put("meta",meta);
+        i.put("metaAtualizadoEm",System.currentTimeMillis());
+        i.remove("metaDerivada"); }
       if(marcaPreferida!=null)i.put("marcaPreferida",Logica.marcaPadrao(marcaPreferida));
       i.put("atualizadoEm",System.currentTimeMillis());
     }catch(Exception e){}
@@ -3203,18 +3809,45 @@ public final class Estado {
   /** Compra fechada/QR so soma se o item JA existe no armario dela;
       se nao existe, nao inventa item de estoque (decisao da Su). */
   void somarEstoque(String nome,int qtdComprada,int metaSugerida){
-    somarEstoque(nome,qtdComprada,metaSugerida,""); }
-  /** Soma na variante da marca comprada (cria a variante se o item ja
-      existe no armario dela; item novo continua nao sendo inventado). */
+    somarEstoque(nome,qtdComprada,metaSugerida,"","",""); }
   void somarEstoque(String nome,int qtdComprada,int metaSugerida,String marca){
-    JSONObject i=acharEstoque(nome);
+    somarEstoque(nome,qtdComprada,metaSugerida,marca,"",""); }
+  /** Soma na variante da marca comprada (cria a variante se o item ja
+      existe no armario dela; item novo continua nao sendo inventado).
+      Tamanho conhecido diferente do item do armario nao soma nele
+      (amaciante 500 ml comprado nao entra no de 1,2 L), salvo mesmo
+      EAN numa variante. */
+  void somarEstoque(String nome,int qtdComprada,int metaSugerida,String marca,
+      String tamanho,String ean){
+    somarEstoque(nome,qtdComprada,metaSugerida,marca,tamanho,ean,
+      Logica.saborProduto(nome,marca)); }
+  void somarEstoque(String nome,int qtdComprada,int metaSugerida,String marca,
+      String tamanho,String ean,String sabor){
+    JSONObject i=acharEstoque(nome,tamanho,ean);
     if(i==null)return;
+    String tamCompra=tamanho==null||tamanho.isEmpty()
+      ?Logica.tamanhoEmbalagem(nome)[3]
+      :Logica.tamanhoEmbalagem(tamanho)[3];
+    String tamItem=tamanhoEfetivoEstoque(i);
+    boolean mesmoEan=!eanValidoItem(i).isEmpty()
+      &&eansEstoque(i).contains(Logica.soDigitos(ean));
+    if(!tamCompra.isEmpty()&&!tamItem.isEmpty()
+        &&!Logica.mesmoTamanhoChave(tamCompra,tamItem)&&!mesmoEan)
+      return;
     if(estoqueEmRolos(i)){ // comprou pacote fechado: soma os rolos
       int pacote=rolosPorPacote(i); if(pacote<=0)pacote=12;
       qtdComprada=qtdComprada*pacote; }
-    JSONObject v=acharVarianteEstoque(i,marca);
+    if(sabor==null)sabor="";
+    JSONObject v=acharVarianteEstoque(i,marca,sabor);
     int atual=v!=null?v.optInt("tem"):0;
-    definirVarianteEstoque(nome,marca,atual+qtdComprada,-1);
+    definirVarianteEstoque(i.optString("nome",""),marca,
+      atual+qtdComprada,-1,-1,sabor);
+    if(!tamCompra.isEmpty()
+        &&i.optString("tamanhoEmbalagem","").isEmpty()){
+      String[] tam=Logica.tamanhoEmbalagem(
+        tamanho==null||tamanho.isEmpty()?nome:tamanho);
+      if(Logica.tamanhoConhecido(tam))
+        try{ i.put("tamanhoEmbalagem",tam[2]); }catch(Exception e){} }
   }
   /** Compra de item por peso: repoe unidades ("quantas vieram?") E o
       peso em gramas da nota. Unidades 0 = ela nao respondeu: entra so
@@ -3231,7 +3864,8 @@ public final class Estado {
       if(v!=null)marca=v.optString("marca",""); }
     int temAtual=v!=null?v.optInt("tem"):0;
     int pesoAtual=v!=null?v.optInt("pesoGramas"):0;
-    definirVarianteEstoque(nome,marca,temAtual+Math.max(0,unidades),-1,
+    definirVarianteEstoque(i.optString("nome",""),marca,
+      temAtual+Math.max(0,unidades),-1,
       pesoAtual+Math.max(0,pesoGramas));
     try{ i.put("porPeso",true); }catch(Exception e){}
     sincronizarFaltaAutomatica(i);
@@ -3288,8 +3922,10 @@ public final class Estado {
     JSONArray a=itens();
     for(int k=0;k<a.length();k++){ JSONObject i=a.optJSONObject(k);
       if(i==null||i.optBoolean("excluido")||i.optBoolean("infiltrado"))continue;
-      String nome=Logica.nomePadrao(i.optString("nome"));
-      if(nome.isEmpty()||!vistos.add(Logica.semAcento(nome)))continue;
+      String nome=Logica.tipoProduto(i.optString("nome"),marcaDoItem(i));
+      String sabor=saborItem(i);
+      if(nome.isEmpty()||!vistos.add(Logica.semAcento(nome)+"|"
+          +Logica.semAcento(sabor)))continue;
       int qtdHabitual=Math.max(1,i.optInt("qtd",1));
       JSONObject est=acharEstoque(nome);
       int tem=est!=null?temTotalEstoque(est):0;
@@ -3297,6 +3933,7 @@ public final class Estado {
       int comprar=est!=null?comprarParaMeta(est):qtdHabitual;
       JSONObject item=new JSONObject();
       try{ item.put("nome",nome);
+        if(!sabor.isEmpty())item.put("sabor",sabor);
         item.put("categoria",i.optString("categoria","Outros"));
         item.put("qtd",comprar); item.put("tem",tem); item.put("meta",meta);
         item.put("minimo",est!=null?minimoEstoque(est):0);
@@ -3328,10 +3965,12 @@ public final class Estado {
     if(itensPre!=null) for(int k=0;k<itensPre.length();k++){
       JSONObject pi=itensPre.optJSONObject(k); if(pi==null)continue;
       long ref=referencia(pi.optString("nome"),pi.optString("marcaPreferida",""));
-      JSONObject item=novoItem(pi.optString("nome"),
+      String nomePre=pi.optString("nome")
+        +(pi.optString("sabor","").isEmpty()?"":" "+pi.optString("sabor",""));
+      JSONObject item=novoItem(nomePre,
         pi.optString("categoria",Logica.categoriaSugerida(pi.optString("nome"))),
         Math.max(1,pi.optInt("qtd",1)),ref,pi.optString("marcaPreferida",""));
-      try{ item.put("id","mensal-"+Logica.semAcento(pi.optString("nome")).replace(" ","-")); }
+      try{ item.put("id","mensal-"+Logica.semAcento(nomePre).replace(" ","-")); }
       catch(Exception e){}
       novos.put(item); n++; }
     try{ raiz.put("itens",novos); pre.put("status","aplicada");
@@ -3343,9 +3982,15 @@ public final class Estado {
     for(int k=0;k<h.length();k++){JSONObject r=h.optJSONObject(k); if(r==null)continue;
       cal.setTimeInMillis(r.optLong("data"));
       if(cal.get(Calendar.YEAR)==ano&&cal.get(Calendar.MONTH)==mes)t+=r.optLong("totalCentavos");} return t; }
-  /** Assinatura exata de um item da lista-base (nome+categoria+qtd+referência+total). */
-  static String assinaturaBase(String nome,String categoria,int qtd,long refUnit,long total){
-    return Logica.semAcento(nome)+"|"+categoria+"|"+qtd+"|"+refUnit+"|"+total; }
+  /** Assinatura exata de um item da lista-base (tipo+sabor+
+      categoria+qtd+referência+total): "Suco Tang limao" da semente
+      e "Suco em po" sabor limao sao a mesma assinatura. */
+  static String assinaturaBase(String nome,String sabor,String categoria,
+      int qtd,long refUnit,long total){
+    return Logica.semAcento(Logica.tipoProduto(nome,""))+"|"
+      +Logica.semAcento(sabor==null||sabor.isEmpty()
+        ?Logica.saborProduto(nome,""):sabor)
+      +"|"+categoria+"|"+qtd+"|"+refUnit+"|"+total; }
   static boolean intocado(JSONObject i){ return "pendente".equals(i.optString("status"))
     && i.optLong("precoCentavos")==0 && !i.optBoolean("infiltrado") && !i.optBoolean("porPeso"); }
   /** Remove cópias duplicadas da semente da lista-base (bug v1.1: semente local +
@@ -3357,7 +4002,7 @@ public final class Estado {
   public int deduplicar(){
     Set<String> base=new HashSet<>();
     for(Object[] d:BASE){ int qtd=(Integer)d[2]; long total=(Integer)d[3];
-      base.add(assinaturaBase((String)d[0],(String)d[1],qtd,Math.round((double)total/qtd),total)); }
+      base.add(assinaturaBase((String)d[0],"",(String)d[1],qtd,Math.round((double)total/qtd),total)); }
     Map<String,List<JSONObject>> grupos=new LinkedHashMap<>();
     JSONArray a=itens(); if(a==null)return 0;
     int removidos=0; long agora=System.currentTimeMillis();
@@ -3386,51 +4031,80 @@ public final class Estado {
         removidos++; } }
     for(int k=0;k<a.length();k++){ JSONObject i=a.optJSONObject(k);
       if(i==null||i.optBoolean("excluido")||i.isNull("totalCentavos"))continue;
-      String sig=assinaturaBase(i.optString("nome"),i.optString("categoria"),i.optInt("qtd",1),
+      String sig=assinaturaBase(i.optString("nome"),saborItem(i),i.optString("categoria"),i.optInt("qtd",1),
         i.optLong("precoRefCentavos"),i.optLong("totalCentavos"));
       if(base.contains(sig)) grupos.computeIfAbsent(sig,x->new ArrayList<>()).add(i); }
     for(List<JSONObject> g:grupos.values()){ if(g.size()<2)continue;
-      List<JSONObject> intocados=new ArrayList<>(); boolean temAlterado=false;
-      for(JSONObject i:g){ if(intocado(i))intocados.add(i); else temAlterado=true; }
+      List<JSONObject> intocados=new ArrayList<>(); JSONObject alterado=null;
+      for(JSONObject i:g){ if(intocado(i))intocados.add(i); else alterado=i; }
       Collections.sort(intocados,(x,y)->Long.compare(x.optLong("atualizadoEm"),y.optLong("atualizadoEm")));
-      int manter=temAlterado?0:1;
+      int manter=alterado!=null?0:1;
+      // lapide de dedup herda o carimbo do vencedor: com carimbo
+      // "agora" ela mataria o vencedor na passada lapide x ativo
+      JSONObject vencedor=alterado!=null?alterado
+        :(intocados.isEmpty()?null:intocados.get(0));
       for(int k=manter;k<intocados.size();k++){ try{ intocados.get(k).put("excluido",true);
-        intocados.get(k).put("atualizadoEm",agora); }catch(Exception e){} removidos++; } }
+        if(vencedor!=null)intocados.get(k).put("atualizadoEm",
+          vencedor.optLong("atualizadoEm"));
+        }catch(Exception e){} removidos++; } }
     // item da base que ela alterou (ex.: pegou 3 cafés por voz, qtd/preço mudaram)
     // + cópia intocada exata da semente com o mesmo nome = duplicação restante
-    Set<String> nomesBase=new HashSet<>(), nomesAlterados=new HashSet<>();
-    for(Object[] d:BASE) nomesBase.add(Logica.semAcento((String)d[0]));
+    Set<String> nomesBase=new HashSet<>();
+    Map<String,Long> nomesAlterados=new HashMap<>();
+    for(Object[] d:BASE) nomesBase.add(
+      Logica.semAcento(Logica.tipoProduto((String)d[0],""))+"|"
+      +Logica.semAcento(Logica.saborProduto((String)d[0],"")));
     for(int k=0;k<a.length();k++){ JSONObject i=a.optJSONObject(k);
-      if(i!=null&&!i.optBoolean("excluido")&&!intocado(i)) nomesAlterados.add(Logica.semAcento(i.optString("nome"))); }
+      if(i!=null&&!i.optBoolean("excluido")&&!intocado(i)){
+        String nomeAlt=Logica.semAcento(
+          Logica.tipoProduto(i.optString("nome"),marcaDoItem(i)))+"|"
+          +Logica.semAcento(saborItem(i));
+        nomesAlterados.put(nomeAlt,Math.max(
+          nomesAlterados.getOrDefault(nomeAlt,0L),
+          i.optLong("atualizadoEm"))); } }
     for(int k=0;k<a.length();k++){ JSONObject i=a.optJSONObject(k);
       if(i==null||i.optBoolean("excluido")||!intocado(i)||i.isNull("totalCentavos"))continue;
-      String sig=assinaturaBase(i.optString("nome"),i.optString("categoria"),i.optInt("qtd",1),
+      String sig=assinaturaBase(i.optString("nome"),saborItem(i),i.optString("categoria"),i.optInt("qtd",1),
         i.optLong("precoRefCentavos"),i.optLong("totalCentavos"));
-      String nome=Logica.semAcento(i.optString("nome"));
-      if(base.contains(sig)&&nomesBase.contains(nome)&&nomesAlterados.contains(nome)){
-        try{ i.put("excluido",true); i.put("atualizadoEm",agora); }catch(Exception e){} removidos++; } }
-    // faltas duplicadas pelo nome (mesma fusão): fica a mais antiga
-    Map<String,JSONObject> faltaPorNome=new LinkedHashMap<>(); JSONArray fs=faltas();
+      String nome=Logica.semAcento(
+          Logica.tipoProduto(i.optString("nome"),marcaDoItem(i)))+"|"
+        +Logica.semAcento(saborItem(i));
+      if(base.contains(sig)&&nomesBase.contains(nome)&&nomesAlterados.containsKey(nome)){
+        try{ i.put("excluido",true);
+          i.put("atualizadoEm",nomesAlterados.get(nome));
+          }catch(Exception e){} removidos++; } }
+    // faltas duplicadas do mesmo produto (mesma fusão): fica a mais
+    // antiga, com a maior quantidade
+    List<JSONObject> faltasVistas=new ArrayList<>(); JSONArray fs=faltas();
     for(int k=0;k<fs.length();k++){ JSONObject f=fs.optJSONObject(k);
       if(f==null||f.optBoolean("excluido"))continue;
-      String chave=Logica.semAcento(f.optString("nome"));
-      JSONObject atual=faltaPorNome.get(chave);
-      if(atual==null) faltaPorNome.put(chave,f);
+      JSONObject atual=null;
+      for(JSONObject cand:faltasVistas)
+        if(mesmoProdutoLista(cand,f)){ atual=cand; break; }
+      if(atual==null) faltasVistas.add(f);
       else { JSONObject sai=f.optLong("atualizadoEm")<atual.optLong("atualizadoEm")?atual:f;
-        if(sai==atual)faltaPorNome.put(chave,f);
-        try{ sai.put("excluido",true); sai.put("atualizadoEm",agora); }catch(Exception e){} removidos++; } }
-    // mesmo item com caixa diferente ("atum" x "Atum", ids diferentes da
-    // fusao): fica um so — pendente, sem infiltrado, mesma categoria
+        JSONObject fica=sai==atual?f:atual;
+        if(sai==atual)faltasVistas.set(faltasVistas.indexOf(atual),f);
+        try{ fica.put("qtd",Math.max(fica.optInt("qtd",1),sai.optInt("qtd",1)));
+          sai.put("excluido",true); sai.put("atualizadoEm",agora);
+          fica.put("atualizadoEm",agora);
+        }catch(Exception e){} removidos++; } }
+    // mesmo produto com nome escrito diferente ("atum" x "Atum",
+    // "Atum solido" x Atum, ids diferentes da fusao): fica um so —
+    // pendente, sem infiltrado, mesma categoria, mesmo sabor/tamanho
     Map<String,List<JSONObject>> porNomeExato=new LinkedHashMap<>();
     for(int k=0;k<a.length();k++){ JSONObject i=a.optJSONObject(k);
       if(i==null||i.optBoolean("excluido")||i.optBoolean("infiltrado")
         ||!"pendente".equals(i.optString("status")))continue;
-      String chave=Logica.semAcento(i.optString("nome"))+"|"+i.optString("categoria");
+      String chave=Logica.semAcento(
+          Logica.tipoProduto(i.optString("nome"),marcaDoItem(i)))+"|"
+        +Logica.semAcento(saborItem(i))+"|"+tamanhoItem(i)[3]+"|"
+        +i.optString("categoria");
       porNomeExato.computeIfAbsent(chave,x->new ArrayList<>()).add(i); }
     for(List<JSONObject> g:porNomeExato.values()){
       if(g.size()<2)continue;
-      // so dedupe quando a diferenca e de CAIXA ("atum" x "Atum");
-      // duplicado identico que ela pos de proposito nao se toca
+      // so dedupe quando o nome escrito difere; duplicado identico
+      // que ela pos de proposito nao se toca
       Set<String> caixas=new HashSet<>();
       for(JSONObject i:g)caixas.add(i.optString("nome"));
       if(caixas.size()<2)continue;
@@ -3534,17 +4208,32 @@ public final class Estado {
     JSONObject velho=novo==a?b:a;
     try{
       JSONObject out=new JSONObject(novo.toString());
-      if(novo.optBoolean("excluido")||velho.optBoolean("excluido"))return out;
+      if(novo.optBoolean("excluido")!=velho.optBoolean("excluido")){
+        JSONObject lapide=novo.optBoolean("excluido")?novo:velho;
+        JSONObject ativo=novo.optBoolean("excluido")?velho:novo;
+        String saborLap=saborItem(lapide);
+        // excluir um sabor nao exclui o tipo nem outro sabor
+        if(!saborLap.isEmpty()&&!Logica.semAcento(saborLap)
+            .equals(Logica.semAcento(saborItem(ativo))))
+          return new JSONObject(ativo.toString());
+        return out; }
+      if(novo.optBoolean("excluido"))return out;
       Map<String,JSONObject> vars=new LinkedHashMap<>();
       for(JSONObject fonte:new JSONObject[]{velho,novo}){
         JSONArray vs=variantesEstoque(new JSONObject(fonte.toString()));
         for(int k=0;k<vs.length();k++){ JSONObject v=vs.optJSONObject(k);
           if(v==null)continue;
+          String saborVar=v.optString("sabor","");
+          if(saborVar.isEmpty())saborVar=saborItem(fonte);
           String chave=Logica.semAcento(Logica.marcaPadrao(v.optString("marca","")))
-            +"|"+Logica.semAcento(v.optString("sabor",""));
+            +"|"+Logica.semAcento(saborVar);
           JSONObject atual=vars.get(chave);
           if(atual==null||v.optLong("atualizadoEm")>=atual.optLong("atualizadoEm")){
             JSONObject vencedora=new JSONObject(v.toString());
+            // sabor da fonte vai no campo: variante sem sabor no
+            // recipiente vira variante extra na proxima fusao
+            if(vencedora.optString("sabor","").isEmpty()
+                &&!saborVar.isEmpty())vencedora.put("sabor",saborVar);
             // EAN/tamanho em uniao: copia nova sem codigo (PC/edicao
             // de quantidade) nao apaga o EAN que a outra ja tinha
             if(atual!=null)for(String campo:new String[]{
@@ -3553,18 +4242,19 @@ public final class Estado {
                   &&!atual.optString(campo,"").isEmpty())
                 vencedora.put(campo,atual.optString(campo,""));
             vars.put(chave,vencedora); }
-          else for(String campo:new String[]{
+          else{ if(atual.optString("sabor","").isEmpty()
+                &&!saborVar.isEmpty())atual.put("sabor",saborVar);
+            for(String campo:new String[]{
               "codigoBarras","tamanhoEmbalagem"})
             if(atual.optString(campo,"").isEmpty()
                 &&!v.optString(campo,"").isEmpty())
-              atual.put(campo,v.optString(campo,"")); } }
+              atual.put(campo,v.optString(campo,"")); } } }
       JSONArray vs=new JSONArray();
       for(JSONObject v:vars.values())vs.put(v);
       out.put("variantes",vs);
       out.put("porPeso",a.optBoolean("porPeso")||b.optBoolean("porPeso")
         ||pesoTotalEstoque(out)>0);
-      if(!out.has("minimo")&&velho.has("minimo"))
-        out.put("minimo",velho.optInt("minimo"));
+      aplicarMetaMinimo(out,java.util.Arrays.asList(a,b));
       if(!out.has("unidadeEstoque")&&velho.has("unidadeEstoque"))
         out.put("unidadeEstoque",velho.optString("unidadeEstoque",""));
       if(!out.has("unidadesPorPacote")&&velho.has("unidadesPorPacote"))
@@ -3654,16 +4344,43 @@ public final class Estado {
         if(ap!=null){ Iterator<String> it=ap.keys();
           while(it.hasNext()){ String k=it.next(); apelidos.put(k,ap.optString(k)); temApelido=true; } } }
       if(temApelido)r.put("apelidosLocais",apelidos);
-      Map<String,JSONObject> estoqueMap=new LinkedHashMap<>();
+      // estoque casa pelo MESMO PRODUTO (tipo+tamanho ou EAN), nao
+      // pelo nome escrito: "Atum solido" de um aparelho funde com
+      // Atum do outro; amaciante 500 ml nao funde com 1,2 L.
+      // Ativo prefere o recipiente ativo do tipo (so sem ele revive
+      // a lapide do mesmo id); lapide so funde com lapide de mesmo
+      // nome+sabor/id — lapide de sabor nao mata o tipo inteiro, e
+      // quem decide lapide x ativo antigo e a organizacao abaixo.
+      List<JSONObject> estoqueFundido=new ArrayList<>();
       for(Estado e:new Estado[]{remoto,local}){ JSONArray a=e.raiz.optJSONArray("estoque");
         if(a==null)continue;
         for(int k=0;k<a.length();k++){JSONObject i=a.optJSONObject(k); if(i==null)continue;
-          String chaveEst=Logica.semAcento(i.optString("nome"));
-          JSONObject atual=estoqueMap.get(chaveEst);
-          estoqueMap.put(chaveEst,atual==null?new JSONObject(i.toString())
-            :fundirItemEstoque(atual,i));} }
-      if(!estoqueMap.isEmpty()){ JSONArray es=new JSONArray();
-        for(JSONObject x:estoqueMap.values())es.put(x); r.put("estoque",es); }
+          JSONObject atual=null;
+          if(i.optBoolean("excluido")){
+            for(JSONObject cand:estoqueFundido){
+              boolean mesmoId=!i.optString("id","").isEmpty()
+                &&i.optString("id","").equals(cand.optString("id",""));
+              if(cand.optBoolean("excluido")
+                  &&mesmoProdutoEstoque(cand,i)
+                  &&(mesmoId
+                     ||(Logica.semAcento(cand.optString("nome",""))
+                          .equals(Logica.semAcento(i.optString("nome","")))
+                        &&Logica.semAcento(saborItem(cand))
+                          .equals(Logica.semAcento(saborItem(i)))))){
+                atual=cand; break; } }
+          }else{
+            for(JSONObject cand:estoqueFundido)
+              if(!cand.optBoolean("excluido")
+                  &&mesmoProdutoEstoque(cand,i)){ atual=cand; break; }
+            if(atual==null)for(JSONObject cand:estoqueFundido)
+              if(!i.optString("id","").isEmpty()
+                  &&i.optString("id","").equals(cand.optString("id",""))){
+                atual=cand; break; } }
+          if(atual==null)estoqueFundido.add(new JSONObject(i.toString()));
+          else estoqueFundido.set(estoqueFundido.indexOf(atual),
+            fundirItemEstoque(atual,i)); } }
+      if(!estoqueFundido.isEmpty()){ JSONArray es=new JSONArray();
+        for(JSONObject x:estoqueFundido)es.put(x); r.put("estoque",es); }
       JSONObject preLocal=local.preLista(), preRemota=remoto.preLista();
       JSONObject preNova=preLocal==null?preRemota:(preRemota==null?preLocal
         :(preLocal.optLong("geradaEm")>=preRemota.optLong("geradaEm")?preLocal:preRemota));
@@ -3725,7 +4442,8 @@ public final class Estado {
         JSONArray ds=new JSONArray();
         for(JSONObject x:diags)ds.put(x);
         r.put("diagnosticos",ds); }
-      Estado fundido=new Estado(r); fundido.deduplicar(); fundido.garantirTipos();
+      Estado fundido=new Estado(r); fundido.deduplicar();
+      fundido.garantirTipos(); fundido.garantirOrganizacao();
       return fundido;
     }catch(Exception e){ e.printStackTrace(); return local; } }
   /** Marcas da compra-base de 13/12/2026, da tabela da nota (SEFAZ):
@@ -3747,7 +4465,9 @@ public final class Estado {
       preferida na lista/estoque. Nao muda preco/total nenhum. Idempotente. */
   public int garantirMarcasBase(){
     Map<String,String> mapa=new HashMap<>();
-    for(String[] par:MARCAS_BASE)mapa.put(Logica.semAcento(par[0]),par[1]);
+    for(String[] par:MARCAS_BASE)mapa.put(
+      Logica.semAcento(Logica.tipoProduto(par[0],par[1]))+"|"
+      +Logica.semAcento(Logica.saborProduto(par[0],par[1])),par[1]);
     int mudados=0;
     JSONArray h=historicoVisivel();
     for(int k=0;k<h.length();k++){ JSONObject r=h.optJSONObject(k);
@@ -3755,7 +4475,9 @@ public final class Estado {
       JSONArray its=r.optJSONArray("itens"); if(its==null)continue;
       for(int j=0;j<its.length();j++){ JSONObject it=its.optJSONObject(j);
         if(it==null||!marcaDoItem(it).isEmpty())continue;
-        String marca=mapa.get(Logica.semAcento(it.optString("nome")));
+        String marca=mapa.get(Logica.semAcento(
+          Logica.tipoProduto(it.optString("nome"),""))+"|"
+          +Logica.semAcento(saborItem(it)));
         if(marca==null)continue;
         try{ it.put("marca",marca); it.put("marcaPreferida",marca); }catch(Exception e){}
         gravarReferencia(it.optString("nome"),marca,precoDoItemHistorico(it));
@@ -3763,7 +4485,9 @@ public final class Estado {
     JSONArray a=itens();
     for(int k=0;k<a.length();k++){ JSONObject i=a.optJSONObject(k);
       if(i==null||i.optBoolean("excluido")||!marcaPreferida(i).isEmpty())continue;
-      String marca=mapa.get(Logica.semAcento(i.optString("nome")));
+      String marca=mapa.get(Logica.semAcento(
+        Logica.tipoProduto(i.optString("nome"),""))+"|"
+        +Logica.semAcento(saborItem(i)));
       if(marca==null)continue;
       try{ i.put("marcaPreferida",marca);
         long ref=referencia(i.optString("nome"),marca);
@@ -3796,6 +4520,8 @@ public final class Estado {
       try{i.put("id","base-"+Logica.semAcento((String)d[0]).replace(" ","-"));
           i.put("totalCentavos",total);}catch(Exception ex){}
       e.itens().put(i);
-      try{e.raiz.optJSONObject("referencias").put(Logica.semAcento((String)d[0]),Math.round((double)total/qtd));}catch(Exception ex){} }
+      try{e.raiz.optJSONObject("referencias").put(
+        Logica.semAcento(Logica.tipoProduto((String)d[0],"")),
+        Math.round((double)total/qtd));}catch(Exception ex){} }
     e.tocar(); return e; }
 }

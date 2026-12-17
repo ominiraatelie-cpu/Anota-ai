@@ -1160,8 +1160,8 @@ public class TesteEstado{ static int ok=0,falhas=0;
     "tang da lista nao vira infiltrado na nota relida");
   eq(false,itsNotaConf.optJSONObject(5).optBoolean("infiltrado"),
     "item sem par nao vira infiltrado por chute");
-  eq("Suco Tang guaraná",confArq.nomePorNota[0],"conferencia nome tang limpo");
-  eq("Tempero Sazón nordeste",confArq.nomePorNota[1],"conferencia nome sazon limpo");
+  eq("Suco em pó guaraná",confArq.nomePorNota[0],"conferencia nome tang limpo");
+  eq("Tempero nordeste",confArq.nomePorNota[1],"conferencia nome sazon limpo");
   eq("Ajinomoto",confArq.marcaPorNota[1],"conferencia sazon marca ajinomoto");
   // estoque nasce VAZIO (decisao da Su): sem semear da lista/compras
   Estado vazio=Estado.listaBase();
@@ -1582,8 +1582,8 @@ public class TesteEstado{ static int ok=0,falhas=0;
   JSONObject molhoItem=molho.acharEstoque("Molho de tomate");
   eq(18,Estado.temTotalEstoque(molhoItem),"molho stella junta tem 18");
   eq(true,molho.acharEstoque(
-    "Molho de tomate tradicional stella doro sache 300g")==null,
-    "molho cru duplicado sai");
+    "Molho de tomate tradicional stella doro sache 300g")==molhoItem,
+    "molho cru resolve pro tipo, sem item duplicado");
   JSONObject achadoMolho=molho.produtoPorCodigo("7898930142197");
   eq("Stella Doro",achadoMolho==null?"":achadoMolho.optString("marca"),
     "ean da variante acha stella doro");
@@ -1742,9 +1742,9 @@ public class TesteEstado{ static int ok=0,falhas=0;
   eq("7896625211401",Estado.variantesEstoque(
       rq.acharEstoque("Requeijão")).optJSONObject(0)
       .optString("codigoBarras",""),"ean do requeijao na variante Vigor");
-  eq(true,rq.acharEstoque("Requeijao cremoso")==null
-      ||rq.acharEstoque("Requeijao cremoso").optBoolean("excluido"),
-     "duplicado requeijao cremoso sai");
+  eq(true,rq.acharEstoque("Requeijao cremoso")
+      ==rq.acharEstoque("Requeijão"),
+     "requeijao cremoso resolve pro tipo, sem duplicado");
   eq("7896061920202",rq.itens().optJSONObject(0)
       .optString("codigoBarras",""),"ean estoque chega na lista");
   // fusao: copia nova sem EAN nao apaga o codigo (variante e item)
@@ -1788,5 +1788,244 @@ public class TesteEstado{ static int ok=0,falhas=0;
   eq(1,atumEst,"atum estoque um so");
   eq(1,Estado.temTotalEstoque(atumDup.acharEstoque("Atum")),"atum nao dobra");
   eq(1,atumLista,"atum lista um so");
+
+  // ---- mesmo produto no estoque (Su 17/12/2026) ----
+  // oleo duas marcas mesmo tamanho: um item, variantes, meta do tipo;
+  // EAN de marca nova entra no tipo sem item novo, na variante dela
+  Estado oleo=Estado.novo();
+  oleo.registrarProdutoEstoque("Óleo de soja","Soya",2,2,
+    "7896584300079","900 ml");
+  oleo.registrarProdutoEstoque("Óleo de soja Liza 900ml","Liza",1,2,
+    "7898930142197","900 ml");
+  int oleoItens=0;
+  for(int k=0;k<oleo.estoque().length();k++)
+    if(!oleo.estoque().optJSONObject(k).optBoolean("excluido"))oleoItens++;
+  eq(1,oleoItens,"oleo duas marcas um item so");
+  JSONObject oleoItem=oleo.acharEstoque("Óleo de soja");
+  eq(3,Estado.temTotalEstoque(oleoItem),"oleo total soma variantes");
+  eq(2,oleoItem.optInt("meta"),"oleo meta do tipo");
+  eq(2,Estado.variantesEstoque(oleoItem).length(),"oleo duas variantes");
+  eq("7898930142197",Estado.acharVarianteEstoque(oleoItem,"Liza")
+    .optString("codigoBarras",""),"ean marca nova na variante liza");
+  eq("7896584300079",Estado.acharVarianteEstoque(oleoItem,"Soya")
+    .optString("codigoBarras",""),"ean soya continua na soya");
+  // baixa sem marca tira da variante com mais; com marca tira dela
+  oleo.baixarEstoque("Óleo de soja","",1);
+  eq(1,Estado.acharVarianteEstoque(oleoItem,"Soya").optInt("tem"),
+    "baixa sem marca tira da maior variante");
+  eq(1,Estado.acharVarianteEstoque(oleoItem,"Liza").optInt("tem"),
+    "baixa sem marca nao mexe na menor");
+  oleo.baixarEstoque("Óleo de soja","Liza",1);
+  eq(0,Estado.acharVarianteEstoque(oleoItem,"Liza").optInt("tem"),
+    "baixa com marca tira dela");
+  eq(1,Estado.acharVarianteEstoque(oleoItem,"Soya").optInt("tem"),
+    "baixa com marca nao mexe na outra");
+  // organizacao junta dois oleos 900 escritos diferente, sem dobrar
+  Estado oleoDup=Estado.novo();
+  try{ String[][] dadosOleo={{"Óleo de soja","Soya","2"},
+        {"Óleo de soja Liza 900ml","Liza","1"},
+        {"Óleo de soja Soya 900ml","Soya","2"}};
+    for(String[] d:dadosOleo){ JSONObject eo=new JSONObject();
+      eo.put("nome",d[0]); eo.put("meta",2); eo.put("excluido",false);
+      eo.put("marcaPreferida",d[1]);
+      eo.put("tamanhoEmbalagem","900 ml");
+      JSONArray vo=new JSONArray(); JSONObject vro=new JSONObject();
+      vro.put("marca",d[1]); vro.put("tem",Integer.parseInt(d[2]));
+      vro.put("excluido",false); vo.put(vro);
+      eo.put("variantes",vo); eo.put("tem",Integer.parseInt(d[2]));
+      oleoDup.estoque().put(eo); } }catch(Exception e){}
+  oleoDup.garantirOrganizacao();
+  int oleoDupItens=0;
+  for(int k=0;k<oleoDup.estoque().length();k++)
+    if(!oleoDup.estoque().optJSONObject(k).optBoolean("excluido"))oleoDupItens++;
+  eq(1,oleoDupItens,"organizacao oleo um item so");
+  eq(3,Estado.temTotalEstoque(oleoDup.acharEstoque("Óleo de soja")),
+    "organizacao oleo soma marcas sem dobrar mesma marca");
+  // amaciante 500 x 1,2: organizacao nao junta
+  Estado amac=Estado.novo();
+  amac.registrarProdutoEstoque("Amaciante","Downy",1,1,"","500 ml");
+  amac.registrarProdutoEstoque("Amaciante","Downy",1,1,"","1,2 L");
+  amac.garantirOrganizacao();
+  int amacItens=0;
+  for(int k=0;k<amac.estoque().length();k++)
+    if(!amac.estoque().optJSONObject(k).optBoolean("excluido"))amacItens++;
+  eq(2,amacItens,"amaciante 500 e 1,2 itens separados");
+  // mesmo EAN em dois itens de estoque junta num so
+  Estado eanDup=Estado.novo();
+  try{ for(String nomeEan:new String[]{"Feijão","Feijão carioca"}){
+      JSONObject ee=new JSONObject(); ee.put("nome",nomeEan);
+      ee.put("meta",3); ee.put("excluido",false);
+      ee.put("marcaPreferida","Saboroso");
+      JSONArray ve=new JSONArray(); JSONObject vre=new JSONObject();
+      vre.put("marca","Saboroso"); vre.put("tem",3);
+      vre.put("excluido",false);
+      vre.put("codigoBarras","7896584300079"); ve.put(vre);
+      ee.put("variantes",ve); ee.put("tem",3);
+      eanDup.estoque().put(ee); } }catch(Exception e){}
+  eanDup.garantirOrganizacao();
+  int eanItens=0;
+  for(int k=0;k<eanDup.estoque().length();k++)
+    if(!eanDup.estoque().optJSONObject(k).optBoolean("excluido"))eanItens++;
+  eq(1,eanItens,"mesmo ean dois lugares um item so");
+  eq(3,Estado.temTotalEstoque(eanDup.acharEstoque("Feijão")),
+    "mesmo ean nao dobra quantidade");
+  // comparativo: cafe marcas diferentes mesmo tamanho compara;
+  // amaciante 500 x 1,2 nao compara (separado, sem delta)
+  Estado compMarca=Estado.deJson("{\"itens\":[],\"historico\":["
+    +"{\"data\":1794827476000,\"tipo\":\"mensal\",\"local\":\"Assaí\",\"itens\":["
+    +"{\"nome\":\"Café\",\"marca\":\"Caboclo\",\"tamanhoEmbalagem\":\"500 g\",\"qtd\":1,\"precoCentavos\":1889,\"totalCentavos\":1889,\"classe\":\"mensal\"},"
+    +"{\"nome\":\"Amaciante\",\"marca\":\"Downy\",\"tamanhoEmbalagem\":\"500 ml\",\"qtd\":1,\"precoCentavos\":1049,\"totalCentavos\":1049,\"classe\":\"mensal\"}]},"
+    +"{\"data\":1797174000000,\"tipo\":\"mensal\",\"local\":\"Assaí\",\"itens\":["
+    +"{\"nome\":\"Café\",\"marca\":\"Pilão\",\"tamanhoEmbalagem\":\"500 g\",\"qtd\":1,\"precoCentavos\":2100,\"totalCentavos\":2100,\"classe\":\"mensal\"},"
+    +"{\"nome\":\"Amaciante\",\"marca\":\"Downy\",\"tamanhoEmbalagem\":\"1,2 L\",\"qtd\":1,\"precoCentavos\":1790,\"totalCentavos\":1790,\"classe\":\"mensal\"}]}]}");
+  JSONObject compMarcaJson=compMarca.comparativoUltimasMensais();
+  eq(1,compMarcaJson.optJSONArray("itens").length(),
+    "comparativo cafe outra marca mesmo tamanho entra");
+  eq(211L,compMarcaJson.optJSONArray("itens").optJSONObject(0)
+    .optLong("diferencaCentavos"),"comparativo cafe caboclo x pilao diferenca");
+  eq("Pilão",compMarcaJson.optJSONArray("itens").optJSONObject(0)
+    .optString("marca"),"comparativo cafe marca atual pilao");
+  eq(1,compMarcaJson.optJSONArray("tamanhosDiferentes").length(),
+    "comparativo amaciante 500 x 1,2 separado");
+  // referencia pago: cafe outra marca mesmo tamanho vale, outro nao
+  Estado refMarca=Estado.novo();
+  refMarca.gravarReferencia("Café","Caboclo",1889,"massa:500",
+    "7896584300079");
+  eq(1889L,refMarca.referenciaPagoAnterior("Café","Pilão","massa:500",""),
+    "referencia cafe outra marca mesmo tamanho");
+  eq(0L,refMarca.referenciaPagoAnterior("Café","Pilão","massa:250",""),
+    "referencia cafe tamanho diferente nao vale");
+  // sucos separados juntam no Suco em po sem dobrar (backup real)
+  Estado sucoDup=Estado.novo();
+  try{ JSONObject sp=new JSONObject(); sp.put("nome","Suco em pó");
+    sp.put("meta",15); sp.put("excluido",false);
+    JSONArray vsp=new JSONArray();
+    String[][] varsSuco={{"Tang","limão","3"},{"Tang","guaraná","3"},
+      {"Tang","uva","3"}};
+    for(String[] v:varsSuco){ JSONObject vv=new JSONObject();
+      vv.put("marca",v[0]); vv.put("sabor",v[1]);
+      vv.put("tem",Integer.parseInt(v[2])); vv.put("excluido",false);
+      vsp.put(vv); }
+    sp.put("variantes",vsp); sp.put("tem",9); sucoDup.estoque().put(sp);
+    for(String nomeSuco:new String[]{"Suco limão","Suco guaraná","Suco uva"}){
+      JSONObject es=new JSONObject(); es.put("nome",nomeSuco);
+      es.put("meta",3); es.put("excluido",false);
+      es.put("marcaPreferida","Tang");
+      JSONArray vs2=new JSONArray(); JSONObject vr2=new JSONObject();
+      vr2.put("marca","Tang"); vr2.put("tem",3); vr2.put("excluido",false);
+      vs2.put(vr2); es.put("variantes",vs2); es.put("tem",3);
+      sucoDup.estoque().put(es); } }catch(Exception e){}
+  sucoDup.garantirOrganizacao();
+  int sucoItens=0;
+  for(int k=0;k<sucoDup.estoque().length();k++)
+    if(!sucoDup.estoque().optJSONObject(k).optBoolean("excluido"))sucoItens++;
+  eq(1,sucoItens,"sucos separados um item so");
+  eq(9,Estado.temTotalEstoque(sucoDup.acharEstoque("Suco em pó")),
+    "sucos juntam sem dobrar");
+  eq(15,sucoDup.acharEstoque("Suco em pó").optInt("meta"),
+    "meta do tipo preservada ao juntar sabores");
+  // regressao 17/12/2026: meta/minimo sabores distintos somam,
+  // mesmo sabor max, fusao com remoto antigo sem ressuscitar
+  Estado saboresSoma=Estado.deJson("{\"estoque\":["
+    +"{\"nome\":\"Suco limão\",\"meta\":3,\"minimo\":1,\"excluido\":false,\"atualizadoEm\":100,\"marcaPreferida\":\"Tang\",\"variantes\":[{\"marca\":\"Tang\",\"tem\":3,\"excluido\":false,\"atualizadoEm\":100}]},"
+    +"{\"nome\":\"Suco guaraná\",\"meta\":3,\"minimo\":1,\"excluido\":false,\"atualizadoEm\":100,\"marcaPreferida\":\"Tang\",\"variantes\":[{\"marca\":\"Tang\",\"tem\":3,\"excluido\":false,\"atualizadoEm\":100}]},"
+    +"{\"nome\":\"Suco uva\",\"meta\":3,\"minimo\":1,\"excluido\":false,\"atualizadoEm\":100,\"marcaPreferida\":\"Tang\",\"variantes\":[{\"marca\":\"Tang\",\"tem\":3,\"excluido\":false,\"atualizadoEm\":100}]}]}");
+  saboresSoma.garantirOrganizacao();
+  eq(9,saboresSoma.acharEstoque("Suco em pó").optInt("meta"),
+    "sabores distintos somam meta");
+  eq(3,saboresSoma.acharEstoque("Suco em pó").optInt("minimo"),
+    "sabores distintos somam minimo");
+  Estado mesmoSabor=Estado.deJson("{\"estoque\":["
+    +"{\"nome\":\"Suco limão\",\"meta\":3,\"minimo\":1,\"excluido\":false,\"atualizadoEm\":100,\"marcaPreferida\":\"Tang\",\"variantes\":[{\"marca\":\"Tang\",\"tem\":3,\"excluido\":false,\"atualizadoEm\":100}]},"
+    +"{\"nome\":\"Suco limão\",\"meta\":3,\"minimo\":1,\"excluido\":false,\"atualizadoEm\":100,\"marcaPreferida\":\"Tang\",\"variantes\":[{\"marca\":\"Tang\",\"tem\":3,\"excluido\":false,\"atualizadoEm\":100}]}]}");
+  mesmoSabor.garantirOrganizacao();
+  eq(3,mesmoSabor.acharEstoque("Suco em pó").optInt("meta"),
+    "mesmo sabor meta max sem dobrar");
+  eq(3,Estado.temTotalEstoque(mesmoSabor.acharEstoque("Suco em pó")),
+    "mesmo sabor tem sem dobrar");
+  Estado localOrg=Estado.deJson("{\"estoque\":["
+    +"{\"id\":\"acucar-ref\",\"nome\":\"Açúcar refinado\",\"meta\":4,\"minimo\":1,\"excluido\":false,\"atualizadoEm\":200,\"marcaPreferida\":\"Assaí Chef\",\"variantes\":[{\"marca\":\"Assaí Chef\",\"tem\":3,\"excluido\":false,\"atualizadoEm\":200}]},"
+    +"{\"id\":\"acucar\",\"nome\":\"Açúcar\",\"meta\":3,\"excluido\":true,\"atualizadoEm\":200,\"marcaPreferida\":\"Assaí Chef\",\"variantes\":[{\"marca\":\"Assaí Chef\",\"tem\":0,\"excluido\":false,\"atualizadoEm\":200}]},"
+    +"{\"id\":\"suco-po\",\"nome\":\"Suco em pó\",\"meta\":15,\"minimo\":4,\"excluido\":false,\"atualizadoEm\":200,\"variantes\":[{\"marca\":\"Tang\",\"sabor\":\"limão\",\"tem\":3,\"excluido\":false,\"atualizadoEm\":200},{\"marca\":\"Tang\",\"sabor\":\"uva\",\"tem\":2,\"excluido\":false,\"atualizadoEm\":200}]}]}");
+  Estado remotoAntigo=Estado.deJson("{\"estoque\":["
+    +"{\"id\":\"acucar\",\"nome\":\"Açúcar\",\"meta\":3,\"excluido\":false,\"atualizadoEm\":100,\"marcaPreferida\":\"Assaí Chef\",\"variantes\":[{\"marca\":\"Assaí Chef\",\"tem\":3,\"excluido\":false,\"atualizadoEm\":100}]},"
+    +"{\"nome\":\"Suco limão\",\"meta\":3,\"minimo\":1,\"excluido\":false,\"atualizadoEm\":300,\"marcaPreferida\":\"Tang\",\"variantes\":[{\"marca\":\"Tang\",\"tem\":3,\"excluido\":false,\"atualizadoEm\":300}]},"
+    +"{\"nome\":\"Suco uva\",\"meta\":3,\"minimo\":1,\"excluido\":false,\"atualizadoEm\":100,\"marcaPreferida\":\"Tang\",\"variantes\":[{\"marca\":\"Tang\",\"tem\":3,\"excluido\":false,\"atualizadoEm\":100}]}]}");
+  Estado fundReg=Estado.fundir(localOrg,remotoAntigo);
+  int ativosReg=0;
+  for(int k=0;k<fundReg.estoque().length();k++)
+    if(!fundReg.estoque().optJSONObject(k).optBoolean("excluido"))ativosReg++;
+  eq(2,ativosReg,"fusao remoto duplicado sem ressuscitar");
+  eq(3,Estado.temTotalEstoque(fundReg.acharEstoque("Açúcar")),
+    "fusao duplicado exato sem dobrar");
+  eq(15,fundReg.acharEstoque("Suco em pó").optInt("meta"),
+    "fusao meta do tipo preservada");
+  eq(4,fundReg.acharEstoque("Suco em pó").optInt("minimo"),
+    "fusao minimo do tipo preservado");
+  eq(5,Estado.temTotalEstoque(fundReg.acharEstoque("Suco em pó")),
+    "fusao sabor duplicado sem inflar");
+  Estado lapReg=Estado.deJson("{\"estoque\":["
+    +"{\"nome\":\"Açúcar\",\"meta\":3,\"excluido\":true,\"atualizadoEm\":300,\"variantes\":[{\"marca\":\"Assaí Chef\",\"tem\":0,\"excluido\":false,\"atualizadoEm\":300}]},"
+    +"{\"nome\":\"Açúcar refinado\",\"meta\":4,\"minimo\":1,\"excluido\":false,\"atualizadoEm\":100,\"variantes\":[{\"marca\":\"Assaí Chef\",\"tem\":3,\"excluido\":false,\"atualizadoEm\":100}]},"
+    +"{\"nome\":\"Suco Tang limão\",\"meta\":3,\"excluido\":true,\"atualizadoEm\":300,\"marcaPreferida\":\"Tang\",\"variantes\":[{\"marca\":\"Tang\",\"tem\":3,\"excluido\":false,\"atualizadoEm\":300}]},"
+    +"{\"nome\":\"Suco em pó\",\"meta\":15,\"minimo\":4,\"excluido\":false,\"atualizadoEm\":100,\"variantes\":[{\"marca\":\"Tang\",\"sabor\":\"limão\",\"tem\":3,\"excluido\":false,\"atualizadoEm\":100}]}],"
+    +"\"itens\":[{\"nome\":\"Café\",\"qtd\":1,\"excluido\":true,\"atualizadoEm\":300},"
+    +"{\"nome\":\"Café\",\"qtd\":1,\"excluido\":false,\"atualizadoEm\":100},"
+    +"{\"nome\":\"Arroz\",\"qtd\":1,\"excluido\":true,\"atualizadoEm\":100},"
+    +"{\"nome\":\"Arroz\",\"qtd\":1,\"excluido\":false,\"atualizadoEm\":300}]}");
+  lapReg.garantirOrganizacao();
+  eq(true,lapReg.acharEstoque("Açúcar")==null,
+    "lapide do tipo nao ressuscita ativo antigo");
+  eq(15,lapReg.acharEstoque("Suco em pó").optInt("meta"),
+    "lapide de sabor nao mata recipiente");
+  eq(true,lapReg.acharPorNome("Café")==null,
+    "lapide lista mata copia antiga");
+  eq(false,lapReg.acharPorNome("Arroz")==null,
+    "readicionado depois da exclusao fica");
+
+  // regressao 17/12/2026 (pos-dedup, estado real): recipiente com
+  // o MESMO id do duplicado de sabor; canonizar carimba o
+  // duplicado como mais novo e a meta virava soma dos sabores
+  // (6/15 -> 9 -> 6). Edicao explicita mais nova do recipiente
+  // vence (inclusive baixar); ciclo organizar/fundir remoto
+  // antigo com lapide de sabor meta3 e estavel.
+  String varsReal="[{\"marca\":\"Tang\",\"sabor\":\"limão\",\"tem\":3,\"excluido\":false,\"atualizadoEm\":200},"
+    +"{\"marca\":\"Tang\",\"sabor\":\"guaraná\",\"tem\":3,\"excluido\":false,\"atualizadoEm\":200},"
+    +"{\"marca\":\"Tang\",\"sabor\":\"uva\",\"tem\":3,\"excluido\":false,\"atualizadoEm\":200},"
+    +"{\"marca\":\"Tang\",\"sabor\":\"baunilha e limão\",\"tem\":3,\"excluido\":false,\"atualizadoEm\":200},"
+    +"{\"marca\":\"Tang\",\"sabor\":\"maracujá\",\"tem\":2,\"excluido\":false,\"atualizadoEm\":200}]";
+  String dupReal=",{\"id\":\"suco-limao\",\"nome\":\"Suco limão\",\"meta\":3,\"minimo\":1,\"excluido\":false,\"atualizadoEm\":100,\"marcaPreferida\":\"Tang\",\"variantes\":[{\"marca\":\"Tang\",\"tem\":3,\"excluido\":false,\"atualizadoEm\":100}]}"
+    +",{\"id\":\"suco-guarana\",\"nome\":\"Suco guaraná\",\"meta\":3,\"minimo\":1,\"excluido\":false,\"atualizadoEm\":100,\"marcaPreferida\":\"Tang\",\"variantes\":[{\"marca\":\"Tang\",\"tem\":3,\"excluido\":false,\"atualizadoEm\":100}]}"
+    +",{\"id\":\"suco-uva\",\"nome\":\"Suco uva\",\"meta\":3,\"minimo\":1,\"excluido\":false,\"atualizadoEm\":100,\"marcaPreferida\":\"Tang\",\"variantes\":[{\"marca\":\"Tang\",\"tem\":3,\"excluido\":false,\"atualizadoEm\":100}]}"
+    +",{\"nome\":\"Suco Tang limão\",\"meta\":3,\"excluido\":true,\"atualizadoEm\":300,\"marcaPreferida\":\"Tang\",\"variantes\":[{\"marca\":\"Tang\",\"tem\":3,\"excluido\":false,\"atualizadoEm\":300}]}";
+  java.util.function.BiFunction<String,String,String> estadoReal=
+    (metaMin,carimbo)->"{\"estoque\":[{\"id\":\"suco-limao\",\"nome\":\"Suco em pó\","
+      +metaMin+carimbo+",\"excluido\":false,\"variantes\":"+varsReal+"}"
+      +dupReal+"]}";
+  Estado cicloReal=Estado.deJson(estadoReal.apply(
+    "\"meta\":6,\"minimo\":2,\"atualizadoEm\":200",""));
+  for(int ciclo=0;ciclo<3;ciclo++){
+    cicloReal.garantirOrganizacao();
+    JSONObject sc=cicloReal.acharEstoque("Suco em pó");
+    eq(6,sc.optInt("meta"),"ciclo real meta estavel "+ciclo);
+    eq(2,sc.optInt("minimo"),"ciclo real minimo estavel "+ciclo);
+    eq(14,Estado.temTotalEstoque(sc),"ciclo real tem 14 "+ciclo); }
+  String[][] edicoes={{"15","4"},{"10","2"}};
+  for(String[] ed:edicoes){
+    Estado editado=Estado.deJson(estadoReal.apply(
+      "\"meta\":"+ed[0]+",\"minimo\":"+ed[1]+",\"atualizadoEm\":500",
+      ",\"metaAtualizadoEm\":500"));
+    for(int ciclo=0;ciclo<3;ciclo++){
+      editado.garantirOrganizacao();
+      Estado remotoVelho=Estado.deJson(estadoReal.apply(
+        "\"meta\":15,\"minimo\":4,\"atualizadoEm\":200",""));
+      editado=Estado.fundir(editado,remotoVelho);
+      JSONObject sc=editado.acharEstoque("Suco em pó");
+      eq(Integer.parseInt(ed[0]),sc.optInt("meta"),
+        "edicao explicita meta "+ed[0]+" ciclo "+ciclo);
+      eq(Integer.parseInt(ed[1]),sc.optInt("minimo"),
+        "edicao explicita minimo "+ed[1]+" ciclo "+ciclo);
+      eq(14,Estado.temTotalEstoque(sc),
+        "edicao explicita tem 14 ciclo "+ciclo); } }
   System.out.println(ok+" passaram, "+falhas+" falharam"); if(falhas>0)System.exit(1);
  } }

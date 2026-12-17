@@ -1,6 +1,6 @@
 // Testes do parser NFC-e do Worker (fixture sanitizada, sem dados pessoais).
 import { readFileSync } from "node:fs";
-import worker, { parseNfce, chaveValida, itemMarcaDaNota, urlsConsulta, classificarHtml, eanValido, produtoDaBase, produtoDaLoja, produtoDoMercadoLivre, tamanhoDoNome, fundirEstadoServidor } from "../backend/worker.js";
+import worker, { parseNfce, chaveValida, itemMarcaDaNota, urlsConsulta, classificarHtml, eanValido, produtoDaBase, produtoDaLoja, produtoDoMercadoLivre, tamanhoDoNome, fundirEstadoServidor, tipoProduto, mesmoProduto } from "../backend/worker.js";
 
 let ok = 0, falhas = 0;
 const eq = (esp, obt, nome) => {
@@ -309,6 +309,259 @@ eq("1,2 L", tamanhoDoNome("Amaciante 1,2L"), "worker tamanho do nome");
     {estoque:[{nome:"Atum sólido",tem:1,atualizadoEm:100,variantes:[{marca:"Robinson Crusoe",tem:1,atualizadoEm:100}]}]},
     {estoque:[{nome:"Atum",tem:1,atualizadoEm:200,variantes:[{marca:"Robinson Crusoe",tem:1,atualizadoEm:200}]}]});
   eq(1,f.estoque.length,"worker atum canonico um so");
+}
+// ---------- regra unica do produto (Su, 17/12/2026) ----------
+// mesmos casos espelhados no teste do CLI
+eq("atum", tipoProduto("Atum sólido", "Robinson Crusoe").tipo,
+   "worker regra atum solido tipo atum");
+eq(true, mesmoProduto(
+    {nome:"Atum sólido", marca:"Robinson Crusoe"},
+    {nome:"Atum", marca:"Gomes da Costa"}),
+   "worker regra atum marcas diferentes mesmo produto");
+eq("requeijao", tipoProduto("Requeijão cremoso", "Vigor").tipo,
+   "worker regra requeijao cremoso");
+eq("tempero", tipoProduto("Tempero Sazón nordeste", "Ajinomoto").tipo,
+   "worker regra tempero sazon");
+eq("molho de tomate", tipoProduto("Molho tradicional", "Quero").tipo,
+   "worker regra molho tradicional");
+eq(["suco em po", "guaraná"],
+   [tipoProduto("Refresco em pó guanana", "Tang").tipo,
+    tipoProduto("Refresco em pó guanana", "Tang").sabor],
+   "worker regra suco em po sabor separado");
+eq(false, mesmoProduto(
+    {nome:"Suco em pó", sabor:"limão", marca:"Tang"},
+    {nome:"Suco em pó", sabor:"guaraná", marca:"Tang"}),
+   "worker regra sabores diferentes nao sao o mesmo");
+eq(true, mesmoProduto(
+    {nome:"Óleo", marca:"Vitaliv"},
+    {nome:"Óleo de soja", marca:"Soya"}),
+   "worker regra oleo duas marcas mesmo tipo");
+eq(false, mesmoProduto(
+    {nome:"Óleo composto", marca:"Dom Pedro"},
+    {nome:"Óleo de soja", marca:"Soya"}),
+   "worker regra oleo composto nao funde com oleo de soja");
+eq(false, mesmoProduto(
+    {nome:"Amaciante", marca:"Downy", tamanhoEmbalagem:"500 ml"},
+    {nome:"Amaciante", marca:"Comfort", tamanhoEmbalagem:"1,2 L"}),
+   "worker regra amaciante 500ml x 1,2L nao compara");
+eq(true, mesmoProduto(
+    {nome:"Amaciante", marca:"Downy", tamanhoEmbalagem:"500 ml"},
+    {nome:"Amaciante", marca:"Comfort", tamanhoEmbalagem:"500 ml"}),
+   "worker regra amaciante mesmo tamanho outra marca compara");
+eq(false, mesmoProduto(
+    {nome:"Amaciante", marca:"Downy", tamanhoEmbalagem:"500 ml"},
+    {nome:"Amaciante", marca:"Downy"}),
+   "worker regra um com tamanho outro sem nao e o mesmo");
+eq(true, mesmoProduto(
+    {nome:"Amaciante", marca:"Downy", tamanhoEmbalagem:"500 ml",
+     codigoNota:"1274805"},
+    {nome:"Amaciante", marca:"Downy", codigoNota:"1274805"},
+    {comparativo:true}),
+   "worker regra comparativo codigo nota ja existente casa");
+eq(true, mesmoProduto(
+    {nome:"Papel higiênico", tamanhoEmbalagem:"12 un"},
+    {nome:"Papel higiênico ultra folhas", tamanhoEmbalagem:"12 rolos"}),
+   "worker regra papel 12 un = 12 rolos");
+// fusao: oleo duas marcas um recipiente, composto separado
+{
+  const f = fundirEstadoServidor(
+    {estoque:[
+      {nome:"Óleo", meta:2, minimo:1, atualizadoEm:100,
+       marcaPreferida:"Vitaliv",
+       variantes:[{marca:"Vitaliv", tem:2, atualizadoEm:100}]},
+      {nome:"Óleo composto", meta:1, atualizadoEm:100,
+       marcaPreferida:"Dom Pedro",
+       variantes:[{marca:"Dom Pedro", tem:2, atualizadoEm:100}]}]},
+    {estoque:[
+      {nome:"Óleo de soja", meta:2, atualizadoEm:200,
+       marcaPreferida:"Soya",
+       variantes:[{marca:"Soya", tem:2, atualizadoEm:200,
+                   tamanhoEmbalagem:"900 ml"}]}]});
+  eq(2, f.estoque.filter((i) => !i.excluido).length,
+     "worker regra oleo um recipiente + composto separado");
+  const oleo = f.estoque.find((i) => i.nome.startsWith("Óleo de")
+    || i.nome === "Óleo");
+  eq(4, oleo.tem, "worker regra oleo total das duas marcas");
+  eq(2, oleo.variantes.filter((v) => !v.excluido).length,
+     "worker regra oleo variantes por marca");
+}
+// fusao: EAN marca nova entra no tipo existente, sem item novo
+{
+  const f = fundirEstadoServidor(
+    {estoque:[{nome:"Molho de tomate", meta:10, minimo:3, atualizadoEm:100,
+       marcaPreferida:"Predilecta",
+       variantes:[{marca:"Predilecta", tem:16, atualizadoEm:100,
+                   tamanhoEmbalagem:"300 g"}]}]},
+    {estoque:[{nome:"Molho de tomate tradicional stella doro sache 300g",
+       atualizadoEm:200, marcaPreferida:"Stella Doro",
+       variantes:[{marca:"Stella Doro", tem:1, atualizadoEm:200,
+                   tamanhoEmbalagem:"300 g",
+                   codigoBarras:"7898930142197"}]}]});
+  eq(1, f.estoque.filter((i) => !i.excluido).length,
+     "worker regra ean marca nova sem item novo");
+  eq(17, f.estoque[0].tem, "worker regra ean marca nova total preservado");
+  const stella = f.estoque[0].variantes.find((v) => v.marca === "Stella Doro");
+  eq("7898930142197", stella.codigoBarras,
+     "worker regra ean na variante certa");
+  const pred = f.estoque[0].variantes.find((v) => v.marca === "Predilecta");
+  eq(undefined, pred.codigoBarras, "worker regra ean nao vaza pra outra marca");
+}
+// mesmo EAN em dois lugares (lista ids diferentes) nao duplica
+{
+  const f = fundirEstadoServidor(
+    {itens:[{id:"a", nome:"Molho tradicional", qtd:1, atualizadoEm:100,
+             marcaPreferida:"Stella Doro",
+             codigoBarras:"7898930142197"}]},
+    {itens:[{id:"b", nome:"Molho de tomate", qtd:1, atualizadoEm:200,
+             marcaPreferida:"Stella Doro", tamanhoEmbalagem:"300 g",
+             codigoBarras:"7898930142197"}]});
+  eq(1, f.itens.filter((i) => !i.excluido).length,
+     "worker regra mesmo ean dois lugares um item so");
+}
+// amaciante 500 e 1,2: variantes no mesmo recipiente, produto estrito nao
+{
+  const f = fundirEstadoServidor(
+    {estoque:[{nome:"Amaciante", meta:1, atualizadoEm:100,
+       marcaPreferida:"Downy",
+       variantes:[{marca:"Downy", tem:1, atualizadoEm:100,
+                   tamanhoEmbalagem:"500 ml"}]}]},
+    {estoque:[{nome:"Amaciante", meta:1, atualizadoEm:200,
+       marcaPreferida:"Comfort",
+       variantes:[{marca:"Comfort", tem:1, atualizadoEm:200,
+                   tamanhoEmbalagem:"1,2 L"}]}]});
+  eq(1, f.estoque.filter((i) => !i.excluido).length,
+     "worker regra amaciante um recipiente");
+  eq(2, f.estoque[0].variantes.filter((v) => !v.excluido).length,
+     "worker regra amaciante variantes por tamanho");
+  eq(2, f.estoque[0].tem, "worker regra amaciante total preservado");
+}
+// suco duplicado por sabor nao infla nem apaga sabor
+{
+  const f = fundirEstadoServidor(
+    {estoque:[{nome:"Suco em pó", meta:15, atualizadoEm:200,
+       variantes:[
+         {marca:"Tang", sabor:"uva", tem:2, atualizadoEm:200},
+         {marca:"Tang", sabor:"limão", tem:3, atualizadoEm:200}]}]},
+    {estoque:[
+      {nome:"Suco uva", meta:3, atualizadoEm:100, marcaPreferida:"Tang",
+       variantes:[{marca:"Tang", tem:3, atualizadoEm:100}]},
+      {nome:"Suco limão", meta:3, atualizadoEm:100, marcaPreferida:"Tang",
+       variantes:[{marca:"Tang", tem:3, atualizadoEm:100}]}]});
+  eq(1, f.estoque.filter((i) => !i.excluido).length,
+     "worker regra suco sabores um recipiente");
+  eq(5, f.estoque[0].tem, "worker regra suco duplicado nao infla");
+}
+// regressao 17/12/2026: remoto antigo nao ressuscita duplicado
+// nem derruba meta do tipo; sabores distintos somam meta
+{
+  const mkSabor = (nome, ts = 100) => ({nome, meta: 3, minimo: 1,
+    atualizadoEm: ts, marcaPreferida: "Tang",
+    variantes: [{marca: "Tang", tem: 3, atualizadoEm: ts}]});
+  const f = fundirEstadoServidor(
+    {estoque: [
+      {id: "acucar-ref", nome: "Açúcar refinado", meta: 4, minimo: 1,
+       atualizadoEm: 200, marcaPreferida: "Assaí Chef",
+       variantes: [{marca: "Assaí Chef", tem: 3, atualizadoEm: 200}]},
+      {id: "acucar", nome: "Açúcar", meta: 3, excluido: true,
+       atualizadoEm: 200, marcaPreferida: "Assaí Chef",
+       variantes: [{marca: "Assaí Chef", tem: 0, atualizadoEm: 200}]},
+      {id: "suco-po", nome: "Suco em pó", meta: 15, minimo: 4,
+       atualizadoEm: 200,
+       variantes: [{marca: "Tang", sabor: "limão", tem: 3,
+                    atualizadoEm: 200},
+                   {marca: "Tang", sabor: "uva", tem: 2,
+                    atualizadoEm: 200}]}]},
+    {estoque: [
+      {id: "acucar", nome: "Açúcar", meta: 3, atualizadoEm: 100,
+       marcaPreferida: "Assaí Chef",
+       variantes: [{marca: "Assaí Chef", tem: 3, atualizadoEm: 100}]},
+      mkSabor("Suco limão", 300), mkSabor("Suco uva", 100)]});
+  const ativos = f.estoque.filter((i) => !i.excluido);
+  eq(2, ativos.length, "worker fusao remoto duplicado sem ressuscitar");
+  eq(3, ativos.find((i) => i.nome.includes("Açúcar")).tem,
+     "worker fusao duplicado exato sem dobrar");
+  const suco = ativos.find((i) => i.nome === "Suco em pó");
+  eq(15, suco.meta, "worker meta do tipo preservada");
+  eq(4, suco.minimo, "worker minimo do tipo preservado");
+  eq(5, suco.tem, "worker sabor duplicado sem inflar");
+  const soma = fundirEstadoServidor(
+    {estoque: [mkSabor("Suco limão"), mkSabor("Suco guaraná")]},
+    {estoque: [mkSabor("Suco uva")]});
+  eq(9, soma.estoque[0].meta, "worker sabores distintos somam meta");
+  eq(3, soma.estoque[0].minimo, "worker sabores distintos somam minimo");
+  const mesmo = fundirEstadoServidor(
+    {estoque: [mkSabor("Suco limão")]}, {estoque: [mkSabor("Suco limão")]});
+  eq(3, mesmo.estoque[0].meta, "worker mesmo sabor meta max sem dobrar");
+  const lap = fundirEstadoServidor(
+    {estoque: [{nome: "Açúcar", meta: 3, excluido: true,
+                atualizadoEm: 300,
+                variantes: [{marca: "Assaí Chef", tem: 0,
+                             atualizadoEm: 300}]},
+               {nome: "Suco Tang limão", meta: 3, excluido: true,
+                atualizadoEm: 300, marcaPreferida: "Tang",
+                variantes: [{marca: "Tang", tem: 3,
+                             atualizadoEm: 300}]}]},
+    {estoque: [{nome: "Açúcar refinado", meta: 4, minimo: 1,
+                atualizadoEm: 100,
+                variantes: [{marca: "Assaí Chef", tem: 3,
+                             atualizadoEm: 100}]},
+               {nome: "Suco em pó", meta: 15, minimo: 4,
+                atualizadoEm: 100,
+                variantes: [{marca: "Tang", sabor: "limão", tem: 3,
+                             atualizadoEm: 100}]}]});
+  eq(["Suco em pó"],
+     lap.estoque.filter((i) => !i.excluido).map((i) => i.nome),
+     "worker lapide tipo mata antigo, lapide sabor nao mata recipiente");
+}
+
+// regressao 17/12/2026 (pos-dedup, estado real): recipiente com o
+// MESMO id do duplicado de sabor e lapides de sabor meta3; meta
+// virava soma dos sabores (6/15 -> 9 -> 6). Edicao explicita mais
+// nova do recipiente vence (inclusive baixar), ciclo estavel.
+{
+  const mkSaborId = (nome, id, ts = 100) => ({id, nome, meta: 3,
+    minimo: 1, atualizadoEm: ts, marcaPreferida: "Tang",
+    variantes: [{marca: "Tang", tem: 3, atualizadoEm: ts}]});
+  const estadoReal = (meta = 6, minimo = 2, ts = 200, carimbo) => {
+    const cont = {id: "suco-limao", nome: "Suco em pó", meta, minimo,
+      atualizadoEm: ts,
+      variantes: [["limão", 3], ["guaraná", 3], ["uva", 3],
+        ["baunilha e limão", 3], ["maracujá", 2]].map(([sabor, tem]) =>
+        ({marca: "Tang", sabor, tem, atualizadoEm: ts}))};
+    if (carimbo) cont.metaAtualizadoEm = carimbo;
+    return {estoque: [cont,
+      mkSaborId("Suco limão", "suco-limao"),
+      mkSaborId("Suco guaraná", "suco-guarana"),
+      mkSaborId("Suco uva", "suco-uva"),
+      {nome: "Suco Tang limão", meta: 3, excluido: true,
+       atualizadoEm: 300, marcaPreferida: "Tang",
+       variantes: [{marca: "Tang", tem: 3, atualizadoEm: 300}]}]};
+  };
+  const sucoAtivo = (e) => e.estoque.filter((i) => !i.excluido);
+  let servidor = estadoReal();
+  for (let ciclo = 0; ciclo < 3; ciclo++) {
+    servidor = fundirEstadoServidor(servidor, estadoReal());
+    const ativos = sucoAtivo(servidor);
+    eq(1, ativos.length, `worker ciclo real um recipiente ${ciclo}`);
+    eq([6, 2, 14], [ativos[0].meta, ativos[0].minimo, ativos[0].tem],
+       `worker ciclo real meta estavel ${ciclo}`);
+  }
+  for (const [meta, minimo] of [[15, 4], [10, 2]]) {
+    let srv = estadoReal(15, 4, 200);
+    for (let ciclo = 0; ciclo < 3; ciclo++) {
+      srv = fundirEstadoServidor(srv,
+        estadoReal(meta, minimo, 500, 500));
+      const ativos = sucoAtivo(srv);
+      eq([meta, minimo, 14],
+         [ativos[0].meta, ativos[0].minimo, ativos[0].tem],
+         `worker edicao explicita ${meta}/${minimo} ciclo ${ciclo}`);
+      // remoto antigo volta (duplicados/lapides meta3)
+      srv = fundirEstadoServidor(estadoReal(15, 4, 200), srv);
+      const depois = sucoAtivo(srv);
+      eq([meta, minimo], [depois[0].meta, depois[0].minimo],
+         `worker remoto antigo nao derruba ${meta}/${minimo} ${ciclo}`);
+    }
+  }
 }
 console.log(`${ok} passaram, ${falhas} falharam`);
 process.exit(falhas ? 1 : 0);

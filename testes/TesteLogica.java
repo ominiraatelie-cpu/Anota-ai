@@ -19,7 +19,7 @@ public class TesteLogica{ static int ok=0,falhas=0;
   c=Logica.interpretar("Muse, 800 gramas de carne a 39,90 o quilo");
   eq(800,c.pesoGramas,"carne gramas"); eq(3192L,c.subtotal(),"carne subtotal"); eq("Carne",c.nome,"carne nome");
   c=Logica.interpretar("Muse, infiltrado: um requeijão por 14,90");
-  eq(true,c.infiltrado,"infiltrado flag"); eq("Requeijao",c.nome,"infiltrado nome"); eq(1490L,c.precoUnit,"infiltrado preco");
+  eq(true,c.infiltrado,"infiltrado flag"); eq("Requeijão",c.nome,"infiltrado nome"); eq(1490L,c.precoUnit,"infiltrado preco");
   c=Logica.interpretar("Muse, não tem café"); eq("FALTANTE",c.tipo,"faltante tipo"); eq("Café",c.nome,"faltante nome");
   c=Logica.interpretar("deixa o café pra próxima"); eq("FALTANTE",c.tipo,"deixa tipo"); eq("Café",c.nome,"deixa nome");
   c=Logica.interpretar("dois arroz"); eq("ADICIONAR",c.tipo,"dois arroz tipo"); eq(2,c.qtd,"dois arroz qtd"); eq("Arroz",c.nome,"dois arroz nome");
@@ -886,5 +886,39 @@ public class TesteLogica{ static int ok=0,falhas=0;
     "sabor guanana e guarana");
   eq("MINIMO",Logica.interpretar("mínimo do papel toalha é 1").tipo,"voz minimo");
   eq(1,Logica.interpretar("mínimo do papel toalha é 1").qtd,"voz minimo qtd");
+
+  // ---- mesmo produto (Su 17/12/2026): tipo+tamanho ou EAN ----
+  eq("Atum",Logica.tipoProduto("Atum sólido","Robinson Crusoe"),"tipo atum solido");
+  eq("Atum",Logica.tipoProduto("Atum Robinson Crusoe 170g"),"tipo atum marca no nome");
+  eq("Tempero",Logica.tipoProduto("Tempero Sazón"),"tipo tempero sazon");
+  eq("Tempero nordeste",Logica.tipoProduto("Sazón nordeste"),"tipo sazon nordeste");
+  eq("Requeijão",Logica.tipoProduto("Requeijão cremoso Vigor 200g"),"tipo requeijao cremoso");
+  eq("Molho de tomate",Logica.tipoProduto(
+    "Molho tradicional Stella Doro sachê 300g","Stella Doro"),"tipo molho tradicional");
+  eq("Suco em pó",Logica.tipoProduto("Suco Tang limão"),"tipo suco tang");
+  eq("limão",Logica.saborProduto("Suco Tang limão","Tang"),"sabor suco tang limao");
+  eq("guaraná",Logica.saborProduto("Refresco em pó guaraná",""),"sabor refresco guarana");
+  eq(true,Logica.mesmoProduto("Atum sólido","Robinson Crusoe","","",
+    "Atum","Outra marca","",""),"mesmo atum nomes diferentes");
+  eq(true,Logica.mesmoProduto("Óleo de soja Liza 900ml","","","",
+    "Óleo de soja Soya 900ml","","",""),"mesmo oleo duas marcas 900");
+  eq(false,Logica.mesmoProduto("Óleo composto Dom Pedro 500ml","","","",
+    "Óleo de soja Soya 900ml","","",""),"oleo composto nao e de soja");
+  eq(false,Logica.mesmoProduto("Amaciante Downy 500ml","","","",
+    "Amaciante Downy 1,2L","","",""),"amaciante 500 x 1,2 nao mesmo");
+  eq(false,Logica.mesmoProduto("Amaciante","Downy","500 ml","",
+    "Amaciante","Downy","",""),"um com tamanho outro sem nao mesmo");
+  eq(true,Logica.mesmoProduto("Amaciante","Downy","","",
+    "Amaciante","Ypê","",""),"ambos sem tamanho mesmo");
+  eq(true,Logica.mesmoProduto("Café","Caboclo","500 g","",
+    "Café","Pilão","500 g",""),"cafe marcas diferentes 500 mesmo");
+  eq(false,Logica.mesmoProduto("Café","Caboclo","250 g","",
+    "Café","Pilão","500 g",""),"cafe 250 x 500 nao mesmo");
+  eq(true,Logica.mesmoProduto("Feijão","","","7896584300079",
+    "Feijão carioca","","","7896584300079"),"mesmo ean dois lugares");
+  eq(false,Logica.mesmoProduto("Feijão","","","123",
+    "Arroz","","","123"),"ean invalido nao forca");
+  eq(true,Logica.mesmoProduto("Papel higiênico","","12 rolos","",
+    "Papel higiênico","","16 rolos",""),"papel rolos mesmo tipo");
   System.out.println(ok+" passaram, "+falhas+" falharam"); if(falhas>0)System.exit(1);
  } }

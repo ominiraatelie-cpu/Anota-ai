@@ -390,7 +390,13 @@ public final class Logica {
     ACENTOS.put("oleo","óleo");ACENTOS.put("pao","pão");ACENTOS.put("limao","limão");ACENTOS.put("mamao","mamão");
     ACENTOS.put("maca","maçã");ACENTOS.put("po","pó");ACENTOS.put("maracuja","maracujá");ACENTOS.put("guarana","guaraná"); ACENTOS.put("assai","Assaí"); ACENTOS.put("atacadao","Atacadão");
     ACENTOS.put("mercadinho","mercadinho"); ACENTOS.put("macarrao","macarrão");
-    ACENTOS.put("sazon","sazón"); ACENTOS.put("fuba","fubá"); ACENTOS.put("solido","sólido"); }
+    ACENTOS.put("sazon","sazón"); ACENTOS.put("fuba","fubá"); ACENTOS.put("solido","sólido");
+    ACENTOS.put("requeijao","requeijão"); ACENTOS.put("higienico","higiênico");
+    ACENTOS.put("sanitario","sanitário"); ACENTOS.put("sanitaria","sanitária");
+    ACENTOS.put("agua","água"); ACENTOS.put("algodao","algodão");
+    ACENTOS.put("plastica","plástica"); ACENTOS.put("pessego","pêssego");
+    ACENTOS.put("linguica","linguiça"); ACENTOS.put("pes","pés");
+    ACENTOS.put("guarana","guaraná"); }
   static String capitalizarLocal(String n){ n=limparNome(n).replaceAll("^[:\\s]+","").trim();
     String[] t=n.split(" ");
     for(int i=0;i<t.length;i++){ if(ACENTOS.containsKey(t[i]))t[i]=ACENTOS.get(t[i]);
@@ -415,16 +421,16 @@ public final class Logica {
       s=String.join(" ",t);
       return Character.toUpperCase(s.charAt(0))+s.substring(1); }); }
   static String capitalizar(String n){ return nomePadrao(n); }
-  /** Nome canonico unico (Su 17/12/2026: "Atum / Atum solido" em
-      3 segundos): alias conhecido vira UM item so em toda tela. */
+  /** Nome de exibicao canonico: o TIPO do produto (tipoProduto),
+      com o sabor junto quando e suco em po ("Suco Tang limao" ->
+      "Suco em po limao"), pra exibicao nao perder o sabor. Quem
+      grava nome+sabor separados e a organizacao. */
   public static String nomeCanonico(String n){
-    String x=semAcento(n==null?"":n).trim();
-    if(x.equals("atum solido"))return "Atum";
-    if(x.equals("tempero sazon"))return "Tempero";
-    if(x.equals("requeijao cremoso"))return "Requeijão";
-    // suco em po NAO entra aqui: exibicao sem campo sabor perderia
-    // o sabor; quem renomeia e a organizacao, gravando o sabor
-    return nomePadrao(n==null?"":n); }
+    String tipo=tipoProduto(n==null?"":n,"");
+    if(tipo.isEmpty())return nomePadrao(n==null?"":n);
+    String sabor=saborProduto(n==null?"":n,"");
+    return sabor.isEmpty()||!"suco em po".equals(semAcento(tipo))
+      ?tipo:tipo+" "+sabor; }
 
   // ---------- MARCA (ponto da Su: oscilacao so faz sentido por item+marca) ----------
   /** Marcas conhecidas: chave sem acento (como ela fala / como vem na nota)
@@ -476,14 +482,184 @@ public final class Logica {
     if(m.isEmpty())return n;
     if(semAcento(n).contains(semAcento(m)))return n; // "Tang limao" ja traz a marca
     return n+" · "+m; }
-  /** Chave de referencia item+marca ("cafe|caboclo"); sem marca = so o nome. */
+  /** Chave de referencia tipo+marca ("cafe|caboclo"); sem marca =
+      so o tipo. Nome cru ("Atum solido") cai na chave do tipo. */
   public static String chaveReferencia(String nome,String marca){
     String m=semAcento(marcaPadrao(marca));
-    return semAcento(nomePadrao(nome))+(m.isEmpty()?"":"|"+m); }
+    return semAcento(tipoProduto(nome,marca))+(m.isEmpty()?"":"|"+m); }
   public static String chaveReferencia(String nome,String marca,String tamanhoChave){
     String base=chaveReferencia(nome,marca);
     return tamanhoChave==null||tamanhoChave.isEmpty()?base
       :base+"|"+tamanhoChave; }
+
+  // ---------- MESMO PRODUTO (regra da Su 17/12/2026) ----------
+  // Mesmo produto = mesmo EAN valido OU mesmo TIPO + mesmo TAMANHO.
+  // Marca NAO separa: fica em variante dentro do tipo. Ambos sem
+  // tamanho = mesmo; um com e outro sem = NAO e o mesmo (salvo EAN
+  // igual, ou codigo da nota igual no comparativo). Nada de
+  // tabelinha de alias por produto: o tipo sai generico do nome,
+  // tirando marca conhecida/parametro, tamanho e descritor generico
+  // de embalagem/consistencia (solido, cremoso, tradicional, sache,
+  // pacote, ultra, folhas...). "Oleo composto" continua diferente
+  // de "Oleo de soja": composto/de soja sao do tipo, nao descritor.
+  static final Set<String> DESCRITORES_GENERICOS=new HashSet<>(Arrays.asList(
+    "solido","solida","cremoso","cremosa","tradicional","sache","pacote",
+    "pct","ultra","folha","folhas","dupla","tripla","simples","embalagem",
+    "pouch","caixa","lata","garrafa","pote","vidro","frasco","saco",
+    "bisnaga","tubo","refil","economico","economica","torrado","torrada"));
+  static final Set<String> UNIDADES_TIPO=new HashSet<>(Arrays.asList(
+    "kg","g","gr","mg","ml","l","lt","litro","litros","un","und","unidade",
+    "unidades","rolo","rolos","m","cm","mm"));
+  // subtipo padrao dela: sai da CHAVE do tipo (Acucar = refinado,
+  // Fuba = mimoso, Macarrao = parafuso, Leite = integral, Feijao =
+  // carioca), mas fica no nome de exibicao. Espelha CLI/PC/Worker.
+  static final Set<String> SUBTIPOS_PADRAO=new HashSet<>(Arrays.asList(
+    "refinado","refinada","mimoso","mimosa","parafuso","integral",
+    "int","carioca","nordeste","argentino","argentina","multiuso"));
+  /** Chave de identidade do tipo: tipoProduto sem subtipo padrao
+      e Oleo de soja = Oleo (composto continua outro). */
+  static String chaveTipoProduto(String nome,String marca){
+    String tipo=semAcento(tipoProduto(nome,marca));
+    List<String> toks=new ArrayList<>();
+    for(String t:tipo.split(" "))
+      if(!t.isEmpty()&&!SUBTIPOS_PADRAO.contains(t))toks.add(t);
+    if(toks.equals(Arrays.asList("oleo","de","soja")))
+      return "oleo";
+    return String.join(" ",toks); }
+  static List<String> tokensTipo(String nome){
+    String n=semAcento(nome==null?"":nome).replace("'","")
+      .replaceAll("[^a-z0-9/ ]"," ").replaceAll("\\s+"," ").trim();
+    List<String> out=new ArrayList<>();
+    if(!n.isEmpty())for(String t:n.split(" "))if(!t.isEmpty())out.add(t);
+    return out; }
+  static boolean tokenTamanho(String t){
+    return UNIDADES_TIPO.contains(t)
+      ||t.matches("\\d+(?:[.,]\\d+)?(?:kg|g|gr|mg|ml|l|lt|un|und|m|cm|mm|r)?")
+      ||t.matches("c/\\d+")||t.matches("lv\\d+pg\\d+"); }
+  /** Sabor do suco em po nos tokens ("guanana" e erro da base p/
+      guarana). "" sem sabor conhecido. */
+  static String saborNosTokens(List<String> toks){
+    String n=" "+String.join(" ",toks)+" ";
+    if(n.contains(" baunilha ")||n.contains(" baun "))return "baunilha e limão";
+    if(n.contains(" maracuja "))return "maracujá";
+    if(n.contains(" guarana ")||n.contains(" guanana "))return "guaraná";
+    if(n.contains(" limao "))return "limão";
+    if(n.contains(" uva "))return "uva";
+    return ""; }
+  static boolean ehSucoEmPo(List<String> toks,String marca){
+    boolean suco=toks.contains("suco")||toks.contains("refresco");
+    boolean po=toks.contains("po");
+    String m=semAcento(marcaPadrao(marca==null?"":marca));
+    boolean marcaPo=toks.contains("tang")||toks.contains("mid")
+      ||m.equals("tang")||m.equals("mid");
+    if(suco&&po)return true;
+    if(marcaPo&&(suco||toks.contains("tang")||toks.contains("mid"))
+        &&(!saborNosTokens(toks).isEmpty()||po))return true;
+    return toks.contains("refresco")&&!saborNosTokens(toks).isEmpty(); }
+  /** Marca conhecida escrita no nome, em qualquer posicao
+      ("Tempero Sazon" -> Sazon; "Atum Robinson Crusoe" -> Robinson
+      Crusoe). "" se nenhuma. */
+  public static String marcaNoNome(String nome){
+    List<String> toks=tokensTipo(nome);
+    for(int i=0;i<toks.size();i++)
+      for(int tam=Math.min(3,toks.size()-i);tam>=1;tam--){
+        String cand=String.join(" ",toks.subList(i,i+tam));
+        String marca=MARCAS.get(cand);
+        if(marca!=null&&toks.size()>tam)return marca; }
+    return ""; }
+  /** TIPO do produto, sem marca/tamanho/descritor generico:
+      "Atum solido Robinson Crusoe 170g" -> Atum; "Tempero Sazon" ->
+      Tempero; "Requeijao cremoso Vigor" -> Requeijao; "Molho de
+      tomate tradicional Stella Doro sache 300g" -> Molho de tomate;
+      "Suco Tang limao" -> Suco em po (sabor separado, saborProduto);
+      "Oleo de soja Liza 900ml" -> Oleo de soja; "Oleo composto Dom
+      Pedro" -> Oleo composto (diferente do de soja). */
+  public static String tipoProduto(String nome){ return tipoProduto(nome,""); }
+  public static String tipoProduto(String nome,String marca){
+    List<String> toks=tokensTipo(nome);
+    if(toks.isEmpty())return "";
+    if(ehSucoEmPo(toks,marca))return "Suco em pó";
+    // Sazon sozinho e o tempero dela ("Sazon nordeste" -> Tempero
+    // nordeste, a marca sai e o tipo entra)
+    if(toks.contains("sazon")&&!toks.contains("tempero"))
+      toks.add(0,"tempero");
+    // marca parametro sai onde estiver no nome
+    List<String> marcaToks=tokensTipo(marcaPadrao(marca==null?"":marca));
+    List<String> semMarca=new ArrayList<>();
+    for(int i=0;i<toks.size();i++){
+      if(!marcaToks.isEmpty()&&i+marcaToks.size()<=toks.size()
+          &&toks.subList(i,i+marcaToks.size()).equals(marcaToks)
+          &&toks.size()>marcaToks.size()){
+        i+=marcaToks.size()-1; continue; }
+      semMarca.add(toks.get(i)); }
+    toks=semMarca;
+    // marca conhecida sai em qualquer posicao (nunca esvazia o nome)
+    List<String> limpos=new ArrayList<>();
+    for(int i=0;i<toks.size();i++){
+      String marcaAchada=null; int tamMarca=0;
+      for(int tam=Math.min(3,toks.size()-i);tam>=1;tam--){
+        String cand=String.join(" ",toks.subList(i,i+tam));
+        if(MARCAS.containsKey(cand)){ marcaAchada=cand; tamMarca=tam; break; } }
+      if(marcaAchada!=null){
+        int restantes=0;
+        for(int k=0;k<toks.size();k++)
+          if(k<i||k>=i+tamMarca){
+            String t=toks.get(k);
+            if(!tokenTamanho(t)&&!DESCRITORES_GENERICOS.contains(t))
+              restantes++; }
+        if(restantes>0){ i+=tamMarca-1; continue; } }
+      limpos.add(toks.get(i)); }
+    List<String> tipo=new ArrayList<>();
+    for(String t:limpos)
+      if(!tokenTamanho(t)&&!DESCRITORES_GENERICOS.contains(t))tipo.add(t);
+    if(tipo.isEmpty())return nomePadrao(nome==null?"":nome);
+    String junto=String.join(" ",tipo);
+    // atalho falado dela: molho/pasta/papel sozinhos sao o item dela
+    if(junto.equals("molho"))return "Molho de tomate";
+    if(junto.equals("pasta"))return "Pasta de dente";
+    if(junto.equals("papel"))return "Papel higiênico";
+    return nomePadrao(junto); }
+  /** Sabor separado do tipo (suco em po: limao/guarana/uva... vai
+      pra variante/linha, nao pro nome do tipo). "" fora do suco. */
+  public static String saborProduto(String nome,String marca){
+    List<String> toks=tokensTipo(nome);
+    // sabor conhecido de suco/refresco (mesmo escrito sem "em po",
+    // ex. lapide "Suco de maracuja"): o sabor se guarda; quem decide
+    // se o TIPO e Suco em po e o tipoProduto
+    if(!toks.contains("suco")&&!toks.contains("refresco")
+        &&!toks.contains("tang")&&!toks.contains("mid"))return "";
+    return saborNosTokens(toks); }
+  static String[] tamanhoDeTextoOuChave(String tamanho,String nome){
+    if(tamanho!=null&&tamanho.matches("(volume|massa|emb|un|rolo|m):\\d+")){
+      String[] p=tamanho.split(":");
+      return new String[]{p[0],p[1],"",tamanho}; }
+    String[] t=tamanhoEmbalagem(tamanho==null?"":tamanho);
+    if(tamanhoConhecido(t))return t;
+    return tamanhoEmbalagem(nome==null?"":nome); }
+  /** FUNCAO UNICA de identidade: mesmo EAN valido, ou mesmo tipo +
+      mesmo tamanho (ambos sem tamanho = mesmo; um com e outro sem
+      = nao). Marca nunca separa. Papel higienico/toalha: tamanho e
+      pacote de rolos (conta em rolos), nao separa o tipo. */
+  public static boolean mesmoProduto(String nomeA,String marcaA,
+      String tamanhoA,String eanA,String nomeB,String marcaB,
+      String tamanhoB,String eanB){
+    String ea=soDigitos(eanA), eb=soDigitos(eanB);
+    if(eanValido(ea)&&ea.equals(eb))return true;
+    String tipoA=chaveTipoProduto(nomeA,marcaA);
+    String tipoB=chaveTipoProduto(nomeB,marcaB);
+    if(tipoA.isEmpty()||!tipoA.equals(tipoB))return false;
+    if(tipoA.equals("papel higienico")||tipoA.equals("papel toalha"))
+      return true;
+    String[] ta=tamanhoDeTextoOuChave(tamanhoA,nomeA);
+    String[] tb=tamanhoDeTextoOuChave(tamanhoB,nomeB);
+    boolean ka=tamanhoConhecido(ta), kb=tamanhoConhecido(tb);
+    if(ka&&kb)return mesmoTamanho(ta,tb);
+    return !ka&&!kb; }
+  public static boolean mesmoProduto(String nomeA,String nomeB){
+    return mesmoProduto(nomeA,"","","",nomeB,"","",""); }
+  public static boolean mesmoProduto(String nomeA,String marcaA,
+      String nomeB,String marcaB){
+    return mesmoProduto(nomeA,marcaA,"","",nomeB,marcaB,"",""); }
 
   // ---------- TAMANHO DA EMBALAGEM (Su 16/12/2026: "o de 10 e pouco
   // e de 500 ml e o de 17 e de 1,2 l" + "vc nao pode fazer
@@ -574,7 +750,7 @@ public final class Logica {
     if(n.isEmpty())return new String[]{"",""};
     // "cafe marca pilao" / "cafe da marca pilao": marca explicita, qualquer uma
     Matcher mm=Pattern.compile("^(.+?)\\s+(?:da\\s+)?marca\\s+(.+)$").matcher(n);
-    if(mm.matches())return new String[]{nomePadrao(mm.group(1)),marcaPadrao(mm.group(2))};
+    if(mm.matches())return new String[]{aliasItem(mm.group(1)),marcaPadrao(mm.group(2))};
     String[] t=n.split(" ");
     // marca de 2-3 palavras no fim primeiro ("oleo composto dom pedro")
     for(int tam=Math.min(3,t.length-1);tam>=1;tam--){
@@ -592,46 +768,10 @@ public final class Logica {
   /** Nome limpo vindo da base de codigo de barras: a base devolve a
       descricao crua da embalagem ("Molho de tomate tradicional stella
       doro sache 300g", marca STELLA DORO) e isso entrava como item
-      NOVO duplicado no estoque (Su 16/12/2026). Tira marca, tamanho e
-      embalagem do nome; marca/tamanho moram nos campos deles. */
+      NOVO duplicado no estoque (Su 16/12/2026). E o TIPO do produto:
+      marca/tamanho/embalagem moram nos campos deles. */
   public static String nomeProdutoLimpo(String nome,String marca){
-    String[] toks=ESPACOS.matcher(nome==null?"":nome)
-      .replaceAll(" ").trim().split(" ");
-    String[] marcaToks=semAcento(marcaPadrao(marca==null?"":marca))
-      .trim().split(" ");
-    java.util.List<String> fora=new java.util.ArrayList<>();
-    for(int i=0;i<toks.length;i++){
-      String chave=semAcento(toks[i]).replaceAll("[^a-z0-9/]","");
-      boolean ehMarca=false;
-      if(marcaToks.length>0&&!marcaToks[0].isEmpty()
-          &&i+marcaToks.length<=toks.length){
-        ehMarca=true;
-        for(int j=0;j<marcaToks.length;j++)
-          if(!semAcento(toks[i+j]).replaceAll("[^a-z0-9/]","")
-              .equals(marcaToks[j]))ehMarca=false;
-        if(ehMarca){ i+=marcaToks.length-1; continue; } }
-      if(chave.matches("\\d+(?:[.,]\\d+)?(kg|g|gr|ml|l|un|rolos?|folhas?)?")
-          &&(chave.matches(".*[a-z].*")||i==toks.length-1))continue;
-      if(chave.matches("kg|g|gr|ml|l|un|sache|pacote|pct|embalagem|tradicional"))
-        continue;
-      if(!toks[i].isEmpty())fora.add(toks[i]); }
-    // marca conhecida no fim tambem sai
-    String[] em=extrairMarca(String.join(" ",fora));
-    String limpo=!em[1].isEmpty()&&!em[0].isEmpty()?em[0]
-      :String.join(" ",fora);
-    String chaveLimpo=semAcento(limpo);
-    if(chaveLimpo.equals("molho")||chaveLimpo.startsWith("molho de tomate"))
-      return "Molho de tomate";
-    // base leu "Refresco em po guanana" (Tang): e o Suco em po dela,
-    // sabor guaraná dentro (Su 16/12/2026)
-    if(chaveLimpo.startsWith("refresco em po")
-        ||chaveLimpo.startsWith("suco em po"))
-      return "Suco em pó";
-    // base leu "Requeijao cremoso": e o Requeijao dela, nao item
-    // novo duplicado (Su 16/12/2026)
-    if(chaveLimpo.startsWith("requeijao"))return "Requeijão";
-    if(chaveLimpo.startsWith("atum"))return "Atum";
-    return nomeCanonico(limpo); }
+    return tipoProduto(nome,marca); }
   /** Sabor do suco em po no nome cru da base ("guanana" e erro da
       base p/ guaraná). "" se nao e suco em po / sem sabor conhecido. */
   public static String saborSucoEmPo(String nome){
@@ -648,14 +788,14 @@ public final class Logica {
     if(n.contains(" uva"))return "uva";
     return ""; }
   /** Apelido falado -> item da lista dela ("molho" -> "Molho de tomate"). */
+  /** Apelido falado -> tipo do item dela ("molho" -> "Molho de
+      tomate", "atum solido" -> Atum). Suco em po mantem o nome
+      falado ("Tang limao"): o sabor mora no nome ate a organizacao
+      separar; a identidade (mesmoProduto) ja junta no tipo. */
   static String aliasItem(String n){
-    if(n.equals("molho"))return "Molho de tomate";
-    if(n.equals("pasta"))return "Pasta de dente";
-    if(n.equals("papel"))return "Papel higiênico";
-    if(n.equals("atum solido"))return "Atum";
-    if(n.equals("tempero sazon"))return "Tempero";
-    if(n.equals("requeijao cremoso"))return "Requeijão";
-    return nomePadrao(n); }
+    String tipo=tipoProduto(n,"");
+    if("Suco em pó".equals(tipo))return nomePadrao(n);
+    return tipo.isEmpty()?nomePadrao(n):tipo; }
   /** Descricao da nota NFC-e -> {item, marca}. So marca que a descricao
       diz com seguranca; truncamento incerto (TIX, ROBS, KITCHEN) fica sem
       marca em vez de inventar. */
@@ -780,8 +920,15 @@ public final class Logica {
     String pct=String.format(java.util.Locale.ROOT,"%.1f",Math.abs(variacaoPercentual(atual,referencia))).replace(".",",");
     return dif<0 ? nome+" "+fmt(atual)+" — última vez "+fmt(referencia)+", caiu "+fmt(-dif)+" ("+pct+"%) \uD83C\uDF89"
                  : nome+" "+fmt(atual)+" — última vez "+fmt(referencia)+", subiu "+fmt(dif)+" ("+pct+"%) \u26A0"; }
-  public static boolean mesmoItem(String a,String b){ String x=semAcento(a).trim(),y=semAcento(b).trim();
-    return x.equals(y)||x.contains(y)||y.contains(x); }
+  /** Mesmo item falado/casamento frouxo: mesmoProduto, ou um tipo
+      e comeco do outro ("sabao" x "Sabao em po", "oleo" x "Oleo de
+      soja"). Identidade estrita (dedup/comparativo) e mesmoProduto. */
+  public static boolean mesmoItem(String a,String b){
+    if(mesmoProduto(a,b))return true;
+    String x=semAcento(tipoProduto(a==null?"":a,""));
+    String y=semAcento(tipoProduto(b==null?"":b,""));
+    return !x.isEmpty()&&!y.isEmpty()
+      &&(x.startsWith(y+" ")||y.startsWith(x+" ")); }
   public static String categoriaSugerida(String nome){ String n=semAcento(nome);
     if(n.matches(".*\\b(detergente|sabao|amaciante|papel|sabonete|pasta de dente|desinfetante|alvejante|esponja|shampoo|condicionador|bloco sanitario)\\b.*"))return "Limpeza e higiene";
     if(n.matches(".*\\b(queijo|mussarela|presunto|manteiga|margarina|requeijao|iogurte|creme de leite|leite condensado|leite|ovo|ovos|frango|carne|peixe|linguica|salsicha|bacon)\\b.*"))return "Frios";

@@ -73,23 +73,113 @@ function semAcento(s) {
   return (s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 }
 const MARCAS = {
-  "assai chef": "Assaí Chef", "dom pedro": "Dom Pedro", "d pedro": "Dom Pedro",
-  "oral b": "Oral-B", "3 coracoes": "3 Corações", "hellmanns": "Hellmann's",
-  "caboclo": "Caboclo", "caboc": "Caboclo", "pilao": "Pilão", "melitta": "Melitta",
-  "camil": "Camil", "predilecta": "Predilecta", "predilect": "Predilecta",
-  "heinz": "Heinz", "downy": "Downy", "vigor": "Vigor", "yoki": "Yoki",
-  "panco": "Panco", "albany": "Albany", "limpol": "Limpol", "vitaliv": "Vitaliv",
-  "ipanema": "Ipanema", "saboroso": "Saboroso", "hyris": "Hyris", "lipex": "Lipex",
-  "mid": "Mid", "tang": "Tang", "sazon": "Sazón", "qualy": "Qualy",
-  "supreme": "Supreme", "nestle": "Nestlé", "italac": "Italac",
-  "piracanjuba": "Piracanjuba", "sadia": "Sadia", "perdigao": "Perdigão",
-  "seara": "Seara", "knorr": "Knorr", "maggi": "Maggi", "renata": "Renata",
-  "adria": "Adria", "ype": "Ypê", "omo": "Omo", "ariel": "Ariel",
-  "tixan": "Tixan", "comfort": "Comfort", "colgate": "Colgate",
-  "sorriso": "Sorriso", "liza": "Liza", "soya": "Soya", "coqueiro": "Coqueiro",
-  "fugini": "Fugini", "elefante": "Elefante", "assai": "Assaí",
-  "atacadao": "Atacadão", "carrefour": "Carrefour", "familiar": "Familiar",
-  "assim": "Assim", "suprema": "Suprema", "alvejapro": "AlvejaPro",
+  "assai chef": "Assaí Chef",
+  "dom pedro": "Dom Pedro",
+  "d pedro": "Dom Pedro",
+  "oral b": "Oral-B",
+  "3 coracoes": "3 Corações",
+  "tres coracoes": "3 Corações",
+  "hellmanns": "Hellmann's",
+  "gomes da costa": "Gomes da Costa",
+  "robinson crusoe": "Robinson Crusoe",
+  "tio joao": "Tio João",
+  "prato fino": "Prato Fino",
+  "broto legal": "Broto Legal",
+  "dona benta": "Dona Benta",
+  "close up": "Close-Up",
+  "caboclo": "Caboclo",
+  "caboc": "Caboclo",
+  "pilao": "Pilão",
+  "melitta": "Melitta",
+  "camil": "Camil",
+  "predilecta": "Predilecta",
+  "predilect": "Predilecta",
+  "predileta": "Predilecta",
+  "heinz": "Heinz",
+  "downy": "Downy",
+  "vigor": "Vigor",
+  "yoki": "Yoki",
+  "panco": "Panco",
+  "albany": "Albany",
+  "limpol": "Limpol",
+  "vitaliv": "Vitaliv",
+  "ipanema": "Ipanema",
+  "saboroso": "Saboroso",
+  "hyris": "Hyris",
+  "lipex": "Lipex",
+  "mid": "Mid",
+  "tang": "Tang",
+  "sazon": "Sazón",
+  "qualy": "Qualy",
+  "supreme": "Supreme",
+  "nestle": "Nestlé",
+  "italac": "Italac",
+  "piracanjuba": "Piracanjuba",
+  "elege": "Elegê",
+  "sadia": "Sadia",
+  "perdigao": "Perdigão",
+  "seara": "Seara",
+  "aurora": "Aurora",
+  "friboi": "Friboi",
+  "swift": "Swift",
+  "knorr": "Knorr",
+  "maggi": "Maggi",
+  "ajinomoto": "Ajinomoto",
+  "renata": "Renata",
+  "adria": "Adria",
+  "urbano": "Urbano",
+  "kicaldo": "Kicaldo",
+  "ype": "Ypê",
+  "omo": "Omo",
+  "ariel": "Ariel",
+  "brilhante": "Brilhante",
+  "tixan": "Tixan",
+  "comfort": "Comfort",
+  "fofo": "Fofo",
+  "neve": "Neve",
+  "personal": "Personal",
+  "palmolive": "Palmolive",
+  "dove": "Dove",
+  "nivea": "Nivea",
+  "colgate": "Colgate",
+  "sorriso": "Sorriso",
+  "liza": "Liza",
+  "soya": "Soya",
+  "concordia": "Concórdia",
+  "coqueiro": "Coqueiro",
+  "fugini": "Fugini",
+  "elefante": "Elefante",
+  "hemmer": "Hemmer",
+  "oderich": "Oderich",
+  "assai": "Assaí",
+  "atacadao": "Atacadão",
+  "carrefour": "Carrefour",
+  "familiar": "Familiar",
+  "assim": "Assim",
+  "suprema": "Suprema",
+  "alvejapro": "AlvejaPro",
+  "itam": "Itambé",
+  "aur": "Aurora",
+  "stella doro": "Stella Doro",
+  "sol": "Sol",
+  "galo": "Galo",
+  "quero": "Quero",
+  "scott": "Scott",
+  "itambe": "Itambé",
+  "batavo": "Batavo",
+  "frimesa": "Frimesa",
+  "marilan": "Marilan",
+  "lider": "Líder",
+  "caravelas": "Caravelas",
+  "delicia": "Delícia",
+  "seda": "Seda",
+  "johnson": "Johnson",
+  "parmalat": "Parmalat",
+  "danone": "Danone",
+  "tirol": "Tirol",
+  "kitchen": "Kitchen",
+  "vitale": "Vitale",
+  "hidramais": "Hidramais"
 };
 const REGRAS_NOTA = [
   [" suc aur int", "Suco de uva integral", "Aurora"],
@@ -506,33 +596,317 @@ export function eanValido(codigo) {
     soma += (+c[i]) * ((c.length - i) % 2 === 0 ? 3 : 1);
   return (10 - (soma % 10)) % 10 === +c[c.length - 1];
 }
-export function nomeProdutoLimpo(nome, marca) {
-  const semAcento = (s) => String(s || "").toLowerCase()
-    .normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-  const toks = String(nome || "").replace(/\s+/g, " ").trim().split(" ");
-  const marcaToks = semAcento(marca).trim().split(" ");
-  const fora = [];
-  for (let i = 0; i < toks.length; i++) {
-    const chave = semAcento(toks[i]).replace(/[^a-z0-9/]/g, "");
-    if (marcaToks[0] && i + marcaToks.length <= toks.length &&
-        marcaToks.every((m, j) =>
-          semAcento(toks[i+j]).replace(/[^a-z0-9/]/g, "") === m)) {
-      i += marcaToks.length - 1; continue; }
-    if (/^\d+(?:[.,]\d+)?(kg|g|gr|ml|l|un|rolos?|folhas?)?$/.test(chave) &&
-        (/[a-z]/.test(chave) || i === toks.length - 1)) continue;
-    if (/^(kg|g|gr|ml|l|un|sache|pacote|pct|embalagem|tradicional)$/.test(chave))
-      continue;
-    if (toks[i]) fora.push(toks[i]);
+// ---------- REGRA UNICA DO PRODUTO (Su, 17/12/2026) ----------
+// Mesmo produto = mesmo EAN valido OU mesmo tipo+tamanho (os dois
+// sem tamanho = mesmo; um com e outro sem = nao, salvo EAN/codigo
+// da nota ja existente no comparativo). Marca nao separa: e variante
+// dentro do tipo (estoque agrupa pelo tipo, meta/minimo do tipo;
+// sabor e tamanho ficam na variante). Comparativo e tipo x tipo no
+// mesmo tamanho, qualquer marca, sem preco por litro/kg.
+// Fonte unica inviavel: CLI (Python), Worker (JS), PC (HTML/JS) e
+// Java sao runtimes distintos; a regra e ESPELHADA exata nos tres
+// arquivos daqui (tipo_produto/mesmo_produto, tipoProduto/
+// mesmoProduto) com os mesmos casos nos testes CLI/Worker.
+const ACENTOS = {cafe:"café",feijao:"feijão",sabao:"sabão",acucar:"açúcar",
+  oleo:"óleo",pao:"pão",limao:"limão",mamao:"mamão",maca:"maçã",po:"pó",
+  maracuja:"maracujá",guarana:"guaraná",assai:"Assaí",atacadao:"Atacadão",
+  macarrao:"macarrão",sazon:"sazón",fuba:"fubá",solido:"sólido",
+  requeijao:"requeijão",higienico:"higiênico",sanitario:"sanitário",
+  algodao:"algodão",pes:"pés",agua:"água",linguica:"linguiça"};
+function nomePadrao(n) {
+  n = String(n || "").replace(/\s+/g, " ").trim();
+  if (!n) return n;
+  const toks = n.split(" ").map((t) => {
+    const chave = semAcento(t);
+    return ACENTOS[chave] && (t === t.toLowerCase() || t === t.toUpperCase())
+      ? ACENTOS[chave] : t;
+  });
+  n = toks.join(" ");
+  return n[0].toUpperCase() + n.slice(1);
+}
+function marcaPadrao(m) {
+  m = String(m || "").replace(/\s+/g, " ").trim();
+  if (!m) return "";
+  return MARCAS[semAcento(m)] || nomePadrao(m);
+}
+function fmtQtdTam(v) {
+  return Number.isInteger(v) ? String(v)
+    : v.toFixed(1).replace(".", ",").replace(/0$/, "").replace(/,$/, "");
+}
+// {dim, base, rotulo, chave}: volume base ml, massa base g,
+// un/rolo/folha/m contagem, emb numero solto. Espelho do CLI.
+function tamanhoEmbalagem(texto) {
+  const vazio = {dim:"", base:0, rotulo:"", chave:""};
+  if (!texto) return vazio;
+  const d = " " + semAcento(texto).replace(/[^a-z0-9/., ]/g, " ")
+    .replace(/\s+/g, " ").trim() + " ";
+  let m = d.match(/(\d+(?:[.,]\d+)?)\s*(kg|ml|litros?|lt|l|gr|g)\b/);
+  if (m) {
+    const valor = parseFloat(m[1].replace(",", ".")), un = m[2];
+    if (["kg","g","gr"].includes(un)) {
+      const g = un === "kg" ? Math.round(valor * 1000) : Math.round(valor);
+      return {dim:"massa", base:g,
+        rotulo: g >= 1000 ? fmtQtdTam(g/1000) + " kg" : g + " g",
+        chave:"massa:" + g};
+    }
+    const ml = un === "ml" ? Math.round(valor) : Math.round(valor * 1000);
+    return {dim:"volume", base:ml,
+      rotulo: ml >= 1000 ? fmtQtdTam(ml/1000) + " L" : ml + " ml",
+      chave:"volume:" + ml};
   }
-  const limpo = fora.join(" ");
-  if (semAcento(limpo) === "molho" ||
-      semAcento(limpo).startsWith("molho de tomate"))
-    return "Molho de tomate";
-  if (semAcento(limpo).startsWith("refresco em po") ||
-      semAcento(limpo).startsWith("suco em po"))
-    return "Suco em pó";
-  if (semAcento(limpo).startsWith("requeijao")) return "Requeijão";
-  return limpo ? limpo[0].toUpperCase() + limpo.slice(1) : limpo;
+  const contagem = (dim, qtd, un) => ({dim, base:qtd,
+    rotulo: qtd + " " + (qtd === 1 && un === "rolos" ? "rolo" : un),
+    chave: dim + ":" + qtd});
+  if ((m = d.match(/\bc\/(\d+)\b/))) return contagem("un", +m[1], "un");
+  if ((m = d.match(/\blv(\d+)pg\d+\b/))) return contagem("un", +m[1], "un");
+  if ((m = d.match(/\b(\d+)\s*(?:rolos?|r)\b/)))
+    return contagem("rolo", +m[1], "rolos");
+  if ((m = d.match(/\b(\d+)\s*folhas?\b/)))
+    return contagem("folha", +m[1], "folhas");
+  if ((m = d.match(/\b(\d+(?:[.,]\d+)?)\s*m\b/))) {
+    const valor = parseFloat(m[1].replace(",", "."));
+    return {dim:"m", base:Math.round(valor * 100),
+      rotulo: fmtQtdTam(valor) + " m", chave:"m:" + Math.round(valor * 100)};
+  }
+  if ((m = d.match(/\b(\d+)\s*(?:un|unidades?)\b/)))
+    return contagem("un", +m[1], "un");
+  if ((m = d.match(/\bc(\d{2,})\b/))) return contagem("un", +m[1], "un");
+  for (const tok of d.trim().split(" "))
+    if (/^\d{2,4}$/.test(tok) && +tok >= 50 && +tok <= 5000)
+      return {dim:"emb", base:+tok, rotulo:tok, chave:"emb:" + tok};
+  return vazio;
+}
+function tamanhosCompativeis(a, b) {
+  return !!(a.dim && b.dim && (a.dim === b.dim
+    || [a.dim, b.dim].sort().join("|") === "rolo|un"
+    || (a.dim === "emb" && ["massa","volume"].includes(b.dim))
+    || (b.dim === "emb" && ["massa","volume"].includes(a.dim))));
+}
+function mesmoTamanho(a, b) {
+  return tamanhosCompativeis(a, b) && a.base === b.base;
+}
+const DESCRITORES_GENERICOS = new Set(["solido","solida","cremoso","cremosa",
+  "tradicional","sache","pacote","pct","embalagem","ultra","folha","folhas",
+  "dupla","duplo","simples","pouch","refil","lata","garrafa","caixa","vidro",
+  "pote","granel"]);
+// Subtipo padrao dela: sai da chave do tipo (Oleo = Oleo de soja,
+// Macarrao = parafuso, Acucar = refinado, Fuba = mimoso, Leite =
+// integral, Feijao = carioca, Tempero Sazon = nordeste), mas fica
+// no nome de exibicao. "composto" NAO entra: Oleo composto e outro.
+const SUBTIPOS_PADRAO = new Set(["refinado","refinada","mimoso","mimosa",
+  "parafuso","integral","int","carioca","nordeste","argentino","argentina",
+  "multiuso"]);
+const UNIDADES_TAMANHO = new Set(["kg","g","gr","ml","l","lt","litro",
+  "litros","un","unidade","unidades","rolo","rolos","folha","folhas","m","r"]);
+function saborExibicao(sabor) {
+  let s = semAcento(sabor || "").trim();
+  s = ({guanana:"guarana", baun:"baunilha e limao",
+        baunilha:"baunilha e limao",
+        "baunilha limao":"baunilha e limao"})[s] || s;
+  return s ? s.split(" ").map((t) => ACENTOS[t] || t).join(" ") : "";
+}
+export function tipoProduto(nome, marca, sabor, tamanho) {
+  marca = marca || ""; sabor = sabor || ""; tamanho = tamanho || "";
+  const bruto = String(nome || "").replace(/\s+/g, " ").trim();
+  const display = bruto ? bruto.split(" ") : [];
+  const fluxo = []; // [token normalizado, indice no display]
+  display.forEach((tok, idx) => {
+    const limpo = semAcento(tok).replace(/'/g, "");
+    for (const parte of limpo.match(/[a-z]+|[0-9]+(?:[.,][0-9]+)?[a-z]*/g) || [])
+      fluxo.push([parte, idx]);
+  });
+  const norms = fluxo.map((f) => f[0]);
+  const fora = new Set(), foraTipo = new Set();
+  let i = 0;
+  while (i < norms.length) {
+    const tok = norms[i];
+    if (tok === "lv" && i + 2 < norms.length
+        && /^[0-9]+pg$/.test(norms[i+1]) && /^\d+$/.test(norms[i+2])) {
+      fora.add(i); fora.add(i+1); fora.add(i+2); i += 3; continue;
+    }
+    if (tok === "c" && i + 1 < norms.length && /^\d+$/.test(norms[i+1])) {
+      fora.add(i); fora.add(i+1); i += 2; continue;
+    }
+    if (/^[0-9]+(?:[.,][0-9]+)?(kg|g|gr|ml|l|lt|un|rolos?|folhas?|m|r)$/.test(tok)) {
+      fora.add(i); i += 1; continue;
+    }
+    if (/^[0-9]+(?:[.,][0-9]+)?$/.test(tok)) {
+      fora.add(i);
+      if (i + 1 < norms.length && UNIDADES_TAMANHO.has(norms[i+1])) {
+        fora.add(i+1); i += 1;
+      }
+      i += 1; continue;
+    }
+    if (UNIDADES_TAMANHO.has(tok) && tok !== "folha" && tok !== "folhas")
+      fora.add(i);
+    i += 1;
+  }
+  // marca conhecida ou a do parametro, em qualquer posicao
+  const marcas = Object.keys(MARCAS).map((k) => k.split(" "))
+    .sort((a, b) => b.length - a.length);
+  const marcaParam = semAcento(marcaPadrao(marca)).trim();
+  if (marcaParam) marcas.unshift(marcaParam.split(" "));
+  let marcaDetectada = "";
+  i = 0;
+  while (i < norms.length) {
+    const achou = marcas.find((seq) => seq.length
+      && seq.every((t, j) => norms[i+j] === t));
+    if (achou) {
+      if (!marcaDetectada)
+        marcaDetectada = MARCAS[achou.join(" ")] || marcaPadrao(marca);
+      for (let j = i; j < i + achou.length; j++) fora.add(j);
+      i += achou.length;
+    } else i += 1;
+  }
+  norms.forEach((tok, j) => {
+    if (DESCRITORES_GENERICOS.has(tok)) fora.add(j);
+    if (SUBTIPOS_PADRAO.has(tok)) foraTipo.add(j);
+    if (tok === "a" && norms[j+1] === "granel") fora.add(j);
+  });
+  for (let j = 0; j + 2 < norms.length; j++)
+    if (norms[j] === "oleo" && norms[j+1] === "de" && norms[j+2] === "soja") {
+      foraTipo.add(j+1); foraTipo.add(j+2);
+    }
+  // suco/refresco em po + sabor (sabor separado, variante)
+  const junto = norms.join(" ");
+  let emPo = junto.includes("suco em po") || junto.includes("refresco em po")
+    || junto.includes("ref em po");
+  const legado = norms.length && !norms.includes("integral") && (
+    ["refresco","ref"].includes(norms[0]) ||
+    (["suco","tang","mid"].includes(norms[0]) &&
+     (norms.includes("tang") || norms.includes("mid")
+      || ["tang","mid"].includes(marcaParam))));
+  emPo = emPo || legado;
+  let saborFinal = saborExibicao(sabor);
+  if (emPo) {
+    const resto = [];
+    norms.forEach((tok, j) => {
+      if (fora.has(j) || ["suco","refresco","ref","em","po","de","tang","mid"]
+          .includes(tok)) {
+        if (!["suco","em","po"].includes(tok)) fora.add(j);
+        return;
+      }
+      resto.push(tok); fora.add(j);
+    });
+    if (!saborFinal && resto.length) saborFinal = saborExibicao(resto.join(" "));
+  }
+  let tipoToks = norms.filter((tok, j) => !fora.has(j) && !foraTipo.has(j));
+  while (tipoToks.length && ["de","da","do","a","com","e"].includes(tipoToks[0]))
+    tipoToks.shift();
+  while (tipoToks.length
+      && ["de","da","do","a","com","e"].includes(tipoToks[tipoToks.length-1]))
+    tipoToks.pop();
+  if (emPo) tipoToks = ["suco","em","po"];
+  else if (tipoToks.join(" ") === "molho") tipoToks = ["molho","de","tomate"];
+  else if (tipoToks.join(" ") === "pasta") tipoToks = ["pasta","de","dente"];
+  else if (tipoToks.join(" ") === "papel") tipoToks = ["papel","higienico"];
+  if (!tipoToks.length)
+    tipoToks = norms.filter((t) => !UNIDADES_TAMANHO.has(t));
+  if (!tipoToks.length) tipoToks = norms;
+  const tipo = tipoToks.join(" ");
+  const idxFora = new Set([...fora].map((j) => fluxo[j][1]));
+  let nomeToks = [];
+  display.forEach((tok, idx) => {
+    if (idxFora.has(idx)) return;
+    let limpo = tok.replace(/^[,.;:()[\]]+|[,.;:()[\]]+$/g, "");
+    if (!limpo) return;
+    if (limpo === limpo.toUpperCase() && /[A-Za-zÀ-ÿ]/.test(limpo))
+      limpo = limpo.toLowerCase();
+    const chave = semAcento(limpo);
+    if (ACENTOS[chave] && limpo.toLowerCase() === chave) {
+      limpo = ACENTOS[chave];
+      if (tok[0] === tok[0].toUpperCase())
+        limpo = limpo[0].toUpperCase() + limpo.slice(1);
+    }
+    nomeToks.push(limpo);
+  });
+  while (nomeToks.length && ["de","da","do","a"].includes(semAcento(nomeToks[0])))
+    nomeToks.shift();
+  while (nomeToks.length
+      && ["de","da","do","a","e"].includes(semAcento(nomeToks[nomeToks.length-1])))
+    nomeToks.pop();
+  let nomeLimpo;
+  if (emPo) nomeLimpo = "Suco em pó";
+  else if (["molho","molho de tomate"]
+      .includes(nomeToks.map(semAcento).join(" ")))
+    nomeLimpo = "Molho de tomate";
+  else if (["pasta","pasta de dente"]
+      .includes(nomeToks.map(semAcento).join(" ")))
+    nomeLimpo = "Pasta de dente";
+  else if (["papel","papel higienico"]
+      .includes(nomeToks.map(semAcento).join(" ")))
+    nomeLimpo = "Papel higiênico";
+  else if (nomeToks.length) {
+    nomeLimpo = nomeToks.join(" ");
+    nomeLimpo = nomeLimpo[0].toUpperCase() + nomeLimpo.slice(1);
+  } else nomeLimpo = nomePadrao(tipo);
+  let tam = tamanho ? tamanhoEmbalagem(tamanho)
+    : {dim:"", base:0, rotulo:"", chave:""};
+  if (!tam.dim) tam = tamanhoEmbalagem(bruto);
+  return {tipo, sabor:saborFinal, nome:nomeLimpo, marca:marcaDetectada,
+    tamanho:tam, tamanhoChave:tam.chave, tamanhoRotulo:tam.rotulo};
+}
+function registroProduto(x) {
+  let nome = "", marca = "", sabor = "", tamanho = "", codigo = "";
+  let eans = [], porPeso = false;
+  if (x && typeof x === "object") {
+    nome = x.nome || x.item || "";
+    marca = x.marca || x.marcaPreferida || "";
+    sabor = x.sabor || "";
+    tamanho = x.tamanhoEmbalagem || x.tamanho || "";
+    if (x.descricaoNota && typeof itemMarcaDaNota === "function") {
+      const daNota = itemMarcaDaNota(x.descricaoNota);
+      if (daNota.item) nome = daNota.item;
+      marca = marca || daNota.marca;
+      tamanho = tamanho || x.descricaoNota;
+    }
+    codigo = String(x.codigoNota || x.codigo || "");
+    eans = [x.codigoBarras];
+    for (const v of x.variantes || [])
+      if (v && !v.excluido) eans.push(v.codigoBarras);
+    porPeso = !!(x.porPeso || x.pesoGramas);
+  } else if (x != null) nome = String(x);
+  let tam = null, tamanhoTxt = "";
+  if (tamanho && typeof tamanho === "object" && tamanho.dim) tam = tamanho;
+  else tamanhoTxt = String(tamanho || "");
+  const t = tipoProduto(nome, marca, sabor, tamanhoTxt);
+  if (!tam) {
+    tam = tamanhoTxt ? tamanhoEmbalagem(tamanhoTxt) : t.tamanho;
+    if (!tam.dim) tam = t.tamanho;
+  }
+  return {tipo:t.tipo, sabor:t.sabor, nome:t.nome, marca:marcaPadrao(marca),
+    tamanho:tam,
+    eans:new Set(eans.filter((e) => e && eanValido(e))
+      .map((e) => String(e).replace(/\D/g, ""))),
+    codigo:codigo.trim(), porPeso};
+}
+export function mesmoProduto(a, b, opcoes) {
+  const comparativo = !!(opcoes && opcoes.comparativo);
+  const estoque = !!(opcoes && opcoes.estoque);
+  const ra = registroProduto(a), rb = registroProduto(b);
+  if (comparativo && ra.porPeso !== rb.porPeso) return false;
+  // sabor diferente separa a variante mesmo se um EAN errado
+  // estiver repetido nos dois (suco limao x guarana, 17/12/2026)
+  if (!estoque && ra.sabor && rb.sabor
+      && semAcento(ra.sabor) !== semAcento(rb.sabor)) return false;
+  if ([...ra.eans].some((e) => rb.eans.has(e)) && ra.tipo === rb.tipo)
+    return true;
+  if (comparativo && ra.codigo && ra.codigo === rb.codigo) return true;
+  if (!ra.tipo || ra.tipo !== rb.tipo) return false;
+  if (estoque) return true;
+  if (semAcento(ra.sabor) !== semAcento(rb.sabor)) return false;
+  const ta = ra.tamanho, tb = rb.tamanho;
+  if (!ta.dim && !tb.dim) return true;
+  if (ta.dim && tb.dim) return mesmoTamanho(ta, tb);
+  return false;
+}
+function mesmoTipoSabor(a, b) {
+  const ra = registroProduto(a), rb = registroProduto(b);
+  return !!ra.tipo && ra.tipo === rb.tipo
+    && semAcento(ra.sabor) === semAcento(rb.sabor);
+}
+export function nomeProdutoLimpo(nome, marca) {
+  return tipoProduto(nome, marca).nome;
 }
 
 export function produtoDaBase(json, fonte) {
@@ -540,20 +914,13 @@ export function produtoDaBase(json, fonte) {
   const pr = json.product;
   const nome = String(pr.product_name_pt || pr.product_name || "").trim();
   if (!nome) return null;
-  const marcaBruta = String(pr.brands || "").split(",")[0].trim();
-  const marca = marcaBruta.toLowerCase() === "stella doro"
-    ? "Stella Doro" : marcaBruta;
-  const tamanho = String(pr.quantity || "").trim();
+  const marca = marcaPadrao(String(pr.brands || "").split(",")[0].trim());
+  const tamanho = String(pr.quantity || "").trim() || tamanhoDoNome(nome);
   return { encontrado: true, nome: nomeProdutoLimpo(nome, marca),
     marca, tamanho, fonte };
 }
 export function tamanhoDoNome(nome) {
-  const m = String(nome || "").match(
-    /(\d+(?:[.,]\d+)?)\s*(kg|g|gr|ml|l|litros?|rolos?|unidades?|un)\b/i);
-  if (!m) return "";
-  const un = m[2].toLowerCase().replace("litros", "L").replace("litro", "L")
-    .replace("gr", "g").replace("unidades", "un").replace("unidade", "un");
-  return m[1] + " " + (un === "l" ? "L" : un);
+  return tamanhoEmbalagem(nome).rotulo;
 }
 // Loja VTEX: array de produtos, items[] = SKUs com ean proprio.
 // So aceita se algum SKU tiver EXATAMENTE o EAN procurado.
@@ -565,7 +932,7 @@ export function produtoDaLoja(json, ean, fonte) {
     if (!item) continue;
     const nomeBruto = String(p.productName || item.nameComplete || "").trim();
     if (!nomeBruto) return null;
-    const marca = String(p.brand || "").trim();
+    const marca = marcaPadrao(String(p.brand || "").trim());
     return { encontrado: true, nome: nomeProdutoLimpo(nomeBruto, marca),
       marca, tamanho: tamanhoDoNome(nomeBruto), fonte };
   }
@@ -581,7 +948,7 @@ export function produtoDoMercadoLivre(json, ean) {
     if (a.id) attrs[a.id] = a.value_name || "";
   const gtin = String(attrs.GTIN || "").replace(/\D/g, "");
   if (gtin && gtin !== ean) return null;
-  const marca = String(attrs.BRAND || "").trim();
+  const marca = marcaPadrao(String(attrs.BRAND || "").trim());
   const tamanho = String(attrs.NET_WEIGHT || attrs.WEIGHT || "").trim()
     || tamanhoDoNome(r.name);
   return { encontrado: true, nome: nomeProdutoLimpo(r.name, marca),
@@ -632,11 +999,12 @@ async function consultarProduto(url, env) {
       "https://api.upcitemdb.com/prod/trial/lookup?upc=" + ean, 6000);
     const item = j && j.items && j.items[0];
     if (!item || !item.title) return null;
+    const marcaUpc = marcaPadrao(String(item.brand || "").trim());
     return { encontrado: true,
-      nome: nomeProdutoLimpo(String(item.title).trim(),
-        String(item.brand || "").trim()),
-      marca: String(item.brand || "").trim(),
-      tamanho: String(item.size || "").trim(), fonte: "UPCitemdb" };
+      nome: nomeProdutoLimpo(String(item.title).trim(), marcaUpc),
+      marca: marcaUpc,
+      tamanho: String(item.size || "").trim()
+        || tamanhoDoNome(String(item.title).trim()), fonte: "UPCitemdb" };
   })());
   // 2a onda: internet de verdade — catalogos publicos de lojas
   // brasileiras (VTEX, busca pelo EAN do SKU) e Mercado Livre.
@@ -702,15 +1070,180 @@ async function pcFinal(env, url) {
 
 // Trava definitiva (Su 16/12/2026, suco em po colapsou 3x): PUT
 // /estado NUNCA sobrescreve cru. Cliente antigo com copia colapsada
-// nao apaga variante/sabor que ja esta no servidor: estoque funde
-// por nome, variantes em uniao por marca+sabor, a versao mais nova
-// de cada variante vence (lapide mais nova tambem vence, exclusao
-// legitima continua valendo). Outras listas: uniao por id, mais
-// novo vence — nada some porque uma copia velha nao tinha.
+// nao apaga variante/sabor que ja esta no servidor. Regra unica
+// (17/12/2026): lista/falta deduplica por mesmoProduto (tipo+sabor+
+// tamanho/EAN, qualquer marca); estoque agrupa pelo tipo, marca/
+// sabor/tamanho sao variantes dentro dele, meta/minimo do tipo.
+// Variante duplicada nao dobra: a copia mais nova vence (empate =
+// maior), lapide zerada nao apaga quantidade. Outras listas: uniao
+// por id, mais novo vence — nada some porque uma copia velha nao tinha.
+function canonizarItemServidor(i) {
+  if (!i || !i.nome) return i;
+  const marca = i.marca || i.marcaPreferida || "";
+  const t = tipoProduto(i.nome, marca, i.sabor || "",
+    i.tamanhoEmbalagem || "");
+  if (t.nome) i.nome = t.nome;
+  if (t.sabor) i.sabor = t.sabor;
+  if (!i.marcaPreferida && t.marca) i.marcaPreferida = t.marca;
+  if (!i.tamanhoEmbalagem && t.tamanhoRotulo)
+    i.tamanhoEmbalagem = t.tamanhoRotulo;
+  return i;
+}
+function nomeDisplayPreferido(a, b) {
+  const na = tipoProduto((a && a.nome) || a || "",
+    (a && (a.marca || a.marcaPreferida)) || "", (a && a.sabor) || "").nome;
+  const nb = tipoProduto((b && b.nome) || b || "",
+    (b && (b.marca || b.marcaPreferida)) || "", (b && b.sabor) || "").nome;
+  if (!na) return nb;
+  if (!nb) return na;
+  // subtipo dela (Oleo de soja) vence o nome base (Oleo)
+  return nb.split(" ").length > na.split(" ").length ? nb : na;
+}
+function variantesCompativeis(x, fonteX, v, fonteV) {
+  const marcaX = marcaPadrao(x.marca || "") || (fonteX.marcaPreferida || "");
+  const marcaV = marcaPadrao(v.marca || "") || (fonteV.marcaPreferida || "");
+  if (marcaX && marcaV && semAcento(marcaX) !== semAcento(marcaV))
+    return false;
+  const saborX = x.sabor || fonteX.sabor || "";
+  const saborV = v.sabor || fonteV.sabor || "";
+  if (semAcento(saborX) !== semAcento(saborV)) return false;
+  const eanX = String(x.codigoBarras || "").replace(/\D/g, "");
+  const eanV = String(v.codigoBarras || "").replace(/\D/g, "");
+  if (eanX && eanV && eanX !== eanV) return false;
+  const tamX = tipoProduto(fonteX.nome || "", marcaX, saborX,
+    x.tamanhoEmbalagem || "").tamanhoChave;
+  const tamV = tipoProduto(fonteV.nome || "", marcaV, saborV,
+    v.tamanhoEmbalagem || "").tamanhoChave;
+  return !(tamX && tamV && tamX !== tamV);
+}
+function fundirVarianteServidor(dest, v, fonteV) {
+  if (v.excluido && (v.atualizadoEm || 0) >= (dest.atualizadoEm || 0)) {
+    dest.excluido = true; dest.tem = 0; dest.pesoGramas = 0;
+    dest.atualizadoEm = v.atualizadoEm || 0;
+    return dest;
+  }
+  if (dest.excluido && (v.atualizadoEm || 0) < (dest.atualizadoEm || 0))
+    return dest;
+  if (v.lapideZerada && !(v.tem || 0)) {
+    // lapide zerada pela organizacao nunca apaga o que tem
+  } else if ((v.atualizadoEm || 0) > (dest.atualizadoEm || 0)) {
+    dest.tem = Math.max(0, v.tem || 0);
+    if (v.pesoGramas || !dest.tem)
+      dest.pesoGramas = Math.max(0, v.pesoGramas || 0);
+  } else if ((v.atualizadoEm || 0) === (dest.atualizadoEm || 0)) {
+    dest.tem = Math.max(dest.tem || 0, v.tem || 0);
+    dest.pesoGramas = Math.max(dest.pesoGramas || 0, v.pesoGramas || 0);
+  }
+  const marcaV = marcaPadrao(v.marca || "") || (fonteV.marcaPreferida || "");
+  if (marcaV && !marcaPadrao(dest.marca || "")) dest.marca = marcaV;
+  const saborV = v.sabor || fonteV.sabor || "";
+  if (saborV && !dest.sabor) dest.sabor = saborV;
+  if (v.codigoBarras && !dest.codigoBarras)
+    dest.codigoBarras = v.codigoBarras;
+  if (v.tamanhoEmbalagem && !dest.tamanhoEmbalagem)
+    dest.tamanhoEmbalagem = v.tamanhoEmbalagem;
+  delete dest.lapideZerada;
+  dest.excluido = false;
+  dest.atualizadoEm = Math.max(dest.atualizadoEm || 0, v.atualizadoEm || 0);
+  return dest;
+}
+function saborItemServidor(i) {
+  return tipoProduto(i.nome || "", i.marca || i.marcaPreferida || "",
+    i.sabor || "").sabor;
+}
+const minimoPadraoServidor = (meta) =>
+  meta <= 1 ? 0 : Math.max(1, Math.ceil(meta / 4));
+// Meta/minimo do grupo do mesmo tipo. Pelo grupo inteiro:
+// recipiente do tipo (sem sabor) manda, vale a edicao explicita
+// MAIS NOVA dele (metaAtualizadoEm; baixar a meta vence copia
+// antiga maior; copia legada sem carimbo usa atualizadoEm e
+// nunca vence edicao carimbada). Sabor/lapide de sabor com o
+// MESMO id do recipiente nunca apaga o recipiente (17/12/2026:
+// Suco em po meta6/15 virava 9/6 somando meta3 dos sabores,
+// porque canonizar carimbava o duplicado de sabor como mais
+// novo e o colapso por id descartava o recipiente). Lapide nao
+// conta meta havendo ativo. So sabores separados = soma dos
+// sabores distintos; duplicado do mesmo sabor nao dobra.
+function chaveEdicaoMetaServidor(i) {
+  const carimbo = i.metaAtualizadoEm || 0;
+  return [carimbo ? 1 : 0, carimbo || i.atualizadoEm || 0,
+    i.meta || 0, i.minimo || 0];
+}
+function compararEdicaoMetaServidor(a, b) {
+  const ka = chaveEdicaoMetaServidor(a), kb = chaveEdicaoMetaServidor(b);
+  for (let k = 0; k < ka.length; k++)
+    if (ka[k] !== kb[k]) return ka[k] - kb[k];
+  return 0;
+}
+function metaMinimoGrupoServidor(membros) {
+  const ativos = membros.filter((i) => !i.excluido);
+  const base = ativos.length ? ativos : membros;
+  const tipos = base.filter((i) => !saborItemServidor(i));
+  const sabores = new Map();
+  for (const i of base) {
+    const sabor = saborItemServidor(i);
+    if (sabor) {
+      const chave = semAcento(sabor);
+      if (!sabores.has(chave)) sabores.set(chave, []);
+      sabores.get(chave).push(i);
+    }
+  }
+  const recipiente = tipos.length > 0 || sabores.size > 1;
+  // meta derivada da soma de sabores nao e edicao do recipiente
+  const candidatos = tipos.filter((i) => !i.metaDerivada
+    && ((i.meta || 0) > 0 || ("meta" in i && i.metaAtualizadoEm)));
+  if (candidatos.length) {
+    const ordenados = [...candidatos]
+      .sort((a, b) => compararEdicaoMetaServidor(b, a));
+    const vencedor = ordenados[0];
+    let minimo = "minimo" in vencedor ? vencedor.minimo : undefined;
+    if (minimo === undefined) {
+      const comMinimo = ordenados.find((i) => "minimo" in i);
+      minimo = comMinimo ? comMinimo.minimo : undefined;
+    }
+    return {meta: vencedor.meta || 0, minimo, recipiente: true,
+      metaAtualizadoEm: vencedor.metaAtualizadoEm || undefined,
+      metaDerivada: false};
+  }
+  if (sabores.size) {
+    let meta = 0, minimo = 0;
+    for (const grupoSabor of sabores.values()) {
+      const vencedor = grupoSabor.reduce((a, b) =>
+        compararEdicaoMetaServidor(b, a) > 0 ? b : a);
+      const metaSabor = vencedor.meta || 0;
+      meta += metaSabor;
+      minimo += "minimo" in vencedor ? vencedor.minimo
+        : minimoPadraoServidor(metaSabor);
+    }
+    // soma de sabores = meta derivada, sem carimbo de edicao
+    return {meta, minimo, recipiente, metaAtualizadoEm: undefined,
+      metaDerivada: true};
+  }
+  const derivadas = tipos.filter((i) => i.metaDerivada
+    && (i.meta || 0) > 0);
+  if (derivadas.length) {
+    const vencedor = derivadas.reduce((a, b) =>
+      compararEdicaoMetaServidor(b, a) > 0 ? b : a);
+    return {meta: vencedor.meta,
+      minimo: "minimo" in vencedor ? vencedor.minimo : undefined,
+      recipiente, metaAtualizadoEm: undefined, metaDerivada: true};
+  }
+  const comMinimo = tipos.filter((i) => "minimo" in i);
+  if (comMinimo.length) {
+    const vencedor = comMinimo.reduce((a, b) =>
+      compararEdicaoMetaServidor(b, a) > 0 ? b : a);
+    return {meta: 0, minimo: vencedor.minimo, recipiente,
+      metaAtualizadoEm: vencedor.metaAtualizadoEm || undefined,
+      metaDerivada: false};
+  }
+  return {meta: 0, minimo: undefined, recipiente,
+    metaAtualizadoEm: undefined, metaDerivada: false};
+}
 export function fundirEstadoServidor(guardado, novo) {
   if (!guardado || typeof guardado !== "object") return novo;
   if (!novo || typeof novo !== "object") return guardado;
   const out = { ...guardado, ...novo };
+  const copia = (x) => JSON.parse(JSON.stringify(x));
   for (const chave of ["itens", "faltas", "receitas", "historico"]) {
     const mapa = new Map();
     for (const fonte of [guardado[chave] || [], novo[chave] || []])
@@ -718,60 +1251,160 @@ export function fundirEstadoServidor(guardado, novo) {
         if (!i || !i.id) continue;
         const atual = mapa.get(i.id);
         if (!atual || (i.atualizadoEm || 0) >= (atual.atualizadoEm || 0)) {
-          const vencedora = { ...i };
-          const canonNome = ({"atum solido":"Atum","tempero sazon":"Tempero","requeijao cremoso":"Requeijão"})[semAcento(vencedora.nome || "")];
-          if (canonNome) vencedora.nome = canonNome;
-          // EAN/tamanho em uniao: copia nova sem codigo nao apaga
+          const vencedora = copia(i);
+          if (chave !== "receitas") canonizarItemServidor(vencedora);
           if (atual) for (const campo of ["codigoBarras",
-              "tamanhoEmbalagem", "sabor"])
+              "tamanhoEmbalagem", "sabor", "marcaPreferida", "categoria"])
             if (!vencedora[campo] && atual[campo])
               vencedora[campo] = atual[campo];
           mapa.set(i.id, vencedora);
-        } else for (const campo of ["codigoBarras", "tamanhoEmbalagem", "sabor"])
+        } else for (const campo of ["codigoBarras", "tamanhoEmbalagem",
+            "sabor", "marcaPreferida", "categoria"])
           if (!atual[campo] && i[campo]) atual[campo] = i[campo];
       }
-    if (mapa.size) out[chave] = [...mapa.values()];
+    let lista = [...mapa.values()];
+    if (chave === "itens" || chave === "faltas") {
+      // ids diferentes, mesmo produto: o mais novo vence, o outro
+      // vira lapide com o carimbo do vencedor (nao ressuscita nem
+      // dobra). Sabor diferente nao funde (suco limao x guarana).
+      const vencedores = [];
+      for (const i of lista) {
+        const idx = vencedores.findIndex((w) => mesmoProduto(w, i)
+          && !(w.excluido && w.automatica)
+          && !(i.excluido && i.automatica));
+        if (idx < 0) { vencedores.push(i); continue; }
+        const w = vencedores[idx];
+        const vencedor = (i.atualizadoEm || 0) > (w.atualizadoEm || 0)
+          ? i : w;
+        const perdedor = vencedor === i ? w : i;
+        for (const campo of ["codigoBarras", "tamanhoEmbalagem", "sabor",
+            "marcaPreferida", "categoria"])
+          if (!vencedor[campo] && perdedor[campo])
+            vencedor[campo] = perdedor[campo];
+        if (!vencedor.excluido && !perdedor.excluido
+            && (vencedor.atualizadoEm || 0)
+               === (perdedor.atualizadoEm || 0))
+          vencedor.qtd = Math.max(vencedor.qtd || 1, perdedor.qtd || 1);
+        perdedor.excluido = true;
+        perdedor.atualizadoEm = Math.max(perdedor.atualizadoEm || 0,
+          vencedor.atualizadoEm || 0);
+        vencedores[idx] = vencedor;
+        vencedores.push(perdedor);
+      }
+      lista = vencedores;
+    }
+    if (lista.length) out[chave] = lista;
   }
-  const mapaEst = new Map();
+  const grupos = [];
   for (const fonte of [guardado.estoque || [], novo.estoque || []])
     for (const i of fonte) {
       if (!i || !i.nome) continue;
-      const chave = ({"atum solido":"atum","tempero sazon":"tempero","requeijao cremoso":"requeijao"})[semAcento(i.nome)] || semAcento(i.nome);
-      const atual = mapaEst.get(chave);
-      if (!atual) { mapaEst.set(chave, JSON.parse(JSON.stringify(i))); continue; }
-      const maisNovo = (i.atualizadoEm || 0) >= (atual.atualizadoEm || 0) ? i : atual;
-      const maisVelho = maisNovo === i ? atual : i;
-      const fundido = JSON.parse(JSON.stringify(maisNovo));
-      fundido.nome = ({"atum":"Atum","tempero":"Tempero","requeijao":"Requeijão"})[chave] || fundido.nome;
+      const item = canonizarItemServidor(copia(i));
+      // lapide nao agrupa com ativo do mesmo tipo (so mesmo id):
+      // lapide de sabor nao mata o recipiente, lapide antiga nao
+      // ressuscita nem infla variante fundindo no ativo, e lapides
+      // de sabores distintos ficam separadas (17/12/2026). Quem
+      // decide lapide x ativo antigo e a passada final abaixo.
+      const exato = (g) =>
+        semAcento(g.item.nome || "") === semAcento(item.nome || "")
+        && semAcento(saborItemServidor(g.item))
+           === semAcento(saborItemServidor(item));
+      const grupo = item.excluido
+        ? grupos.find((g) => g.item.excluido
+            && mesmoProduto(g.item, item, {estoque:true})
+            && ((item.id && g.item.id === item.id) || exato(g)))
+        // ativo prefere o recipiente ativo do tipo; so sem ele
+        // revive a lapide do mesmo id
+        : grupos.find((g) => !g.item.excluido
+            && mesmoProduto(g.item, item, {estoque:true}))
+          || grupos.find((g) => item.id && g.item.id === item.id);
+      if (!grupo) { grupos.push({item, fontes:[item]}); continue; }
+      grupo.fontes.push(item);
+      const atual = grupo.item;
+      const maisNovo = (item.atualizadoEm || 0) >= (atual.atualizadoEm || 0)
+        ? item : atual;
+      const maisVelho = maisNovo === item ? atual : item;
+      const fundido = copia(maisNovo);
+      // com lapide envolvida vale o nome do ativo (id reaproveitado
+      // "Acucar refinado acai" lapide x "Acucar refinado" ativo)
+      fundido.nome = atual.excluido || item.excluido
+        ? (atual.excluido && !item.excluido ? item.nome
+           : !atual.excluido && item.excluido ? atual.nome
+           : maisNovo.nome)
+        : nomeDisplayPreferido(atual, item);
       if (!maisNovo.excluido && !maisVelho.excluido) {
-        const vars = new Map();
+        const vars = [], fontesVars = [];
         for (const f of [maisVelho, maisNovo])
           for (const v of f.variantes || []) {
             if (!v) continue;
-            const cv = semAcento(v.marca || "") + "|" + semAcento(v.sabor || "");
-            const av = vars.get(cv);
-            if (!av || (v.atualizadoEm || 0) >= (av.atualizadoEm || 0)) {
-              const vencedora = JSON.parse(JSON.stringify(v));
-              if (av) for (const campo of ["codigoBarras",
-                  "tamanhoEmbalagem"])
-                if (!vencedora[campo] && av[campo])
-                  vencedora[campo] = av[campo];
-              vars.set(cv, vencedora);
-            } else for (const campo of ["codigoBarras",
-                "tamanhoEmbalagem"])
-              if (!av[campo] && v[campo]) av[campo] = v[campo];
+            const idx = vars.findIndex((x, k) =>
+              variantesCompativeis(x, fontesVars[k], v, f));
+            if (idx < 0) { const nv = copia(v);
+              if (!nv.sabor && saborItemServidor(f))
+                nv.sabor = saborItemServidor(f);
+              vars.push(nv); fontesVars.push(f); }
+            else fundirVarianteServidor(vars[idx], v, f);
           }
+        // variante que so existe na copia guardada (cliente colapsado
+        // nao apaga sabor/marca do servidor)
+        for (const f of grupo.fontes) {
+          if (f.excluido) continue; // variante de lapide nao volta
+          for (const v of f.variantes || []) {
+            if (!v) continue;
+            const idx = vars.findIndex((x, k) =>
+              variantesCompativeis(x, fontesVars[k], v, f));
+            if (idx < 0) { const nv = copia(v);
+              if (!nv.sabor && saborItemServidor(f))
+                nv.sabor = saborItemServidor(f);
+              vars.push(nv); fontesVars.push(f); }
+          }
+        }
         for (const campo of ["codigoBarras", "tamanhoEmbalagem",
-            "marcaPreferida", "codigoNota"])
+            "marcaPreferida", "codigoNota",
+            "unidadeEstoque", "unidadesPorPacote", "categoria"])
           if (!fundido[campo] && maisVelho[campo])
             fundido[campo] = maisVelho[campo];
-        fundido.variantes = [...vars.values()];
-        fundido.tem = fundido.variantes.filter(v => !v.excluido)
+        // meta/minimo pelo grupo inteiro, nao pelo mais novo
+        const mm = metaMinimoGrupoServidor(grupo.fontes);
+        fundido.meta = mm.meta;
+        if (mm.minimo === undefined) delete fundido.minimo;
+        else fundido.minimo = mm.minimo;
+        if (mm.metaAtualizadoEm)
+          fundido.metaAtualizadoEm = mm.metaAtualizadoEm;
+        else delete fundido.metaAtualizadoEm;
+        if (mm.metaDerivada) fundido.metaDerivada = true;
+        else delete fundido.metaDerivada;
+        if (mm.recipiente) delete fundido.sabor;
+        fundido.variantes = vars;
+        fundido.tem = vars.filter((v) => !v.excluido)
           .reduce((t, v) => t + Math.max(0, v.tem || 0), 0);
       }
-      mapaEst.set(chave, fundido);
+      grupo.item = fundido;
     }
-  if (mapaEst.size) out.estoque = [...mapaEst.values()];
+  if (grupos.length) {
+    // organizar antes de gravar: lapide mais nova nao ressuscita
+    // copia ativa antiga do mesmo tipo (lapide de sabor so mata o
+    // mesmo sabor; lapide do tipo mata sabor antigo dele)
+    const itensEst = grupos.map((g) => g.item);
+    const lapides = itensEst.filter((i) => i.excluido);
+    for (const i of itensEst) {
+      if (i.excluido) continue;
+      const tipoI = tipoProduto(i.nome || "",
+        i.marca || i.marcaPreferida || "", i.sabor || "").tipo;
+      const saborI = semAcento(saborItemServidor(i));
+      if (lapides.some((lap) =>
+          (lap.atualizadoEm || 0) > (i.atualizadoEm || 0)
+          && tipoProduto(lap.nome || "",
+               lap.marca || lap.marcaPreferida || "",
+               lap.sabor || "").tipo === tipoI
+          && (!saborItemServidor(lap)
+              || semAcento(saborItemServidor(lap)) === saborI))) {
+        i.excluido = true; i.tem = 0;
+        for (const v of i.variantes || []) { v.tem = 0; v.lapideZerada = true; }
+      }
+    }
+    out.estoque = itensEst;
+  }
   return out;
 }
 

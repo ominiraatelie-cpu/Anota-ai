@@ -3,17 +3,17 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Anota Aí, Muse — PC</title>
 <style>
-*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#eff6fd;color:#222}
-header{background:#eff6fd;color:#222;padding:14px 28px 4px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:18px}
-header .titulo{text-align:center;grid-column:2}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#EAF4FB;color:#12324A}
+header{background:#EAF4FB;color:#3F5F78;padding:10px 28px 0;display:flex;align-items:center;gap:12px;max-width:1500px;margin:auto}
+header .titulo{font-size:13px;color:#3F5F78}
 header .acoes{display:flex;align-items:center;gap:12px;justify-content:flex-end;flex-wrap:wrap}
-header h1{margin:0;font-size:26px}header .sub{color:#456173;font-size:15px}
-header .sp{flex:1}button{font:inherit;cursor:pointer;border:2px solid #bcd9f5;background:#fff;color:#1f6fb2;border-radius:12px;padding:8px 14px;font-weight:700}
-button:hover{background:#eef6ff}button.primary{background:#1f7fd1;color:#fff;border-color:#1f7fd1}
+header .sub{color:#3F5F78;font-size:13px}
+header .sp{flex:1}button{font:inherit;cursor:pointer;border:1px solid #1B6FB5;background:#fff;color:#1B6FB5;border-radius:10px;padding:8px 14px;font-weight:700;min-height:44px}
+button:hover{background:#EAF4FB}button.primary{background:#1B6FB5;color:#fff;border-color:#1B6FB5}
 main{display:grid;grid-template-columns:1fr 1fr;gap:18px;padding:12px 28px 20px;max-width:1500px;margin:auto}
 @media(max-width:900px){main{grid-template-columns:1fr}}
-section{background:#fff;border-radius:16px;padding:18px 20px;min-height:200px}
-section h2{margin:0 0 4px;font-size:22px}section .hint{color:#567;font-size:14px;margin-bottom:12px}
+section{background:#fff;border-radius:16px;padding:6px 20px 18px;min-height:200px}
+section h2{margin:16px 0 2px;font-size:30px;font-weight:800;color:#12324A}section .hint{color:#3F5F78;font-size:16px;margin:2px 0 10px;text-wrap:balance}
 form.add{display:flex;gap:8px;margin:10px 0 14px;flex-wrap:wrap}
 input{font:inherit;padding:9px 11px;border:2px solid #bcd9f5;border-radius:12px;min-width:0}
 input.nome{flex:1;min-width:160px}input.qtd{width:74px}input.marca{width:140px}
@@ -21,54 +21,55 @@ select.unidade{font:inherit;padding:9px 8px;border:2px solid #bcd9f5;border-radi
 body{--row-pad:11px 0;--row-marg:0;--nome-fs:18px;--det-fs:15px;--badge:38px;--badge-fs:17px;--mini-pad:4px 10px;--cat-marg:14px 2px 4px;--total-fs:18px}
 body[data-card="compacto"]{--row-pad:5px 0;--row-marg:0;--nome-fs:16px;--det-fs:14px;--badge:28px;--badge-fs:14px;--mini-pad:2px 7px;--cat-marg:8px 2px 2px;--total-fs:15px}
 body[data-card="grande"]{--row-pad:15px 0;--row-marg:0;--nome-fs:19px;--det-fs:16px;--badge:48px;--badge-fs:20px;--mini-pad:7px 13px;--cat-marg:18px 2px 6px;--total-fs:21px}
-.row{display:flex;align-items:center;gap:10px;padding:var(--row-pad);border-bottom:1px solid #e6f0f8;margin:var(--row-marg)}
-.row .grow{flex:1;min-width:0}.row .nome{font-weight:700;font-size:var(--nome-fs)}.row .det{color:#567;font-size:var(--det-fs)}
-.badge{min-width:28px;color:#0369a1;display:flex;align-items:center;justify-content:flex-end;font-weight:800;font-size:var(--badge-fs)}
-.badge.warn{color:#ea580c}
-.mini{padding:var(--mini-pad);border-radius:9px}.meta{font-size:var(--det-fs);color:#6b87a0;white-space:nowrap;text-align:right}
+.row{display:flex;align-items:center;gap:12px;padding:14px 0;border-bottom:1px solid #E3EDF5;margin:var(--row-marg);font-size:18px;flex-wrap:wrap}
+.row .grow{flex:1;min-width:0}.row .nome{font-weight:400;font-size:18px}.row .nome .marca{color:#3F5F78}.row .det{color:#3F5F78;font-size:15px}
+.badge{min-width:28px;color:#1B6FB5;display:flex;align-items:center;justify-content:flex-end;font-weight:800;font-size:18px;white-space:nowrap}
+.badge.warn{color:#B45309}
+.mini{padding:var(--mini-pad);border-radius:9px;white-space:nowrap;flex:0 0 auto}.meta{font-size:var(--det-fs);color:#6b87a0;white-space:nowrap;text-align:right}
 .meta.warn{color:#ea580c;font-weight:700}.empty{color:#678;padding:14px 4px}
-.cat{font-size:14px;font-weight:800;letter-spacing:.06em;color:#23465f;margin:var(--cat-marg);text-transform:uppercase;cursor:pointer;user-select:none}
+.cat{font-size:14px;font-weight:800;letter-spacing:.05em;color:#12324A;padding:16px 0 4px;text-transform:uppercase;cursor:pointer;user-select:none}.cat.alerta{color:#B45309}
 .cab-bloco{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .cab-bloco h2{flex:1;min-width:0}
 .ordenar{display:flex;align-items:center;gap:6px;font-weight:700;color:#23465f}
-.ordenar select{font:inherit;font-size:13.5px;font-weight:700;color:#1769b0;background:#fff;border:2px solid #bcd9f5;border-radius:999px;padding:6px 8px;max-width:190px}
-.ordenar button{border-radius:999px;padding:6px 10px;font-size:13.5px;white-space:nowrap}
+.ordenar select{font:inherit;font-size:13.5px;font-weight:700;color:#1B6FB5;background:#fff;border:1px solid #C9DCEB;border-radius:999px;padding:6px 8px;max-width:190px;min-height:36px}
+.ordenar button{border-radius:999px;padding:6px 10px;font-size:13.5px;white-space:nowrap;min-height:36px;border-color:#C9DCEB}
 .oculto-msg{color:#567;padding:10px 4px;font-weight:700}
-.resumo-comp{background:#eaf4fd;border-radius:12px;padding:16px 18px;font-size:17px;line-height:1.45;margin:6px 0 14px}
-.resumo-comp b{color:#0b5fa5}
+.resumo-comp{background:#1B6FB5;color:#fff;border-radius:12px;padding:14px 16px;font-size:18px;font-weight:800;margin:12px 0 6px}
+.resumo-comp b{color:#fff}
 .comp-row{cursor:pointer}.comp-emoji{font-size:24px;width:34px;text-align:center;flex:none}
-.delta{font-weight:800;white-space:nowrap;font-size:16px}.delta.caiu{color:#12805c}.delta.subiu{color:#c0392b}.delta.igual{color:#678}
+.delta{font-weight:800;white-space:nowrap;font-size:18px}.delta.caiu{color:#1B6FB5}.delta.subiu{color:#B45309}.delta.igual{color:#3F5F78}
 .comp-det{display:none;margin:2px 0 10px 44px;font-size:14.5px;color:#345}.comp-det.open{display:block}
 .comp-det div{padding:4px 0;border-bottom:1px solid #eef4fb}
 .hist{cursor:pointer}.hist .total{font-weight:800;font-size:var(--total-fs);white-space:nowrap}
 .itens{display:none;margin:6px 0 10px 14px;font-size:14.5px}.itens.open{display:block}
 .itens div{padding:4px 0;border-bottom:1px solid #eef4fb}.desc{color:#1c7a3d;font-size:13.5px}
 #status{font-weight:700}.erro{color:#c62828}
-.listas-tabs{display:flex;gap:6px;margin:4px 0 14px}
-.listas-tabs button{flex:1;padding:7px 6px;border-radius:999px;font-size:14.5px}
-.listas-tabs button.ativa{background:#1f7fd1;color:#fff;border-color:#1f7fd1}
+.listas-tabs{display:flex;gap:6px;margin:10px 0 6px;background:#D5E7F5;border-radius:12px;padding:4px}
+.listas-tabs button{flex:1;min-height:44px;padding:7px 6px;border:0;border-radius:9px;background:none;color:#3F5F78;font-size:16px;font-weight:600}
+.listas-tabs button.ativa{background:#fff;color:#12324A;font-weight:800}
 .painel-lista{display:none}.painel-lista.ativa{display:block}
-.painel-lista h3{margin:0 0 4px;font-size:19px}
-.detalhe-item{display:none;margin:2px 0 8px 38px;color:#5a6b7a;font-size:14px}
+.painel-lista h3{margin:8px 0 2px;font-size:19px;color:#12324A}
+.detalhe-item{display:none;margin:0 0 8px 16px;color:#3F5F78;font-size:15px;padding:2px 0 10px;border-bottom:1px solid #E3EDF5}.detalhe-item .acoes{display:flex;gap:8px;flex-wrap:wrap;padding-top:8px}.detalhe-item .acoes button{min-height:44px;padding:0 12px;font-size:15px;white-space:nowrap}.marca-linha{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid #E3EDF5;font-size:17px}.marca-linha .qtd{font-weight:800;color:#1B6FB5;white-space:nowrap}.mes-cab{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;padding:16px 0 4px;border:0;background:none;color:#12324A;font-size:24px;font-weight:800;text-align:left;min-height:44px}.mes-cab .total{white-space:nowrap}.mes-resumo{color:#3F5F78;font-size:15px;padding:0 0 8px;border-bottom:1px solid #E3EDF5}
 .detalhe-item.open{display:block}
 .row[data-detalhe]{cursor:pointer}
 footer{text-align:center;color:#456;padding:6px 20px 26px;font-size:14px}
 </style></head><body>
 <header>
-  <div></div><div class="titulo"><h1>Anota Aí, Muse 🛒</h1><div class="sub"><span id="versao-pc"></span></div></div>
+  <div class="titulo"><span id="versao-pc"></span></div>
+  <div class="sp"></div>
   <div class="acoes"><span id="status">Carregando…</span>
   <button id="refresh">↻ Sincronizar</button>
-  <button id="atualizar-pc" class="primary">⬆ Atualizar o PC</button></div>
+  <button id="atualizar-pc">⬆ Atualizar</button></div>
 </header>
 <main>
-  <section><div class="cab-bloco"><h2>📋 Listas</h2></div>
+  <section><div class="cab-bloco"><h2>Listas</h2></div>
     <div class="listas-tabs" role="tablist">
-      <button type="button" data-lista="falta">🏠 Semanal</button>
-      <button type="button" data-lista="lista">🛒 Mensal</button>
-      <button type="button" data-lista="receitas">🍳 Receitas</button>
+      <button type="button" data-lista="falta">Semanal</button>
+      <button type="button" data-lista="lista">Mensal</button>
+      <button type="button" data-lista="receitas">Receitas</button>
     </div>
     <div class="painel-lista" id="painel-falta">
-    <div class="cab-bloco"><h3>🏠 Semanal</h3><div class="ordenar" id="ord-falta"></div></div>
+    <div class="cab-bloco"><h3>Semanal</h3><div class="ordenar" id="ord-falta"></div></div>
     <div id="corpo-falta">
     <form class="add" id="form-falta"><input class="qtd" type="number" min="1" value="1" aria-label="Quantidade"><select class="unidade" aria-label="Unidade"><option>un</option><option>pacote</option><option>kg</option><option>g</option><option>litro</option><option>ml</option><option>caixa</option><option>dúzia</option><option>lata</option><option>garrafa</option><option>saco</option><option>pote</option></select>
     <input class="nome" placeholder="O que está faltando?" required><input class="marca" placeholder="Marca (opcional)">
@@ -76,7 +77,7 @@ footer{text-align:center;color:#456;padding:6px 20px 26px;font-size:14px}
     <button class="primary">+ Adicionar</button></form><div id="faltas"></div></div></div>
 
     <div class="painel-lista" id="painel-lista">
-    <div class="cab-bloco"><h3>🛒 Mensal</h3><div class="ordenar" id="ord-lista"></div></div>
+    <div class="cab-bloco"><h3>Mensal</h3><div class="ordenar" id="ord-lista"></div></div>
     <div id="corpo-lista"><div class="hint" id="lista-hint">Modelo do mês, sem valores</div>
     <form class="add" id="form-lista"><input class="qtd" type="number" min="1" value="1" aria-label="Quantidade"><select class="unidade" aria-label="Unidade"><option>un</option><option>pacote</option><option>kg</option><option>g</option><option>litro</option><option>ml</option><option>caixa</option><option>dúzia</option><option>lata</option><option>garrafa</option><option>saco</option><option>pote</option></select>
     <input class="nome" placeholder="Item da lista mensal" required><input class="marca" placeholder="Marca (opcional)">
@@ -84,22 +85,22 @@ footer{text-align:center;color:#456;padding:6px 20px 26px;font-size:14px}
     <button class="primary">+ Adicionar</button></form><div id="lista"></div></div></div>
 
     <div class="painel-lista" id="painel-receitas">
-    <div class="cab-bloco"><h3>🍳 Receitas</h3><div class="ordenar" id="ord-receitas"></div></div>
+    <div class="cab-bloco"><h3>Receitas</h3><div class="ordenar" id="ord-receitas"></div></div>
     <div id="corpo-receitas">
     <form class="add" id="form-receita"><input class="nome" placeholder="Nome da receita" required>
     <input class="nome" placeholder="Ingredientes separados por vírgula">
     <button class="primary">+ Nova receita</button></form><div id="receitas"></div></div></div>
   </section>
 
-  <section><div class="cab-bloco"><h2>🗄 Estoque do armário</h2><div class="ordenar" id="ord-estoque"></div></div>
+  <section><div class="cab-bloco"><h2>Estoque</h2><div class="ordenar" id="ord-estoque"></div></div><div class="hint">Do que está acabando ao que está certo</div>
     <div id="corpo-estoque">
     <div id="estoque"></div></div></section>
 
-  <section><div class="cab-bloco"><h2>🧾 Histórico</h2><div class="ordenar" id="ord-historico"></div></div>
+  <section><div class="cab-bloco"><h2>Histórico</h2><div class="ordenar" id="ord-historico"></div></div><div class="hint">Suas compras, mês a mês</div>
     <div id="corpo-historico">
     <div id="historico"></div></div></section>
 
-  <section><div class="cab-bloco"><h2>📈 Comparativo</h2><div class="ordenar" id="ord-comparativo"></div></div>
+  <section><div class="cab-bloco"><h2>Comparativo</h2><div class="ordenar" id="ord-comparativo"></div></div>
     <div id="corpo-comparativo"><div class="hint" id="comparativo-hint">Preço que você pagou, mês a mês</div>
     <div id="comparativo"></div></div></section>
 </main>
@@ -114,7 +115,382 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 const fmt=c=>"R$ "+(Math.abs(c)/100).toFixed(2).replace(".",",");
 const semAcento=s=>(s||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
 const EMOJI=[["papel higienico","🧻"],["papel toalha","🧻"],["pasta de dente","🪥"],["bloco sanitario","🚽"],["sabao em po","🫧"],["sabonete","🧼"],["detergente","🧴"],["amaciante","🧴"],["desinfetante","🧴"],["shampoo","🧴"],["condicionador","🧴"],["esponja","🧽"],["atum","🐟"],["peixe","🐟"],["sardinha","🐟"],["arroz","🍚"],["feijao","🫘"],["macarrao","🍝"],["molho de tomate","🍅"],["cafe","☕"],["acucar","🥄"],["bala","🍬"],["azeite","🫒"],["oleo composto","🫒"],["oleo","🌻"],["fuba","🌽"],["farinha","🌾"],["milho","🌽"],["pipoca","🍿"],["leite condensado","🥫"],["creme de leite","🥛"],["leite","🥛"],["pao","🍞"],["queijo","🧀"],["requeijao","🧀"],["margarina","🧈"],["manteiga","🧈"],["maionese","🫙"],["sazon","🧂"],["tempero","🧂"],["sal","🧂"],["vinagre","🍶"],["suco","🧃"],["tang","🧃"],["batata palha","🍟"],["cenoura","🥕"],["batata","🥔"],["cebola","🧅"],["alho","🧄"],["tomate","🍅"],["banana","🍌"],["maca","🍎"],["laranja","🍊"],["limao","🍋"],["mamao","🍈"],["abacaxi","🍍"],["melancia","🍉"],["cheiro verde","🌿"],["alface","🥬"],["couve","🥬"],["bolacha","🍪"],["biscoito","🍪"],["chocolate","🍫"],["ovo","🥚"],["frango","🍗"],["carne","🥩"],["presunto","🍖"],["bacon","🥓"],["linguica","🍖"],["salsicha","🍖"],["iogurte","🥛"]];
-const emoji=n=>{const s=" "+semAcento(n)+" ";for(const[k,e]of EMOJI)if(s.includes(" "+k+" "))return e;return "🛒";};
+const emoji=n=>{const t=tipoProduto(n||"");const s=" "+t.tipo+" "+semAcento(t.sabor)+" ";for(const[k,e]of EMOJI)if(s.includes(" "+k+" "))return e;const s2=" "+semAcento(n)+" ";for(const[k,e]of EMOJI)if(s2.includes(" "+k+" "))return e;return "🛒";};
+const MARCAS = {
+  "assai chef": "Assaí Chef",
+  "dom pedro": "Dom Pedro",
+  "d pedro": "Dom Pedro",
+  "oral b": "Oral-B",
+  "3 coracoes": "3 Corações",
+  "tres coracoes": "3 Corações",
+  "hellmanns": "Hellmann's",
+  "gomes da costa": "Gomes da Costa",
+  "robinson crusoe": "Robinson Crusoe",
+  "tio joao": "Tio João",
+  "prato fino": "Prato Fino",
+  "broto legal": "Broto Legal",
+  "dona benta": "Dona Benta",
+  "close up": "Close-Up",
+  "caboclo": "Caboclo",
+  "caboc": "Caboclo",
+  "pilao": "Pilão",
+  "melitta": "Melitta",
+  "camil": "Camil",
+  "predilecta": "Predilecta",
+  "predilect": "Predilecta",
+  "predileta": "Predilecta",
+  "heinz": "Heinz",
+  "downy": "Downy",
+  "vigor": "Vigor",
+  "yoki": "Yoki",
+  "panco": "Panco",
+  "albany": "Albany",
+  "limpol": "Limpol",
+  "vitaliv": "Vitaliv",
+  "ipanema": "Ipanema",
+  "saboroso": "Saboroso",
+  "hyris": "Hyris",
+  "lipex": "Lipex",
+  "mid": "Mid",
+  "tang": "Tang",
+  "sazon": "Sazón",
+  "qualy": "Qualy",
+  "supreme": "Supreme",
+  "nestle": "Nestlé",
+  "italac": "Italac",
+  "piracanjuba": "Piracanjuba",
+  "elege": "Elegê",
+  "sadia": "Sadia",
+  "perdigao": "Perdigão",
+  "seara": "Seara",
+  "aurora": "Aurora",
+  "friboi": "Friboi",
+  "swift": "Swift",
+  "knorr": "Knorr",
+  "maggi": "Maggi",
+  "ajinomoto": "Ajinomoto",
+  "renata": "Renata",
+  "adria": "Adria",
+  "urbano": "Urbano",
+  "kicaldo": "Kicaldo",
+  "ype": "Ypê",
+  "omo": "Omo",
+  "ariel": "Ariel",
+  "brilhante": "Brilhante",
+  "tixan": "Tixan",
+  "comfort": "Comfort",
+  "fofo": "Fofo",
+  "neve": "Neve",
+  "personal": "Personal",
+  "palmolive": "Palmolive",
+  "dove": "Dove",
+  "nivea": "Nivea",
+  "colgate": "Colgate",
+  "sorriso": "Sorriso",
+  "liza": "Liza",
+  "soya": "Soya",
+  "concordia": "Concórdia",
+  "coqueiro": "Coqueiro",
+  "fugini": "Fugini",
+  "elefante": "Elefante",
+  "hemmer": "Hemmer",
+  "oderich": "Oderich",
+  "assai": "Assaí",
+  "atacadao": "Atacadão",
+  "carrefour": "Carrefour",
+  "familiar": "Familiar",
+  "assim": "Assim",
+  "suprema": "Suprema",
+  "alvejapro": "AlvejaPro",
+  "itam": "Itambé",
+  "aur": "Aurora",
+  "stella doro": "Stella Doro",
+  "sol": "Sol",
+  "galo": "Galo",
+  "quero": "Quero",
+  "scott": "Scott",
+  "itambe": "Itambé",
+  "batavo": "Batavo",
+  "frimesa": "Frimesa",
+  "marilan": "Marilan",
+  "lider": "Líder",
+  "caravelas": "Caravelas",
+  "delicia": "Delícia",
+  "seda": "Seda",
+  "johnson": "Johnson",
+  "parmalat": "Parmalat",
+  "danone": "Danone",
+  "tirol": "Tirol",
+  "kitchen": "Kitchen",
+  "vitale": "Vitale",
+  "hidramais": "Hidramais"
+};
+// ---------- REGRA UNICA DO PRODUTO (Su, 17/12/2026) ----------
+// Mesmo produto = mesmo EAN valido OU mesmo tipo+tamanho (os dois
+// sem tamanho = mesmo; um com e outro sem = nao, salvo EAN/codigo
+// da nota ja existente no comparativo). Marca nao separa: e variante
+// dentro do tipo (estoque agrupa pelo tipo, meta/minimo do tipo;
+// sabor e tamanho ficam na variante). Comparativo e tipo x tipo no
+// mesmo tamanho, qualquer marca, sem preco por litro/kg.
+// Fonte unica inviavel: CLI (Python), Worker (JS), PC (HTML/JS) e
+// Java sao runtimes distintos; a regra e ESPELHADA exata nos tres
+// arquivos daqui (tipo_produto/mesmo_produto, tipoProduto/
+// mesmoProduto) com os mesmos casos nos testes CLI/Worker.
+const ACENTOS = {cafe:"café",feijao:"feijão",sabao:"sabão",acucar:"açúcar",
+  oleo:"óleo",pao:"pão",limao:"limão",mamao:"mamão",maca:"maçã",po:"pó",
+  maracuja:"maracujá",guarana:"guaraná",assai:"Assaí",atacadao:"Atacadão",
+  macarrao:"macarrão",sazon:"sazón",fuba:"fubá",solido:"sólido",
+  requeijao:"requeijão",higienico:"higiênico",sanitario:"sanitário",
+  algodao:"algodão",pes:"pés",agua:"água",linguica:"linguiça"};
+function nomePadrao(n) {
+  n = String(n || "").replace(/\s+/g, " ").trim();
+  if (!n) return n;
+  const toks = n.split(" ").map((t) => {
+    const chave = semAcento(t);
+    return ACENTOS[chave] && (t === t.toLowerCase() || t === t.toUpperCase())
+      ? ACENTOS[chave] : t;
+  });
+  n = toks.join(" ");
+  return n[0].toUpperCase() + n.slice(1);
+}
+function marcaPadrao(m) {
+  m = String(m || "").replace(/\s+/g, " ").trim();
+  if (!m) return "";
+  return MARCAS[semAcento(m)] || nomePadrao(m);
+}
+const tamanhoEmbalagem=(texto)=>tamanhoEmbalagemPc(texto);
+function tamanhosCompativeis(a, b) {
+  return !!(a.dim && b.dim && (a.dim === b.dim
+    || [a.dim, b.dim].sort().join("|") === "rolo|un"
+    || (a.dim === "emb" && ["massa","volume"].includes(b.dim))
+    || (b.dim === "emb" && ["massa","volume"].includes(a.dim))));
+}
+function mesmoTamanho(a, b) {
+  return tamanhosCompativeis(a, b) && a.base === b.base;
+}
+const DESCRITORES_GENERICOS = new Set(["solido","solida","cremoso","cremosa",
+  "tradicional","sache","pacote","pct","embalagem","ultra","folha","folhas",
+  "dupla","duplo","simples","pouch","refil","lata","garrafa","caixa","vidro",
+  "pote","granel"]);
+// Subtipo padrao dela: sai da chave do tipo (Oleo = Oleo de soja,
+// Macarrao = parafuso, Acucar = refinado, Fuba = mimoso, Leite =
+// integral, Feijao = carioca, Tempero Sazon = nordeste), mas fica
+// no nome de exibicao. "composto" NAO entra: Oleo composto e outro.
+const SUBTIPOS_PADRAO = new Set(["refinado","refinada","mimoso","mimosa",
+  "parafuso","integral","int","carioca","nordeste","argentino","argentina",
+  "multiuso"]);
+const UNIDADES_TAMANHO = new Set(["kg","g","gr","ml","l","lt","litro",
+  "litros","un","unidade","unidades","rolo","rolos","folha","folhas","m","r"]);
+function saborExibicao(sabor) {
+  let s = semAcento(sabor || "").trim();
+  s = ({guanana:"guarana", baun:"baunilha e limao",
+        baunilha:"baunilha e limao",
+        "baunilha limao":"baunilha e limao"})[s] || s;
+  return s ? s.split(" ").map((t) => ACENTOS[t] || t).join(" ") : "";
+}
+function tipoProduto(nome, marca, sabor, tamanho) {
+  marca = marca || ""; sabor = sabor || ""; tamanho = tamanho || "";
+  const bruto = String(nome || "").replace(/\s+/g, " ").trim();
+  const display = bruto ? bruto.split(" ") : [];
+  const fluxo = []; // [token normalizado, indice no display]
+  display.forEach((tok, idx) => {
+    const limpo = semAcento(tok).replace(/'/g, "");
+    for (const parte of limpo.match(/[a-z]+|[0-9]+(?:[.,][0-9]+)?[a-z]*/g) || [])
+      fluxo.push([parte, idx]);
+  });
+  const norms = fluxo.map((f) => f[0]);
+  const fora = new Set(), foraTipo = new Set();
+  let i = 0;
+  while (i < norms.length) {
+    const tok = norms[i];
+    if (tok === "lv" && i + 2 < norms.length
+        && /^[0-9]+pg$/.test(norms[i+1]) && /^\d+$/.test(norms[i+2])) {
+      fora.add(i); fora.add(i+1); fora.add(i+2); i += 3; continue;
+    }
+    if (tok === "c" && i + 1 < norms.length && /^\d+$/.test(norms[i+1])) {
+      fora.add(i); fora.add(i+1); i += 2; continue;
+    }
+    if (/^[0-9]+(?:[.,][0-9]+)?(kg|g|gr|ml|l|lt|un|rolos?|folhas?|m|r)$/.test(tok)) {
+      fora.add(i); i += 1; continue;
+    }
+    if (/^[0-9]+(?:[.,][0-9]+)?$/.test(tok)) {
+      fora.add(i);
+      if (i + 1 < norms.length && UNIDADES_TAMANHO.has(norms[i+1])) {
+        fora.add(i+1); i += 1;
+      }
+      i += 1; continue;
+    }
+    if (UNIDADES_TAMANHO.has(tok) && tok !== "folha" && tok !== "folhas")
+      fora.add(i);
+    i += 1;
+  }
+  // marca conhecida ou a do parametro, em qualquer posicao
+  const marcas = Object.keys(MARCAS).map((k) => k.split(" "))
+    .sort((a, b) => b.length - a.length);
+  const marcaParam = semAcento(marcaPadrao(marca)).trim();
+  if (marcaParam) marcas.unshift(marcaParam.split(" "));
+  let marcaDetectada = "";
+  i = 0;
+  while (i < norms.length) {
+    const achou = marcas.find((seq) => seq.length
+      && seq.every((t, j) => norms[i+j] === t));
+    if (achou) {
+      if (!marcaDetectada)
+        marcaDetectada = MARCAS[achou.join(" ")] || marcaPadrao(marca);
+      for (let j = i; j < i + achou.length; j++) fora.add(j);
+      i += achou.length;
+    } else i += 1;
+  }
+  norms.forEach((tok, j) => {
+    if (DESCRITORES_GENERICOS.has(tok)) fora.add(j);
+    if (SUBTIPOS_PADRAO.has(tok)) foraTipo.add(j);
+    if (tok === "a" && norms[j+1] === "granel") fora.add(j);
+  });
+  for (let j = 0; j + 2 < norms.length; j++)
+    if (norms[j] === "oleo" && norms[j+1] === "de" && norms[j+2] === "soja") {
+      foraTipo.add(j+1); foraTipo.add(j+2);
+    }
+  // suco/refresco em po + sabor (sabor separado, variante)
+  const junto = norms.join(" ");
+  let emPo = junto.includes("suco em po") || junto.includes("refresco em po")
+    || junto.includes("ref em po");
+  const legado = norms.length && !norms.includes("integral") && (
+    ["refresco","ref"].includes(norms[0]) ||
+    (["suco","tang","mid"].includes(norms[0]) &&
+     (norms.includes("tang") || norms.includes("mid")
+      || ["tang","mid"].includes(marcaParam))));
+  emPo = emPo || legado;
+  let saborFinal = saborExibicao(sabor);
+  if (emPo) {
+    const resto = [];
+    norms.forEach((tok, j) => {
+      if (fora.has(j) || ["suco","refresco","ref","em","po","de","tang","mid"]
+          .includes(tok)) {
+        if (!["suco","em","po"].includes(tok)) fora.add(j);
+        return;
+      }
+      resto.push(tok); fora.add(j);
+    });
+    if (!saborFinal && resto.length) saborFinal = saborExibicao(resto.join(" "));
+  }
+  let tipoToks = norms.filter((tok, j) => !fora.has(j) && !foraTipo.has(j));
+  while (tipoToks.length && ["de","da","do","a","com","e"].includes(tipoToks[0]))
+    tipoToks.shift();
+  while (tipoToks.length
+      && ["de","da","do","a","com","e"].includes(tipoToks[tipoToks.length-1]))
+    tipoToks.pop();
+  if (emPo) tipoToks = ["suco","em","po"];
+  else if (tipoToks.join(" ") === "molho") tipoToks = ["molho","de","tomate"];
+  else if (tipoToks.join(" ") === "pasta") tipoToks = ["pasta","de","dente"];
+  else if (tipoToks.join(" ") === "papel") tipoToks = ["papel","higienico"];
+  if (!tipoToks.length)
+    tipoToks = norms.filter((t) => !UNIDADES_TAMANHO.has(t));
+  if (!tipoToks.length) tipoToks = norms;
+  const tipo = tipoToks.join(" ");
+  const idxFora = new Set([...fora].map((j) => fluxo[j][1]));
+  let nomeToks = [];
+  display.forEach((tok, idx) => {
+    if (idxFora.has(idx)) return;
+    let limpo = tok.replace(/^[,.;:()[\]]+|[,.;:()[\]]+$/g, "");
+    if (!limpo) return;
+    if (limpo === limpo.toUpperCase() && /[A-Za-zÀ-ÿ]/.test(limpo))
+      limpo = limpo.toLowerCase();
+    const chave = semAcento(limpo);
+    if (ACENTOS[chave] && limpo.toLowerCase() === chave) {
+      limpo = ACENTOS[chave];
+      if (tok[0] === tok[0].toUpperCase())
+        limpo = limpo[0].toUpperCase() + limpo.slice(1);
+    }
+    nomeToks.push(limpo);
+  });
+  while (nomeToks.length && ["de","da","do","a"].includes(semAcento(nomeToks[0])))
+    nomeToks.shift();
+  while (nomeToks.length
+      && ["de","da","do","a","e"].includes(semAcento(nomeToks[nomeToks.length-1])))
+    nomeToks.pop();
+  let nomeLimpo;
+  if (emPo) nomeLimpo = "Suco em pó";
+  else if (["molho","molho de tomate"]
+      .includes(nomeToks.map(semAcento).join(" ")))
+    nomeLimpo = "Molho de tomate";
+  else if (["pasta","pasta de dente"]
+      .includes(nomeToks.map(semAcento).join(" ")))
+    nomeLimpo = "Pasta de dente";
+  else if (["papel","papel higienico"]
+      .includes(nomeToks.map(semAcento).join(" ")))
+    nomeLimpo = "Papel higiênico";
+  else if (nomeToks.length) {
+    nomeLimpo = nomeToks.join(" ");
+    nomeLimpo = nomeLimpo[0].toUpperCase() + nomeLimpo.slice(1);
+  } else nomeLimpo = nomePadrao(tipo);
+  let tam = tamanho ? tamanhoEmbalagem(tamanho)
+    : {dim:"", base:0, rotulo:"", chave:""};
+  if (!tam.dim) tam = tamanhoEmbalagem(bruto);
+  return {tipo, sabor:saborFinal, nome:nomeLimpo, marca:marcaDetectada,
+    tamanho:tam, tamanhoChave:tam.chave, tamanhoRotulo:tam.rotulo};
+}
+function registroProduto(x) {
+  let nome = "", marca = "", sabor = "", tamanho = "", codigo = "";
+  let eans = [], porPeso = false;
+  if (x && typeof x === "object") {
+    nome = x.nome || x.item || "";
+    marca = x.marca || x.marcaPreferida || "";
+    sabor = x.sabor || "";
+    tamanho = x.tamanhoEmbalagem || x.tamanho || "";
+    if (x.descricaoNota && typeof itemMarcaDaNota === "function") {
+      const daNota = itemMarcaDaNota(x.descricaoNota);
+      if (daNota.item) nome = daNota.item;
+      marca = marca || daNota.marca;
+      tamanho = tamanho || x.descricaoNota;
+    }
+    codigo = String(x.codigoNota || x.codigo || "");
+    eans = [x.codigoBarras];
+    for (const v of x.variantes || [])
+      if (v && !v.excluido) eans.push(v.codigoBarras);
+    porPeso = !!(x.porPeso || x.pesoGramas);
+  } else if (x != null) nome = String(x);
+  let tam = null, tamanhoTxt = "";
+  if (tamanho && typeof tamanho === "object" && tamanho.dim) tam = tamanho;
+  else tamanhoTxt = String(tamanho || "");
+  const t = tipoProduto(nome, marca, sabor, tamanhoTxt);
+  if (!tam) {
+    tam = tamanhoTxt ? tamanhoEmbalagem(tamanhoTxt) : t.tamanho;
+    if (!tam.dim) tam = t.tamanho;
+  }
+  return {tipo:t.tipo, sabor:t.sabor, nome:t.nome, marca:marcaPadrao(marca),
+    tamanho:tam,
+    eans:new Set(eans.filter((e) => e && eanValido(e))
+      .map((e) => String(e).replace(/\D/g, ""))),
+    codigo:codigo.trim(), porPeso};
+}
+function mesmoProduto(a, b, opcoes) {
+  const comparativo = !!(opcoes && opcoes.comparativo);
+  const estoque = !!(opcoes && opcoes.estoque);
+  const ra = registroProduto(a), rb = registroProduto(b);
+  if (comparativo && ra.porPeso !== rb.porPeso) return false;
+  // sabor diferente separa a variante mesmo se um EAN errado
+  // estiver repetido nos dois (suco limao x guarana, 17/12/2026)
+  if (!estoque && ra.sabor && rb.sabor
+      && semAcento(ra.sabor) !== semAcento(rb.sabor)) return false;
+  if ([...ra.eans].some((e) => rb.eans.has(e)) && ra.tipo === rb.tipo)
+    return true;
+  if (comparativo && ra.codigo && ra.codigo === rb.codigo) return true;
+  if (!ra.tipo || ra.tipo !== rb.tipo) return false;
+  if (estoque) return true;
+  if (semAcento(ra.sabor) !== semAcento(rb.sabor)) return false;
+  const ta = ra.tamanho, tb = rb.tamanho;
+  if (!ta.dim && !tb.dim) return true;
+  if (ta.dim && tb.dim) return mesmoTamanho(ta, tb);
+  return false;
+}
+function mesmoTipoSabor(a, b) {
+  const ra = registroProduto(a), rb = registroProduto(b);
+  return !!ra.tipo && ra.tipo === rb.tipo
+    && semAcento(ra.sabor) === semAcento(rb.sabor);
+}
+function nomeProdutoLimpo(nome, marca) {
+  return tipoProduto(nome, marca).nome;
+}
 async function api(metodo,corpo){
   const r=await fetch(ENDPOINT+"/estado",{method:metodo,headers:{Authorization:"Bearer "+TOKEN,"Content-Type":"application/json"},
     body:corpo?JSON.stringify(corpo):undefined});
@@ -124,7 +500,11 @@ async function carregar(){
   $("status").textContent="Carregando…";$("status").className="";
   try{estado=await api("GET");
     if(lapidarInvalidos(estado)+reconciliarFaltasEstoque(estado)>0){estado.atualizadoEm=Date.now();
-      estado=await api("PUT",estado);}
+      const resp=await api("PUT",estado);
+      // PUT devolve {ok}; se um dia devolver o estado fundido,
+      // organiza/dedup antes de exibir (nunca o fundido cru)
+      if(resp&&(resp.estoque||resp.itens))estado=resp;
+      lapidarInvalidos(estado);reconciliarFaltasEstoque(estado);}
     render();
     $("status").textContent="Sincronizado com o celular ✓ "+new Date().toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
   }catch(e){$("status").textContent="Não consegui sincronizar — confere a internet e toca em Sincronizar";
@@ -135,7 +515,10 @@ async function salvar(mutacao,sucesso){
   try{const fresco=await api("GET");
     lapidarInvalidos(fresco);
     mutacao(fresco);reconciliarFaltasEstoque(fresco);fresco.atualizadoEm=Date.now();
-    await api("PUT",fresco);estado=fresco;render();
+    await api("PUT",fresco);
+    // depois da fusao no servidor, exibe organizado/dedup
+    lapidarInvalidos(fresco);reconciliarFaltasEstoque(fresco);
+    estado=fresco;render();
     $("status").textContent=sucesso||"Salvo e sincronizado ✓";
   }catch(e){$("status").textContent="Não salvou — tenta de novo";$("status").className="erro";}
 }
@@ -143,7 +526,7 @@ const ativos=a=>(a||[]).filter(x=>!x.excluido);
 // Regra da Su (15/12/2026): zerou no armario, vai AUTOMATICO pra
 // Falta em casa, sem duplicar; voltou a ter, a automatica sai (a
 // manual fica). So meta>0. Espelha Estado/CLI.
-const rolosPacote=i=>i.unidadesPorPacote||(semAcento(i.nome)==="papel toalha"?2:12);
+const rolosPacote=i=>i.unidadesPorPacote||(tipoProduto(i.nome||"").tipo==="papel toalha"?2:12);
 const minimoPadrao=meta=>meta<=1?0:Math.max(1,Math.ceil(meta/4));
 const minimoEstoque=i=>("minimo" in i)?Math.max(0,i.minimo||0):minimoPadrao(i.meta||0);
 const abaixoMinimo=i=>(i.meta||0)>0&&!(temEstoque(i)===0&&pesoEstoque(i)>0)&&temEstoque(i)<=minimoEstoque(i);
@@ -161,90 +544,306 @@ const rotuloQtd=(q,u)=>{u=(u||"un").toLowerCase();
   if(u==="un"||u==="")return ""+q;
   if(u==="kg"||u==="g"||u==="ml")return q+" "+u;
   return q+" "+u+(q===1?"":"s");};
-const nomePorPeso=(s,nome)=>{
-  const est=(s.estoque||[]).find(i=>!i.excluido&&semAcento(i.nome)===semAcento(nome));
+const nomePorPeso=(s,nome,sabor)=>{
+  const alvo={nome,sabor:sabor||""};
+  const est=(s.estoque||[]).find(i=>!i.excluido
+    &&mesmoProduto(i,alvo,{estoque:true}));
   if(est&&(est.porPeso||pesoEstoque(est)>0))return true;
-  const f=(s.faltas||[]).find(x=>!x.excluido&&semAcento(x.nome)===semAcento(nome));
+  const f=(s.faltas||[]).find(x=>!x.excluido&&mesmoTipoSabor(x,alvo));
   if(f&&f.porPeso)return true;
   return (s.historico||[]).some(h=>!h.excluido&&(h.itens||[]).some(i=>
-    semAcento(i.nome)===semAcento(nome)&&(i.porPeso||i.pesoGramas>0)));};
+    mesmoTipoSabor(i,alvo)&&(i.porPeso||i.pesoGramas>0)));};
 // compra confirmada por QR e travada: nao edita nem exclui (regra da Su)
 const compraTravadaQr=h=>!!h&&(h.qrConfirmado||h.chaveHash
   ||h.origem==="qr"||String(h.id||"").startsWith("qr-"));
-// EAN sincroniza (Su 16/12/2026): duplicado pelo cadastro do
-// codigo ("Requeijao cremoso") junta no item dela sem dobrar, e o
-// EAN do estoque chega na lista/falta do mesmo item+marca.
+// Organizacao/dedup pela regra unica (Su 17/12/2026): mesmo tipo
+// agrupa o estoque (marca/sabor/tamanho = variante, meta/minimo do
+// tipo), lista/falta deduplica por mesmoProduto, EAN chega na
+// variante certa. Duplicado nao dobra nem infla: copia mais nova
+// vence, empate vale o maior, lapide zerada nao apaga quantidade.
+function canonizarItemPc(i){
+  if(!i||!i.nome)return i;
+  const marca=i.marca||i.marcaPreferida||"";
+  const t=tipoProduto(i.nome,marca,i.sabor||"",i.tamanhoEmbalagem||"");
+  if(t.nome)i.nome=t.nome;
+  if(t.sabor)i.sabor=t.sabor;
+  if(!i.marcaPreferida&&t.marca)i.marcaPreferida=t.marca;
+  if(!i.tamanhoEmbalagem&&t.tamanhoRotulo)i.tamanhoEmbalagem=t.tamanhoRotulo;
+  return i;}
+function marcaItemEstoquePc(i){
+  if(i.marcaPreferida)return i.marcaPreferida;
+  for(const v of (i.variantes||[]))if(v.marca)return marcaPadrao(v.marca);
+  return "";}
+function variantesCompativeisPc(x,fonteX,v,fonteV){
+  const marcaX=marcaPadrao(x.marca||"")||fonteX.marcaPreferida||"";
+  const marcaV=marcaPadrao(v.marca||"")||fonteV.marcaPreferida||"";
+  if(marcaX&&marcaV&&semAcento(marcaX)!==semAcento(marcaV))return false;
+  const saborX=x.sabor||fonteX.sabor||"",saborV=v.sabor||fonteV.sabor||"";
+  if(semAcento(saborX)!==semAcento(saborV))return false;
+  const eanX=soDigitos(x.codigoBarras),eanV=soDigitos(v.codigoBarras);
+  if(eanX&&eanV&&eanX!==eanV)return false;
+  const tamX=tipoProduto(fonteX.nome||"",marcaX,saborX,
+    x.tamanhoEmbalagem||"").tamanhoChave;
+  const tamV=tipoProduto(fonteV.nome||"",marcaV,saborV,
+    v.tamanhoEmbalagem||"").tamanhoChave;
+  return !(tamX&&tamV&&tamX!==tamV);}
+function fundirVariantePc(dest,v,fonteV){
+  if(v.lapideZerada&&!(v.tem||0)){
+    // lapide zerada nao apaga o que tem
+  }else if((v.atualizadoEm||0)>(dest.atualizadoEm||0)){
+    dest.tem=Math.max(0,v.tem||0);
+    if(v.pesoGramas||!dest.tem)dest.pesoGramas=Math.max(0,v.pesoGramas||0);
+  }else if((v.atualizadoEm||0)===(dest.atualizadoEm||0)){
+    dest.tem=Math.max(dest.tem||0,v.tem||0);
+    dest.pesoGramas=Math.max(dest.pesoGramas||0,v.pesoGramas||0);}
+  const marcaV=marcaPadrao(v.marca||"")||fonteV.marcaPreferida||"";
+  if(marcaV&&!marcaPadrao(dest.marca||""))dest.marca=marcaV;
+  const saborV=v.sabor||fonteV.sabor||"";
+  if(saborV&&!dest.sabor)dest.sabor=saborV;
+  if(v.codigoBarras&&!dest.codigoBarras)dest.codigoBarras=v.codigoBarras;
+  if(v.tamanhoEmbalagem&&!dest.tamanhoEmbalagem)
+    dest.tamanhoEmbalagem=v.tamanhoEmbalagem;
+  delete dest.lapideZerada;dest.excluido=false;
+  dest.atualizadoEm=Math.max(dest.atualizadoEm||0,v.atualizadoEm||0);}
+function nomeDisplayPreferidoPc(a,b){
+  const na=tipoProduto(a.nome||"",a.marca||a.marcaPreferida||"",
+    a.sabor||"").nome;
+  const nb=tipoProduto(b.nome||"",b.marca||b.marcaPreferida||"",
+    b.sabor||"").nome;
+  if(!na)return nb;if(!nb)return na;
+  return nb.split(" ").length>na.split(" ").length?nb:na;}
+const saborItemPc=i=>tipoProduto(i.nome||"",
+  i.marca||i.marcaPreferida||"",i.sabor||"").sabor;
+// Meta/minimo do grupo do mesmo tipo. Pelo grupo inteiro:
+// recipiente do tipo (sem sabor) manda, vale a edicao explicita
+// MAIS NOVA dele (metaAtualizadoEm; baixar a meta vence copia
+// antiga maior; copia legada sem carimbo usa atualizadoEm e
+// nunca vence edicao carimbada). Sabor/lapide de sabor com o
+// MESMO id do recipiente nunca apaga o recipiente (17/12/2026:
+// Suco em po meta6/15 virava 9/6 somando meta3 dos sabores,
+// porque canonizar carimbava o duplicado de sabor como mais
+// novo e o colapso por id descartava o recipiente). Lapide nao
+// conta meta havendo ativo. So sabores separados = soma dos
+// sabores distintos; duplicado do mesmo sabor nao dobra.
+function chaveEdicaoMetaPc(i){
+  const carimbo=i.metaAtualizadoEm||0;
+  return [carimbo?1:0,carimbo||i.atualizadoEm||0,i.meta||0,
+    i.minimo||0];}
+function compararEdicaoMetaPc(a,b){
+  const ka=chaveEdicaoMetaPc(a),kb=chaveEdicaoMetaPc(b);
+  for(let k=0;k<ka.length;k++)if(ka[k]!==kb[k])return ka[k]-kb[k];
+  return 0;}
+function metaMinimoGrupoPc(membros){
+  const ativos=membros.filter(i=>!i.excluido);
+  const base=ativos.length?ativos:membros;
+  const tipos=base.filter(i=>!saborItemPc(i));
+  const sabores=new Map();
+  for(const i of base){const sabor=saborItemPc(i);
+    if(sabor){const chave=semAcento(sabor);
+      if(!sabores.has(chave))sabores.set(chave,[]);
+      sabores.get(chave).push(i);}}
+  const recipiente=tipos.length>0||sabores.size>1;
+  // meta derivada da soma de sabores nao e edicao do recipiente
+  const candidatos=tipos.filter(i=>!i.metaDerivada
+    &&((i.meta||0)>0||(i.meta!==undefined&&i.metaAtualizadoEm)));
+  if(candidatos.length){
+    const ordenados=[...candidatos]
+      .sort((a,b)=>compararEdicaoMetaPc(b,a));
+    const vencedor=ordenados[0];
+    let minimo="minimo" in vencedor?vencedor.minimo:undefined;
+    if(minimo===undefined){
+      const comMinimo=ordenados.find(i=>"minimo" in i);
+      minimo=comMinimo?comMinimo.minimo:undefined;}
+    return {meta:vencedor.meta||0,minimo,recipiente:true,
+      metaAtualizadoEm:vencedor.metaAtualizadoEm||undefined,
+      metaDerivada:false};}
+  if(sabores.size){
+    let meta=0,minimo=0;
+    for(const grupoSabor of sabores.values()){
+      const vencedor=grupoSabor.reduce((a,b)=>
+        compararEdicaoMetaPc(b,a)>0?b:a);
+      const metaSabor=vencedor.meta||0;
+      meta+=metaSabor;
+      minimo+="minimo" in vencedor?vencedor.minimo
+        :minimoPadrao(metaSabor);
+    }
+    // soma de sabores = meta derivada, sem carimbo de edicao
+    return {meta,minimo,recipiente,metaAtualizadoEm:undefined,
+      metaDerivada:true};}
+  const derivadas=tipos.filter(i=>i.metaDerivada&&(i.meta||0)>0);
+  if(derivadas.length){
+    const vencedor=derivadas.reduce((a,b)=>
+      compararEdicaoMetaPc(b,a)>0?b:a);
+    return {meta:vencedor.meta,
+      minimo:"minimo" in vencedor?vencedor.minimo:undefined,
+      recipiente,metaAtualizadoEm:undefined,metaDerivada:true};}
+  const comMinimo=tipos.filter(i=>"minimo" in i);
+  if(comMinimo.length){
+    const vencedor=comMinimo.reduce((a,b)=>
+      compararEdicaoMetaPc(b,a)>0?b:a);
+    return {meta:0,minimo:vencedor.minimo,recipiente,
+      metaAtualizadoEm:vencedor.metaAtualizadoEm||undefined,
+      metaDerivada:false};}
+  return {meta:0,minimo:undefined,recipiente,
+    metaAtualizadoEm:undefined,metaDerivada:false};}
 function sincronizarEan(s){
   let mudados=0;const agora=Date.now();
   // lapide nao guarda quantidade (ressurreicao inflava tempero);
-  // sabores do suco sao a excecao (restauracao le o tem)
+  // lapide de sabor do suco em po e a excecao (restauracao le o tem)
   for(const i of (s.estoque||[])){
     if(!i.excluido)continue;
-    if(["suco baunilha e limao","suco de maracuja","suco tang limao",
-      "suco tang guarana","suco tang uva"].includes(semAcento(i.nome)))continue;
+    const t=tipoProduto(i.nome||"",marcaItemEstoquePc(i),i.sabor||"");
+    if(t.tipo==="suco em po"&&t.sabor)continue;
     for(const v of (i.variantes||[]))
-      if(v.tem){v.tem=0;v.atualizadoEm=agora;mudados++;}
+      if(v.tem){v.tem=0;v.lapideZerada=true;v.atualizadoEm=agora;mudados++;}
     if(i.tem){i.tem=0;mudados++;}}
+  for(const chave of ["itens","faltas","estoque"])
+    for(const i of (s[chave]||[]))if(!i.excluido){
+      const antes=JSON.stringify([i.nome,i.sabor,i.marcaPreferida,
+        i.tamanhoEmbalagem]);
+      canonizarItemPc(i);
+      if(JSON.stringify([i.nome,i.sabor,i.marcaPreferida,
+          i.tamanhoEmbalagem])!==antes){i.atualizadoEm=agora;mudados++;}}
+  // lapide mais nova nao ressuscita copia ativa antiga do mesmo
+  // tipo (lapide de sabor so mata o mesmo sabor; lapide do tipo
+  // mata sabor antigo dele; readicionado mais novo fica)
+  const lapidesEst=(s.estoque||[]).filter(i=>i.excluido).map(lap=>{
+    const t=tipoProduto(lap.nome||"",marcaItemEstoquePc(lap),
+      lap.sabor||"");
+    return {tipo:t.tipo,sabor:semAcento(t.sabor),
+      atualizadoEm:lap.atualizadoEm||0};});
   for(const i of (s.estoque||[])){
     if(i.excluido)continue;
-    const limpo=nomeProdutoLimpo(i.nome,i.marcaPreferida||"");
-    if(!limpo||semAcento(limpo)===semAcento(i.nome))continue;
-    const alvo=(s.estoque||[]).find(x=>x!==i&&!x.excluido
-      &&semAcento(x.nome)===semAcento(limpo));
-    if(!alvo){i.nome=limpo;i.atualizadoEm=agora;mudados++;continue;}
-    alvo.variantes=alvo.variantes||[];
+    const t=tipoProduto(i.nome||"",marcaItemEstoquePc(i),i.sabor||"");
+    if(lapidesEst.some(lap=>lap.tipo===t.tipo
+        &&lap.atualizadoEm>(i.atualizadoEm||0)
+        &&(!lap.sabor||lap.sabor===semAcento(t.sabor)))){
+      i.excluido=true;i.tem=0;
+      for(const v of (i.variantes||[]))
+        if(v.tem){v.tem=0;v.lapideZerada=true;v.atualizadoEm=agora;}
+      mudados++;}}
+  // estoque: um recipiente por tipo, variantes em uniao
+  const grupos=[];const membrosGrupo=new Map();
+  const fotoMeta=i=>{const f={id:i.id,nome:i.nome,sabor:i.sabor,
+    marcaPreferida:i.marcaPreferida,meta:i.meta,
+    atualizadoEm:i.atualizadoEm,
+    metaAtualizadoEm:i.metaAtualizadoEm,
+    metaDerivada:i.metaDerivada,excluido:i.excluido};
+    if("minimo" in i)f.minimo=i.minimo;return f;};
+  for(const i of (s.estoque||[])){
+    if(i.excluido)continue;
+    const grupo=grupos.find(g=>mesmoProduto(g,i,{estoque:true}));
+    if(!grupo){grupos.push(i);membrosGrupo.set(i,[fotoMeta(i)]);continue;}
+    membrosGrupo.get(grupo).push(fotoMeta(i));
+    grupo.nome=nomeDisplayPreferidoPc(grupo,i);
+    grupo.variantes=grupo.variantes||[];
     for(const v of (i.variantes||[])){
       if(v.excluido)continue;
-      const marcaV=v.marca||i.marcaPreferida||"";
-      let dest=alvo.variantes.find(w=>!w.excluido
-        &&semAcento(w.marca||"")===semAcento(marcaV)
-        &&semAcento(w.sabor||"")===semAcento(v.sabor||""));
-      if(!dest){dest={marca:marcaV,tem:0,excluido:false};
-        alvo.variantes.push(dest);}
-      // duplicado de nome = mesmo estoque, nunca soma (tempero
-      // inflou 2 -> 12 em 17/12/2026): vale o maior
-      dest.tem=Math.max(dest.tem||0,v.tem||0);
-      if(v.sabor)dest.sabor=v.sabor;
-      const eanV=v.codigoBarras||i.codigoBarras;
-      if(eanV&&!dest.codigoBarras)dest.codigoBarras=eanV;
-      dest.atualizadoEm=agora;}
-    alvo.tem=temEstoque(alvo);alvo.atualizadoEm=agora;
+      const idx=grupo.variantes.findIndex((x,k)=>
+        !x.excluido&&variantesCompativeisPc(x,grupo,v,i));
+      if(idx<0){const nv={...v};
+        if(!nv.sabor&&saborItemPc(i))nv.sabor=saborItemPc(i);
+        grupo.variantes.push(nv);}
+      else fundirVariantePc(grupo.variantes[idx],v,i);}
+    for(const campo of ["marcaPreferida","codigoBarras",
+        "tamanhoEmbalagem","codigoNota","categoria","unidadeEstoque",
+        "unidadesPorPacote"])
+      if(!grupo[campo]&&i[campo])grupo[campo]=i[campo];
+    const mm=metaMinimoGrupoPc(membrosGrupo.get(grupo));
+    grupo.meta=mm.meta;
+    if(mm.minimo===undefined)delete grupo.minimo;
+    else grupo.minimo=mm.minimo;
+    if(mm.metaAtualizadoEm)grupo.metaAtualizadoEm=mm.metaAtualizadoEm;
+    else delete grupo.metaAtualizadoEm;
+    if(mm.metaDerivada)grupo.metaDerivada=true;
+    else delete grupo.metaDerivada;
+    if(mm.recipiente)delete grupo.sabor;
+    grupo.tem=temEstoque(grupo);grupo.atualizadoEm=agora;
+    for(const v of (i.variantes||[]))
+      if(v.tem){v.tem=0;v.lapideZerada=true;}
     i.excluido=true;i.tem=0;i.atualizadoEm=agora;mudados++;}
-  const porItemMarca=new Map(),unicoItem=new Map();
+  // lista/falta: lapide mais nova nao ressuscita copia ativa
+  // antiga; mesmo produto estrito, mais novo vence sem dobrar
+  for(const chave of ["itens","faltas"]){
+    const lapides=(s[chave]||[]).filter(i=>i.excluido);
+    for(const i of (s[chave]||[])){
+      if(i.excluido)continue;
+      if(lapides.some(lap=>(lap.atualizadoEm||0)>(i.atualizadoEm||0)
+          &&mesmoProduto(lap,i)
+          &&!lap.automatica)){
+        i.excluido=true;mudados++;}}
+    const vencedores=[];
+    for(const i of (s[chave]||[])){
+      if(i.excluido){vencedores.push(i);continue;}
+      const idx=vencedores.findIndex(w=>!w.excluido&&mesmoProduto(w,i));
+      if(idx<0){vencedores.push(i);continue;}
+      const w=vencedores[idx];
+      const vencedor=(i.atualizadoEm||0)>(w.atualizadoEm||0)?i:w;
+      const perdedor=vencedor===i?w:i;
+      for(const campo of ["codigoBarras","tamanhoEmbalagem","sabor",
+          "marcaPreferida","categoria"])
+        if(!vencedor[campo]&&perdedor[campo])
+          vencedor[campo]=perdedor[campo];
+      if((vencedor.atualizadoEm||0)===(perdedor.atualizadoEm||0))
+        vencedor.qtd=Math.max(vencedor.qtd||1,perdedor.qtd||1);
+      perdedor.excluido=true;
+      perdedor.atualizadoEm=Math.max(perdedor.atualizadoEm||0,
+        vencedor.atualizadoEm||0);
+      vencedores[idx]=vencedor;vencedores.push(perdedor);mudados++;}}
+  // EAN do estoque chega na lista/falta do mesmo tipo+sabor+marca;
+  // EAN de outra variante do tipo sai (suco limao com EAN do guarana)
+  const porTipoSaborMarca=new Map(),donoEan=new Map(),unicos=new Map();
   for(const i of (s.estoque||[])){
-    if(i.excluido)continue;const comEan=[];
+    if(i.excluido)continue;
+    const tipo=tipoProduto(i.nome||"",i.marcaPreferida||"").tipo;
+    const comEan=[];
     for(const v of (i.variantes||[])){
-      if(v.excluido||!soDigitos(v.codigoBarras))continue;
-      comEan.push(soDigitos(v.codigoBarras));
-      porItemMarca.set(semAcento(i.nome)+"|"+semAcento(v.marca||""),
-        soDigitos(v.codigoBarras));}
-    if(comEan.length===1)unicoItem.set(semAcento(i.nome),comEan[0]);}
+      if(v.excluido||!eanValido(v.codigoBarras))continue;
+      const ean=soDigitos(v.codigoBarras);comEan.push(ean);
+      porTipoSaborMarca.set(tipo+"|"+semAcento(v.sabor||"")+"|"
+        +semAcento(marcaPadrao(v.marca||"")),ean);
+      donoEan.set(ean,[tipo,semAcento(v.sabor||""),
+        semAcento(marcaPadrao(v.marca||""))]);}
+    if(new Set(comEan).size===1)unicos.set(tipo,comEan[0]);}
   for(const chave of ["itens","faltas"])
     for(const it of (s[chave]||[])){
-      if(it.excluido||it.codigoBarras)continue;
-      let eanNovo=porItemMarca.get(semAcento(it.nome)+"|"
-        +semAcento(it.marcaPreferida||""));
-      if(!eanNovo&&!it.marcaPreferida)
-        eanNovo=unicoItem.get(semAcento(it.nome));
-      if(eanNovo){it.codigoBarras=eanNovo;it.atualizadoEm=agora;
+      if(it.excluido)continue;
+      const t=tipoProduto(it.nome||"",it.marcaPreferida||"",it.sabor||"");
+      const certo=porTipoSaborMarca.get(t.tipo+"|"+semAcento(t.sabor)
+        +"|"+semAcento(marcaPadrao(it.marcaPreferida||"")));
+      const atual=soDigitos(it.codigoBarras),dono=donoEan.get(atual);
+      if(certo&&atual!==certo){it.codigoBarras=certo;
+        it.atualizadoEm=agora;mudados++;}
+      else if(atual&&dono&&dono[0]===t.tipo&&(
+          (dono[1]&&t.sabor&&dono[1]!==semAcento(t.sabor))
+          ||(dono[2]&&dono[2]!==semAcento(marcaPadrao(it.marcaPreferida||""))))){
+        it.codigoBarras="";it.atualizadoEm=agora;mudados++;}
+      else if(!atual&&!it.marcaPreferida&&unicos.get(t.tipo)){
+        it.codigoBarras=unicos.get(t.tipo);it.atualizadoEm=agora;
         mudados++;}}
   return mudados;}
 function reconciliarFaltasEstoque(s){
   s.faltas=s.faltas||[];let mudados=sincronizarEan(s);const agora=Date.now();
   // suco em po: sabor que SUMIU das variantes e colapso; restaura
-  // da lapide sempre (usado/excluido continua na lista)
-  const suco=(s.estoque||[]).find(i=>!i.excluido&&semAcento(i.nome)==="suco em po");
+  // da lapide do mesmo sabor sempre (usado continua na lista)
+  const suco=(s.estoque||[]).find(i=>!i.excluido
+    &&tipoProduto(i.nome||"",i.marcaPreferida||"").tipo==="suco em po");
   if(suco){suco.variantes=suco.variantes||[];
-    for(const [nomeLap,marca,sabor] of [["Suco baunilha e limão","Mid","baunilha e limão"],
-        ["Suco de maracujá","Mid","maracujá"],["Suco Tang limão","Tang","limão"],
-        ["Suco Tang guaraná","Tang","guaraná"],["Suco Tang uva","Tang","uva"]]){
-      if(suco.variantes.some(v=>semAcento(v.sabor||"")===semAcento(sabor)))continue;
-      const lap=(s.estoque||[]).filter(x=>x.excluido&&semAcento(x.nome)===semAcento(nomeLap));
-      const qtd=Math.max(0,...lap.map(x=>temEstoque(x)));
-      if(qtd>0){suco.variantes.push({marca,sabor,tem:qtd,excluido:false,atualizadoEm:agora});mudados++;}}
+    for(const lap of (s.estoque||[])){
+      if(!lap.excluido)continue;
+      const t=tipoProduto(lap.nome||"",marcaItemEstoquePc(lap),
+        lap.sabor||"");
+      if(t.tipo!=="suco em po"||!t.sabor)continue;
+      if(suco.variantes.some(v=>!v.excluido
+          &&semAcento(v.sabor||"")===semAcento(t.sabor)))continue;
+      const qtd=temEstoque(lap);
+      if(qtd>0){suco.variantes.push({marca:marcaItemEstoquePc(lap),
+        sabor:t.sabor,tem:qtd,excluido:false,atualizadoEm:agora});
+        mudados++;}}
     suco.tem=temEstoque(suco);}
   for(const i of (s.estoque||[])){
-    const hig=semAcento(i.nome)==="papel higienico",toa=semAcento(i.nome)==="papel toalha";
+    const tipoI=tipoProduto(i.nome||"",i.marcaPreferida||"").tipo;
+    const hig=tipoI==="papel higienico",toa=tipoI==="papel toalha";
     if(!i.excluido&&(hig||toa)&&!emRolos(i)){
       const pacote=rolosPacote(i);i.unidadeEstoque="rolos";
       i.unidadesPorPacote=pacote;
@@ -258,7 +857,7 @@ function reconciliarFaltasEstoque(s){
       i.minimo=minimoPadrao(i.meta);mudados++;}
     i.tem=temEstoque(i);
     if(!i.excluido&&!i.porPeso&&nomePorPeso(s,i.nome)){i.porPeso=true;mudados++;}
-    const f=s.faltas.find(x=>!x.excluido&&semAcento(x.nome)===semAcento(i.nome));
+    const f=s.faltas.find(x=>!x.excluido&&mesmoTipoSabor(x,i));
     if(!i.excluido&&abaixoMinimo(i)&&(i.meta||0)>0){
       const comprar=comprarParaMeta(i);
       if(!f){s.faltas.push({id:crypto.randomUUID(),nome:i.nome,
@@ -271,7 +870,8 @@ function reconciliarFaltasEstoque(s){
     }else if(f&&f.automatica){f.excluido=true;f.atualizadoEm=agora;mudados++;}}
   for(const f of s.faltas){
     if(f.excluido||!f.automatica)continue;
-    if(!(s.estoque||[]).some(i=>!i.excluido&&semAcento(i.nome)===semAcento(f.nome))){
+    if(!(s.estoque||[]).some(i=>!i.excluido
+        &&mesmoProduto(i,f,{estoque:true}))){
       f.excluido=true;f.atualizadoEm=agora;mudados++;}}
   return mudados;}
 // fantasma de fonetica: "Olhos de soja" nunca e item legitimo (voz corrige pra oleo)
@@ -345,7 +945,7 @@ function precoEstoque(item){
   const marcas=(item.variantes||[]).map(v=>semAcento(v.marca||""));
   for(const h of ativos(estado&&estado.historico))
     for(const i of (h.itens||[])){
-      if(semAcento(i.nome)!==semAcento(item.nome))continue;
+      if(!mesmoTipoSabor(i,item))continue;
       if(marcas.length&&!marcas.includes(semAcento(i.marca||"")))continue;
       const pago=((i.totalCentavos??((i.precoCentavos||0)*(i.qtd||1)))-(i.descontoCentavos||0))/(i.qtd||1);
       if((h.data||0)>=quando){quando=h.data||0;melhor=pago;}}
@@ -358,7 +958,7 @@ function agrupado(el,tela,itens,linha,agrupar=true){
     if(agrupar&&c!==cat){cat=c;
       const qtd=itens.filter(x=>(x.categoria||"Outros")===c).length;
       const rec=catRecolhida(tela,c);
-      html+=`<div class="cat" data-cat="${esc(tela)}|${esc(c)}" title="Ocultar ou mostrar a categoria">${rec?"▸":"▾"} ${esc(c)}${rec?" · "+qtd+" oculto"+(qtd===1?"":"s"):""}</div>`;}
+      html+=`<div class="cat" data-cat="${esc(tela)}|${esc(c)}" title="Ocultar ou mostrar a categoria">${esc(c)}${rec?" · "+qtd+" oculto"+(qtd===1?"":"s")+" ▸":""}</div>`;}
     if(agrupar&&catRecolhida(tela,c))continue;
     html+=linha(i);}
   el.innerHTML=html;
@@ -393,10 +993,7 @@ const REGRAS_NOTA=[
 [" milho pipoca argent","Milho de pipoca argentino",""],
 [" milho pipoca","Milho de pipoca",""],[" amac dow","Amaciante","Downy"],
 [" marg delicia","Margarina","Delícia"],[" neston","Neston","Nestlé"]];
-const marcaPadraoPc=m=>{m=String(m||"").trim().replace(/\s+/g," ");
-  if(!m)return "";const mapa={"ype":"Ypê","caboclo":"Caboclo","predilecta":"Predilecta",
-  "limpol":"Limpol","panco":"Panco","yoki":"Yoki","dom pedro":"Dom Pedro"};
-  return mapa[semAcento(m)]||(m[0].toUpperCase()+m.slice(1));};
+const marcaPadraoPc=m=>marcaPadrao(m);
 function itemMarcaNota(desc){
   const d=" "+semAcento(desc||"").replace(/[^a-z0-9/ ]/g," ").replace(/\s+/g," ").trim()+" ";
   let item=null,marca="";
@@ -405,14 +1002,21 @@ function itemMarcaNota(desc){
     if(mar&&!marca)marca=mar;
     if(item&&marca)break;}
   return item?[item,marcaPadraoPc(marca)]:[null,""];}
-const CANON_PC={"atum solido":"Atum","tempero sazon":"Tempero","requeijao cremoso":"Requeijão"};
+function itemMarcaDaNota(desc){
+  const[item,marca]=itemMarcaNota(desc);
+  return{item:item||"",marca};}
 const nomeExibicaoPc=i=>{const bruto=i.descricaoNota||i.nome||"";
   const[item,marcaNota]=itemMarcaNota(bruto);
   const nome=(i.nome||"").trim();
-  const nomePad=nome?nome[0].toUpperCase()+nome.slice(1):nome;
-  let base=CANON_PC[semAcento(nomePad)]||CANON_PC[semAcento(item||"")]||((item&&semAcento(item)!==semAcento(nomePad)&&(!(i.marca||i.marcaPreferida)||marcaNota))?item:nomePad);
-  if(i.sabor&&!semAcento(base).includes(semAcento(i.sabor)))base=base+" "+i.sabor;
-  return base;};
+  const base=(item&&semAcento(item)!==semAcento(nome)
+    &&(!(i.marca||i.marcaPreferida)||marcaNota))?item:nome;
+  const marca=i.marca||i.marcaPreferida||marcaNota||"";
+  const t=tipoProduto(base,marca,i.sabor||"");
+  let exibicao=t.nome||nomePadrao(base);
+  const sabor=t.sabor||i.sabor||"";
+  if(sabor&&!semAcento(exibicao).includes(semAcento(sabor)))
+    exibicao=exibicao+" "+sabor;
+  return exibicao;};
 const marcaExibicaoPc=i=>marcaPadraoPc(i.marca||i.marcaPreferida||"")
   ||itemMarcaNota(i.descricaoNota||i.nome||"")[1];
 const rotuloPc=i=>{const n=nomeExibicaoPc(i),m=marcaExibicaoPc(i);
@@ -453,7 +1057,8 @@ function tamanhoEmbalagemPc(texto){
     rotulo:qtd+" "+(qtd===1&&un==="rolos"?"rolo":un),chave:dim+":"+qtd});
   if((m=d.match(/\bc\/(\d+)\b/)))return contagem("un",+m[1],"un");
   if((m=d.match(/\blv(\d+)pg\d+\b/)))return contagem("un",+m[1],"un");
-  if((m=d.match(/\b(\d+)\s*r\b/)))return contagem("rolo",+m[1],"rolos");
+  if((m=d.match(/\b(\d+)\s*(?:rolos?|r)\b/)))return contagem("rolo",+m[1],"rolos");
+  if((m=d.match(/\b(\d+)\s*folhas?\b/)))return contagem("folha",+m[1],"folhas");
   if((m=d.match(/\b(\d+(?:[.,]\d+)?)\s*m\b/))){
     const valor=parseFloat(m[1].replace(",","."));
     return{dim:"m",base:Math.round(valor*100),rotulo:fmtQtdTam(valor)+" m",
@@ -470,15 +1075,17 @@ const tamanhoItemPc=i=>{
   if(t.dim)return t;
   t=tamanhoEmbalagemPc(i.descricaoNota||"");
   return t.dim?t:tamanhoEmbalagemPc(i.nome||"");};
-const rotuloTamPc=t=>t&&t.dim&&t.dim!=="emb"?t.rotulo:"";
+const rotuloTamPc=t=>t&&t.dim?t.rotulo:""; // "500" da nota aparece
 const tamCompativeisPc=(a,b)=>!!(a.dim&&b.dim&&(a.dim===b.dim
+  ||[a.dim,b.dim].sort().join("|")==="rolo|un"
   ||(a.dim==="emb"&&["massa","volume"].includes(b.dim))
   ||(b.dim==="emb"&&["massa","volume"].includes(a.dim))));
 const mesmoTamPc=(a,b)=>tamCompativeisPc(a,b)&&a.base===b.base;
 const mesmoTamChavePc=(a,b)=>{if(!a||!b)return false;
   const pa=a.split(":"),pb=b.split(":");
   return pa.length===2&&pb.length===2&&pa[1]===pb[1]
-    &&(pa[0]===pb[0]||pa[0]==="emb"||pb[0]==="emb");};
+    &&(pa[0]===pb[0]||pa[0]==="emb"||pb[0]==="emb"
+      ||[pa[0],pb[0]].sort().join("|")==="rolo|un");};
 // Aba Comparativo (Su 16/12/2026, previa aprovada): duas ultimas
 // compras mensais, item+marca+TAMANHO repetido, preco PAGO cada.
 // So mesmo tamanho compara (500 por 500); tamanho diferente ou de
@@ -495,43 +1102,45 @@ function comparativoUltimasMensais(){
   out.mesAnterior=mesDe(anterior);out.mesAtual=mesDe(atual);
   out.localAnterior=anterior.local||anterior.mercado||"";
   out.localAtual=atual.local||atual.mercado||"";
-  const mapa=h=>{const m={};
+  const lista=h=>{const outLista=[];
     for(const i of (h.itens||[])){
       if(i.excluido||classeItemPc(i)!=="mensal")continue;
       const preco=precoPagoUnitPc(i),nome=nomeExibicaoPc(i),marca=marcaExibicaoPc(i);
       if(preco<=0||!nome)continue;
-      const chave=semAcento(nome)+"|"+semAcento(marca);
-      (m[chave]=m[chave]||[]).push({nome,marca,
+      outLista.push({item:i,nome,marca,
         categoria:i.categoria||"Outros",preco,
         porPeso:!!(i.porPeso||i.pesoGramas>0),
         tamanho:tamanhoItemPc(i),codigoNota:i.codigoNota||""});}
-    return m;};
-  const antes=mapa(anterior),agora=mapa(atual);
-  // Su 16/12/2026: casar PRIMEIRO pelo codigo da nota (mesmo codigo
-  // = mesmo produto); sem codigo igual, item+marca+mesmo tamanho.
-  const listaAntes=[],listaAgora=[];
-  for(const k of Object.keys(antes))for(const v of antes[k])listaAntes.push({...v,chave:k});
-  for(const k of Object.keys(agora))for(const v of agora[k])listaAgora.push({...v,chave:k});
+    return outLista;};
+  const listaAntes=lista(anterior),listaAgora=lista(atual);
+  // Regra unica: 1) mesmo EAN/codigo da nota ja existente casa
+  // mesmo com tamanho de um lado so (sabor diferente nao casa);
+  // 2) tipo x tipo, mesmo sabor e mesmo tamanho, qualquer marca
+  // (mesma marca desempata). 500ml x 1,2L separa, sem por litro.
   const usados=new Set(),pares=[];
   for(const b of listaAgora){
-    if(!b.codigoNota)continue;
     for(const a of listaAntes){
-      if(usados.has(a)||a.porPeso!==b.porPeso)continue;
-      if(a.codigoNota&&a.codigoNota===b.codigoNota){
+      if(usados.has(a))continue;
+      const eansA=registroProduto(a.item).eans;
+      const eansB=registroProduto(b.item).eans;
+      if(mesmoProduto(a.item,b.item,{comparativo:true})
+          &&((a.codigoNota&&a.codigoNota===b.codigoNota)
+            ||[...eansA].some(e=>eansB.has(e)))){
         usados.add(a);pares.push([a,b,5]);break;}}}
   const casadosB=new Set(pares.map(par=>par[1]));
   for(const b of listaAgora){
     if(casadosB.has(b))continue;
-    const restantes=listaAntes.filter(a=>!usados.has(a)&&a.chave===b.chave);
+    const restantes=listaAntes.filter(a=>!usados.has(a)
+      &&mesmoTipoSabor(a.item,b.item));
     if(!restantes.length)continue;
     let a=null,melhor=-1;
     for(const cand of restantes){
       if(cand.porPeso!==b.porPeso)continue;
-      const ka=!!cand.tamanho.dim,kb=!!b.tamanho.dim;
       let nota;
-      if(ka&&kb)nota=mesmoTamPc(cand.tamanho,b.tamanho)?4:0;
-      else if(!ka&&!kb)nota=1;
-      else nota=0;
+      if(mesmoProduto(cand.item,b.item,{comparativo:true})){
+        nota=cand.tamanho.dim?4:1;
+        if(semAcento(cand.marca)===semAcento(b.marca))nota+=1;
+      }else nota=0;
       if(nota>melhor){melhor=nota;a=cand;}}
     if(!a)continue;
     usados.add(a);pares.push([a,b,melhor]);}
@@ -548,7 +1157,7 @@ function comparativoUltimasMensais(){
       precoEmbalagemAnteriorCentavos:a.preco,
       precoEmbalagemAtualCentavos:b.preco,
       diferencaCentavos:b.preco-a.preco,porPeso:b.porPeso,
-      codigoNota:melhor===5?b.codigoNota:"",
+      codigoNota:melhor===5?b.codigoNota:"",marcaAnterior:a.marca,
       casouPorCodigo:melhor===5,
       tamanhoAnterior:rotuloTamPc(a.tamanho)||rotuloTamPc(b.tamanho),
       tamanhoAtual:rotuloTamPc(b.tamanho)||rotuloTamPc(a.tamanho)});}
@@ -560,8 +1169,10 @@ function seriePrecosPc(nome,marca){
   for(const h of ativos(estado.historico))
     for(const i of (h.itens||[])){
       if(i.excluido)continue;
-      if(semAcento(nomeExibicaoPc(i))!==semAcento(nome))continue;
-      if(semAcento(marcaExibicaoPc(i))!==semAcento(marca))continue;
+      const saborAlvo=tipoProduto(nome,marca).sabor;
+      if(saborAlvo?!mesmoTipoSabor(i,{nome,marca,sabor:saborAlvo})
+          :registroProduto(i).tipo!==tipoProduto(nome,marca).tipo)
+        continue;
       const preco=precoPagoUnitPc(i);if(preco<=0)continue;
       const d=new Date(h.data||0);
       const mes=d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0");
@@ -618,8 +1229,9 @@ function renderComparativo(){
       ?comp.localAnterior+" → "+comp.localAtual
       :comp.localAtual||comp.localAnterior);
   const antes=nomeMesPc(comp.mesAnterior);
-  $("comparativo-hint").textContent=antes[0].toUpperCase()+antes.slice(1)
-    +" → "+nomeMesPc(comp.mesAtual)+(local?" · "+local:"");
+  $("comparativo-hint").innerHTML=esc(antes[0].toUpperCase()+antes.slice(1)
+    +" → "+nomeMesPc(comp.mesAtual)+(local?" · "+local:""))
+    +"<br>Preço que você pagou";
   const porNome=ordenacao("comparativo")==="nome";
   const cmpNomeComp=(a,b)=>semAcento(a.nome).localeCompare(semAcento(b.nome));
   const caiu=comp.itens.filter(i=>i.diferencaCentavos<0)
@@ -629,12 +1241,12 @@ function renderComparativo(){
   const igual=comp.itens.filter(i=>i.diferencaCentavos===0).sort(cmpNomeComp);
   const parteCaiu=caiu.length?caiu.length+(caiu.length===1?" caiu":" caíram"):"nenhum caiu";
   const parteSubiu=subiu.length?subiu.length+(subiu.length===1?" subiu":" subiram"):"nenhum subiu";
-  let html=`<div class="resumo-comp"><b>${parteCaiu}</b> e <b>${parteSubiu}</b>`
-    +(igual.length?` ${igual.length} ${igual.length===1?"ficou":"ficaram"} no mesmo preço.`:"")
+  let html=`<div class="resumo-comp">${parteCaiu} e ${parteSubiu}`
+    +(igual.length?` · ${igual.length} ${igual.length===1?"ficou":"ficaram"} no mesmo preço`:"")
     +"</div>";
   const secao=(titulo,itens,classe,sinal)=>{
     if(!itens.length)return;
-    html+=`<div class="cat">${titulo}</div>`;
+    html+=`<div class="cat${titulo.includes("Subiu")?" alerta":""}">${titulo}</div>`;
     for(const i of itens){
       const chave=semAcento(i.nome)+"|"+semAcento(i.marca);
       const serie=seriePrecosPc(i.nome,i.marca);
@@ -664,15 +1276,22 @@ function renderComparativo(){
           +" · "+(p.tipo==="por-fora"?"🧺 Extra":"🛒 Mensal")+"</div>";}).join("")
         +Object.values(menorPorTam).map(menor=>
           `<div>🏆 Menor preço que você já pagou: <b>${fmt(menor.preco)}</b>${menor.tamanho?" · "+esc(menor.tamanho):""} em ${nomeMesPc(menor.mes)}/${menor.mes.slice(0,4)}</div>`).join("");
-      const detLinha=`${i.tamanhoAtual?esc(i.tamanhoAtual)+" · ":""}${fmt(i.precoAnteriorCentavos)}${i.porPeso?"/kg":""} → ${fmt(i.precoAtualCentavos)}${i.porPeso?"/kg":""}`;
+      const marcaAtual=marcaPadrao(i.marca||"");
+      const marcaAntes=marcaPadrao(i.marcaAnterior||"");
+      const marcaDet=!marcaAntes||marcaAntes===marcaAtual?marcaAtual
+        :marcaAntes+" → "+marcaAtual;
+      const tam=i.tamanhoAtual||i.tamanhoAnterior||"";
+      const detLinha=(marcaDet?esc(marcaDet)+" · ":"")
+        +(tam?esc(tam):"tamanho não anotado")+"<br>"
+        +fmt(i.precoAnteriorCentavos)+(i.porPeso?"/kg":"")+" → "
+        +fmt(i.precoAtualCentavos)+(i.porPeso?"/kg":"");
       html+=`<div class="row comp-row" data-comp="${esc(chave)}" title="Ver mês a mês">
-        <div class="comp-emoji">${emoji(i.nome)}</div>
-        <div class="grow"><div class="nome">${esc(i.marca&&!semAcento(i.nome).includes(semAcento(i.marca))?i.nome+" · "+i.marca:i.nome)}</div>
+        <div class="grow"><div class="nome">${esc(i.nome)}</div>
         <div class="det">${detLinha}</div></div>
-        <span class="delta ${classe}">${sinal} ${fmt(Math.abs(i.diferencaCentavos))}</span></div>
+        <span class="delta ${classe}">${sinal}${fmt(Math.abs(i.diferencaCentavos))}</span></div>
         <div class="comp-det" id="comp-${esc(chave)}">${detalhe}</div>`;}};
-  secao("▼ Caiu",caiu,"caiu","▼");
-  secao("▲ Subiu",subiu,"subiu","▲");
+  secao("▼ Caiu",caiu,"caiu","−");
+  secao("▲ Subiu",subiu,"subiu","+");
   secao("= Mesmo preço",igual,"igual","=");
   // Su 16/12/2026: sem mesma marca e tamanho pra comparar, nao
   // aparece na aba; historico do item continua no detalhe
@@ -703,10 +1322,12 @@ const detalheEan=(i,id)=>{const ean=eanItem(i);
     +(tam?esc(tam):"")+(ean&&tam?" · ":"")
     +(ean?"EAN "+esc(ean):"")+"</div>";};
 function render(){
+  // Semanal funcional: nome · marca, qtd a direita, Lista/Comprei
   const faltas=ordenarItens("falta",ativos(estado.faltas).filter(f=>!semNome(f)));
-  agrupado($("faltas"),"falta",faltas,f=>`<div class="row" data-detalhe="${f.id}"><div class="badge">${rotuloQtd(f.qtd||1,f.unidade)}</div>
-    <div class="grow"><div class="nome">${emoji(f.nome)} ${esc(f.nome)}</div>
-    ${(f.marcaPreferida||f.porPeso)?`<div class="det">${esc(f.marcaPreferida||"")}${f.porPeso?" ⚖️ por peso":""}</div>`:""}</div>
+  agrupado($("faltas"),"falta",faltas,f=>`<div class="row" data-detalhe="${f.id}">
+    <div class="grow"><div class="nome">${esc(f.nome)}${f.marcaPreferida?` <span class="marca">· ${esc(f.marcaPreferida)}</span>`:""}${f.porPeso?' <span class="marca">· ⚖️ por peso</span>':""}</div></div>
+    <span class="badge">${rotuloQtd(f.qtd||1,f.unidade)}</span>
+    <button class="mini" data-falta-lista="${f.id}">🛒 Lista</button>
     <button class="mini" data-resolver="${f.id}">✓ Comprei</button></div>${detalheEan(f,f.id)}`,
     ordenacao("falta")==="categoria");
 
@@ -714,39 +1335,64 @@ function render(){
   $("lista-hint").textContent="Limite do mês: "+fmt(estado.limiteCentavos||30000)+
     (estado.localCompra?" · 📍 "+estado.localCompra:"")+" · "+itens.length+" itens";
   agrupado($("lista"),"lista",ordenarItens("lista",itens),
-    i=>{const det=[i.marcaPreferida||i.marca||"",
-      i.status==="peguei"?"✓ peguei":""].filter(Boolean).join(" · ");
-      return `<div class="row" data-detalhe="${i.id}"><div class="badge">${rotuloQtd(i.qtd||1,i.unidade)}</div>
-    <div class="grow"><div class="nome">${emoji(i.nome)} ${esc(i.nome)}</div>
-    ${det?`<div class="det">${esc(det)}</div>`:""}</div>
-    <button class="mini" data-qtd="${i.id}|-1">−</button><button class="mini" data-qtd="${i.id}|1">+</button>
-    <button class="mini" data-remover="${i.id}">✕</button></div>${detalheEan(i,i.id)}`;},
+    i=>{const marca=i.marcaPreferida||i.marca||"";
+      const pegou=i.status==="peguei";
+      return `<div class="row" data-detalhe="${i.id}">
+    <div class="grow"><div class="nome"${pegou?' style="text-decoration:line-through;color:#3F5F78"':""}>${esc(i.nome)}${marca?` <span class="marca">· ${esc(marca)}</span>`:""}${i.infiltrado?' <span class="marca">· infiltrado</span>':""}</div>
+    ${pegou?`<div class="det">✓ peguei${i.precoCentavos?" · "+fmt(i.precoCentavos)+" cada (gôndola)":""}</div>`:""}</div>
+    <span class="badge">${pegou?fmt((i.precoCentavos||0)*(i.qtd||1)):rotuloQtd(i.qtd||1,i.unidade)}</span>
+    <button class="mini" data-qtd="${i.id}|-1" aria-label="Diminuir quantidade">−</button><button class="mini" data-qtd="${i.id}|1" aria-label="Aumentar quantidade">+</button>
+    <button class="mini" data-remover="${i.id}" aria-label="Excluir da lista">✕</button></div>${detalheEan(i,i.id)}`;},
     ordenacao("lista")==="categoria");
 
-  const estoque=ativos(estado.estoque).filter(i=>!semNome(i));
-  agrupado($("estoque"),"estoque",ordenarItens("estoque",estoque),
-    i=>{const comprar=Math.max(0,(i.meta||0)-(i.tem||0));
-      const rolos=emRolos(i),pacote=rolosPacote(i);
-      const pacotes=comprarParaMeta(i),acabando=abaixoMinimo(i),minimo=minimoEstoque(i);
+  // Estoque da previa: ACABANDO / TUDO CERTO por TIPO, marca dentro
+  // ao abrir, - Usou / + Repos / + Marca na variante certa
+  const estoque=ordenarItens("estoque",
+    ativos(estado.estoque).filter(i=>!semNome(i)));
+  const linhaEstoque=i=>{
+      const tem=temEstoque(i),acabando=abaixoMinimo(i),rolos=emRolos(i);
       const varsAtivas=(i.variantes||[]).filter(v=>!v.excluido);
-      const vars=(varsAtivas.length>1
-        ?varsAtivas.map(v=>esc(v.marca||"sem marca")+" ×"+(v.tem||0)
-            +(v.pesoGramas>0?" · ⚖️ "+fmtPeso(v.pesoGramas):"")).join(" · ")
-        :esc((varsAtivas[0]&&varsAtivas[0].marca)||i.marcaPreferida||"")
-          +((varsAtivas[0]&&varsAtivas[0].pesoGramas>0)
-            ?" · ⚖️ "+fmtPeso(varsAtivas[0].pesoGramas):""))
-        +((i.porPeso&&pesoEstoque(i)===0)?" · ⚖️ por peso":"");
-      const detEst=[vars,rolos?"pacote de "+pacote:""].filter(Boolean).join(" · ");
-      return `<div class="row${acabando?" warn":""}" data-detalhe="${i.id}"><div class="badge${acabando?" warn":""}">${i.tem||0}</div>
-      <div class="grow"><div class="nome">${emoji(i.nome)} ${esc(i.nome)}</div>
-      ${detEst?`<div class="det">${detEst}</div>`:""}</div>
-      <span class="meta${acabando?" warn":""}">${!comprar
-        ?"meta "+(i.meta||0)+(rolos?((i.meta||0)===1?" rolo":" rolos"):"")+" ✓"
-        :acabando?"⚠️ mínimo "+minimo+(rolos?(minimo===1?" rolo":" rolos"):"")+"<br><b>comprar "+pacotes+(rolos?(pacotes===1?" pacote":" pacotes"):"")+"</b>"
-        :"meta "+(i.meta||0)+(rolos?((i.meta||0)===1?" rolo":" rolos"):"")+"<br>faltam "+comprar+(rolos?(comprar===1?" rolo":" rolos"):"")+" pra meta"}</span>
-      <button class="mini" data-estoque="${i.id}|-1">−</button><button class="mini" data-estoque="${i.id}|1">+</button><button class="mini" title="Excluir do armário" data-estoque-excluir="${i.id}">🗑</button></div>${detalheEstoqueEan(i,i.id)}`;},
-    ordenacao("estoque")==="categoria");
+      const minimo=minimoEstoque(i),comprarMeta=comprarParaMeta(i);
+      const notaMeta="Meta "+(i.meta||0)+(rolos?" rolos":"")
+        +" · mínimo "+minimo+(rolos?" rolos":"")
+        +(acabando?" · comprar "+comprarMeta+(rolos?" pacote(s)":"")+" pra meta":"")
+        +(varsAtivas.length>1?" · soma das marcas":"")
+        +(rolos?" · pacote de "+rolosPacote(i):"")
+        +(i.porPeso&&pesoEstoque(i)>0?" · ⚖️ "+fmtPeso(pesoEstoque(i))
+          :i.porPeso?" · ⚖️ por peso":"");
+      const marcasHtml=varsAtivas.length?varsAtivas.map((v,vi)=>{
+        const marcaV=marcaPadrao(v.marca||"")||i.nome;
+        const eanV=eanItem(v)||(semAcento(v.marca||"")===semAcento(i.marcaPreferida||"")?eanItem(i):"");
+        return `<div class="marca-linha"><span>${esc(marcaV)}${v.sabor?" · "+esc(v.sabor):""}${v.pesoGramas>0?" · ⚖️ "+fmtPeso(v.pesoGramas):""}${eanV?`<br><span class="det">EAN ${esc(eanV)}</span>`:""}</span><span class="qtd">${v.tem||0}${rolos?((v.tem||0)===1?" rolo":" rolos"):""}</span></div>`
+        +(varsAtivas.length>1?`<div class="acoes">
+          <button data-var-estoque="${i.id}|${vi}|-1">${rolos?"− 1 rolo":"− Usou"}</button>
+          <button data-var-estoque="${i.id}|${vi}|1">${rolos?"+ 1 rolo":"+ Repôs"}</button>
+          <button data-var-excluir="${i.id}|${vi}">🗑 Excluir marca</button></div>`:"");
+      }).join(""):'<div class="marca-linha"><span>Nenhuma marca anotada ainda.</span></div>';
+      const acoesGerais=varsAtivas.length===1?`
+          <button data-var-estoque="${i.id}|0|-1">${rolos?"− 1 rolo":"− Usou"}</button>
+          <button data-var-estoque="${i.id}|0|1">${rolos?"+ 1 rolo":"+ Repôs"}</button>`:"";
+      return `<div class="row" data-detalhe="${i.id}" title="Abrir as marcas">
+      <div class="grow"><div class="nome">${esc(i.nome)}</div></div>
+      <span class="badge${acabando?" warn":""}">${acabando?"tem "+tem:tem}${rolos?(tem===1?" rolo":" rolos"):""}</span></div>
+      <div class="detalhe-item" id="det-${esc(i.id)}">
+        <div class="det">${esc(notaMeta)}</div>${marcasHtml}
+        <div class="acoes">${acoesGerais}
+          <button data-marca-nova="${i.id}">+ Marca</button>
+          <button data-estoque-editar="${i.id}">Editar</button>
+          <button data-estoque-excluir="${i.id}">🗑 Excluir</button>
+        </div></div>`;};
+  const acabandoEst=estoque.filter(i=>abaixoMinimo(i));
+  const certoEst=estoque.filter(i=>!abaixoMinimo(i));
+  $("estoque").innerHTML=estoque.length?
+    (acabandoEst.length?'<div class="cat alerta">Acabando</div>'
+      +acabandoEst.map(linhaEstoque).join(""):"")
+    +(certoEst.length?'<div class="cat">Tudo certo</div>'
+      +certoEst.map(linhaEstoque).join(""):"")
+    :'<div class="empty">Nada por aqui ainda.</div>';
 
+  // Receitas funcionais: ingredientes marcaveis, jogar faltas,
+  // editar e excluir com confirmacao
   const receitas=ativos(estado.receitas).filter(r=>!semNome(r))
     .sort(cmpNome);
   $("receitas").innerHTML=receitas.length?receitas.map(r=>{
@@ -754,36 +1400,71 @@ function render(){
       `<div class="row"><label class="grow" style="cursor:pointer">
        <input type="checkbox" data-ing="${r.id}|${j}"${ing.tem?" checked":""}>
        ${esc(ing.nome)}</label></div>`).join("");
-    return `<div class="row"><div class="grow"><div class="nome">🍳 ${esc(r.nome)}${r.exemplo?" · exemplo":""}</div></div>
+    return `<div class="row"><div class="grow"><div class="nome">${esc(r.nome)}${r.exemplo?' <span class="marca">· exemplo</span>':""}</div></div>
       <button class="mini" data-receita-faltas="${r.id}">🏠 Jogar faltas</button>
+      <button class="mini" data-receita-editar="${r.id}">✏️ Editar</button>
       <button class="mini" data-receita-excluir="${r.id}">🗑 Excluir</button></div>${ings}`;}).join("")
-    :'<div class="empty">Nenhuma receita ainda.</div>';
+    :'<div class="empty">Nenhuma receita ainda. Anota no formulário acima ou fala pra Muse.</div>';
 
+  // Historico por MES: mes maior/mais forte que as compras, seta +
+  // total a direita; abrir o mes mostra as compras reais (novembro
+  // abre a compra do Assai, nunca vazio); compra abre itens/descontos
   const ordHist=ordenacao("historico");
   const hist=ativos(estado.historico).slice().sort((a,b)=>
     ordHist==="valor"?((b.totalCentavos||0)-(a.totalCentavos||0))||((b.data||0)-(a.data||0))
     :ordHist==="local"?semAcento(a.local||a.mercado).localeCompare(semAcento(b.local||b.mercado))||((b.data||0)-(a.data||0))
     :(b.data||0)-(a.data||0));
-  $("historico").innerHTML=hist.length?hist.map(h=>{
-    const d=new Date(h.data||0).toLocaleDateString("pt-BR");
-    const linhas=(h.itens||[]).map(i=>`<div>${(i.porPeso||i.pesoGramas>0)
-      ?((i.unidades>0?i.unidades+" un · ":"")+"⚖️ "+fmtPeso(i.pesoGramas||0))
-      :(i.qtd||1)+"×"} ${esc(i.nome)}${i.marca?" · "+esc(i.marca):""} — <b>${fmt((i.totalCentavos??((i.precoCentavos||0)*(i.qtd||1)))-(i.descontoCentavos||0))}</b>
-      ${i.descontoCentavos?`<div class="desc">🏷️ Desconto no item − ${fmt(i.descontoCentavos)}</div>`:""}${eanItem(i)?`<div class="det">EAN ${esc(eanItem(i))}</div>`:""}</div>`).join("");
-    return `<div class="row hist" data-hist="${h.id}"><div class="grow">
-      <div class="nome">${d} · 📍 ${esc(h.local||h.mercado||"")}</div>
-      <div class="det">${tipoCompraPc(h)==="por-fora"?"🧺 Extra":tipoCompraPc(h)==="mista"?"🛒🧺 Mista":"🛒 Mensal"} · ${(h.itens||[]).length} itens${h.descontoCentavos?" · desconto − "+fmt(h.descontoCentavos):""}</div></div>
-      <span class="total">${fmt(h.totalCentavos||0)}</span></div>
-      <div class="itens" id="itens-${h.id}">${linhas}
-      ${compraTravadaQr(h)
-        ?'<div class="det">📷 QR confirmado</div>'
-        :`<div><button class="mini" data-excluir-compra="${h.id}">🗑 Excluir compra</button></div>`}
-      </div>`;}).join("")
+  const porMes=new Map();
+  for(const h of hist){
+    const d=new Date(h.data||0);
+    const chave=d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0");
+    if(!porMes.has(chave))porMes.set(chave,[]);
+    porMes.get(chave).push(h);}
+  const mesesOrdenados=[...porMes.keys()].sort().reverse();
+  const anoAtual=new Date().getFullYear();
+  $("historico").innerHTML=hist.length?mesesOrdenados.map((chave,idx)=>{
+    const compras=porMes.get(chave);
+    const total=compras.reduce((t,h)=>t+(h.totalCentavos||0),0);
+    const mensal=compras.filter(h=>tipoCompraPc(h)!=="por-fora")
+      .reduce((t,h)=>t+(h.totalCentavos||0),0);
+    const extra=total-mensal;
+    const nomeMes=MESES_PC[parseInt(chave.slice(5,7),10)-1];
+    const nomeMesCap=nomeMes[0].toUpperCase()+nomeMes.slice(1)
+      +(parseInt(chave.slice(0,4),10)===anoAtual?"":"/"+chave.slice(0,4));
+    const aberto=localStorage.getItem("mes-aberto-"+chave);
+    const estaAberto=aberto===null?idx===0:aberto==="1";
+    const comprasHtml=compras.map(h=>{
+      const d=new Date(h.data||0);
+      const dd=String(d.getDate()).padStart(2,"0")+"/"
+        +String(d.getMonth()+1).padStart(2,"0");
+      const localH=h.local||h.mercado||"";
+      const tipoH=tipoCompraPc(h)==="por-fora"?"Extra"
+        :tipoCompraPc(h)==="mista"?"Mista":"Mensal";
+      const linhas=(h.itens||[]).map(i=>`<div class="marca-linha"><span>${(i.porPeso||i.pesoGramas>0)
+        ?((i.unidades>0?i.unidades+" un · ":"")+"⚖️ "+fmtPeso(i.pesoGramas||0))
+        :(i.qtd||1)+"×"} ${esc(i.nome)}${i.marca?" · "+esc(i.marca):""}${i.descontoCentavos?`<br><span class="desc">🏷️ Desconto no item − ${fmt(i.descontoCentavos)}</span>`:""}${eanItem(i)?`<br><span class="det">EAN ${esc(eanItem(i))}</span>`:""}</span><span class="qtd">${fmt((i.totalCentavos??((i.precoCentavos||0)*(i.qtd||1)))-(i.descontoCentavos||0))}</span></div>`).join("");
+      const grade=[h.limiteCentavos?"Limite era "+fmt(h.limiteCentavos):"",
+        h.descontoCentavos?"Desconto −"+fmt(h.descontoCentavos):"",
+        h.infiltradosCentavos?"Infiltrados "+fmt(h.infiltradosCentavos):"",
+        (h.itens||[]).length+" itens"].filter(Boolean).join(" · ");
+      return `<div class="row hist" data-hist="${h.id}" title="Ver os itens">
+        <div class="grow"><div class="nome">${dd}${localH?` <span class="marca">· ${esc(localH)}</span>`:""} <span class="marca">· ${tipoH}</span></div>
+        <div class="det">${esc(grade)}</div></div>
+        <span class="badge">${fmt(h.totalCentavos||0)}</span></div>
+        <div class="itens" id="itens-${h.id}">${linhas}
+        ${compraTravadaQr(h)
+          ?'<div class="det">📷 QR confirmado · compra travada</div>'
+          :`<div class="acoes" style="display:flex;gap:8px;padding-top:8px"><button class="mini" data-excluir-compra="${h.id}">🗑 Excluir compra</button></div>`}
+        </div>`;}).join("");
+    return `<button type="button" class="mes-cab" data-mes="${chave}" aria-expanded="${estaAberto}">
+      <span>${estaAberto?"▼":"▶"} ${esc(nomeMesCap)}</span><span class="total">${fmt(total)}</span></button>
+      <div class="mes-resumo">Mensal ${fmt(mensal)}${extra>0?" · Extra "+fmt(extra):""} · ${compras.length} compra${compras.length===1?"":"s"}</div>
+      <div id="mes-${chave}"${estaAberto?"":' style="display:none"'}>${comprasHtml}</div>`;
+  }).join("")
     :'<div class="empty">Nenhuma compra fechada ainda.</div>';
   renderComparativo();
 }
-function nomePadrao(n){n=n.trim().replace(/\s+/g," ");return n?n[0].toUpperCase()+n.slice(1):n;}
-function categoriaSugerida(nome){const n=semAcento(nome);
+function categoriaSugerida(nome){const t=tipoProduto(nome||"");const n=t.tipo+" "+semAcento(t.sabor);
   if(/\b(banana|maca|laranja|limao|tomate|cebola|alho|cheiro verde|batata|cenoura|alface|couve|fruta|verdura|mamao|abacaxi|melancia)\b/.test(n))return "Hortifruti";
   if(/\b(margarina|requeijao|queijo|presunto|mussarela|iogurte)\b/.test(n))return "Frios";
   if(/\b(amaciante|detergente|sabao|sabonete|papel|pasta de dente|desinfetante|agua sanitaria|alcool|bloco sanitario)\b/.test(n))return "Limpeza e higiene";
@@ -803,51 +1484,31 @@ function eanValido(codigo){const c=soDigitos(codigo);
   if(![8,12,13].includes(c.length))return false;let soma=0;
   for(let i=0;i<c.length-1;i++)soma+=(+c[i])*((c.length-i)%2===0?3:1);
   return (10-(soma%10))%10===+c[c.length-1];}
-function nomeProdutoLimpo(nome, marca) {
-  const semAcento = (s) => String(s || "").toLowerCase()
-    .normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-  const toks = String(nome || "").replace(/\s+/g, " ").trim().split(" ");
-  const marcaToks = semAcento(marca).trim().split(" ");
-  const fora = [];
-  for (let i = 0; i < toks.length; i++) {
-    const chave = semAcento(toks[i]).replace(/[^a-z0-9/]/g, "");
-    if (marcaToks[0] && i + marcaToks.length <= toks.length &&
-        marcaToks.every((m, j) =>
-          semAcento(toks[i+j]).replace(/[^a-z0-9/]/g, "") === m)) {
-      i += marcaToks.length - 1; continue; }
-    if (/^\d+(?:[.,]\d+)?(kg|g|gr|ml|l|un|rolos?|folhas?)?$/.test(chave) &&
-        (/[a-z]/.test(chave) || i === toks.length - 1)) continue;
-    if (/^(kg|g|gr|ml|l|un|sache|pacote|pct|embalagem|tradicional)$/.test(chave))
-      continue;
-    if (toks[i]) fora.push(toks[i]);
-  }
-  const limpo = fora.join(" ");
-  if (semAcento(limpo) === "molho" ||
-      semAcento(limpo).startsWith("molho de tomate"))
-    return "Molho de tomate";
-  if (semAcento(limpo).startsWith("refresco em po") ||
-      semAcento(limpo).startsWith("suco em po"))
-    return "Suco em pó";
-  if (semAcento(limpo).startsWith("requeijao")) return "Requeijão";
-  if (semAcento(limpo).startsWith("atum")) return "Atum";
-  return nomePadrao(limpo);
-}
 function produtoLocal(ean){
+  if(!eanValido(ean))return null;
   for(const compra of [...(estado?.historico||[])].reverse())
     for(const it of compra.itens||[])
-      if(soDigitos(it.codigoBarras)===ean||soDigitos(it.codigoNota)===ean)
-        return {nome:it.nome,marca:it.marca||it.marcaPreferida||"",
-          tamanho:it.tamanhoEmbalagem||"",fonte:"suas compras"};
+      if(soDigitos(it.codigoBarras)===ean||soDigitos(it.codigoNota)===ean){
+        const marca=marcaPadrao(it.marca||it.marcaPreferida||"");
+        const t=tipoProduto(nomeExibicaoPc(it),marca,it.sabor||"");
+        return {nome:t.nome,marca,sabor:t.sabor,
+          tamanho:it.tamanhoEmbalagem||t.tamanhoRotulo||"",
+          fonte:"suas compras"};}
   for(const lista of ["itens","faltas","estoque"])
     for(const it of estado?.[lista]||[]){
+      if(it.excluido)continue;
       for(const v of it.variantes||[])
-        if(!v.excluido&&soDigitos(v.codigoBarras)===ean)
-          return {nome:it.nome,marca:v.marca||"",
+        if(!v.excluido&&soDigitos(v.codigoBarras)===ean){
+          const marca=marcaPadrao(v.marca||"");
+          const t=tipoProduto(it.nome,marca,v.sabor||"");
+          return {nome:t.nome,marca,sabor:t.sabor,
             tamanho:v.tamanhoEmbalagem||it.tamanhoEmbalagem||"",
-            fonte:"suas listas"};
-      if(soDigitos(it.codigoBarras)===ean)
-        return {nome:it.nome,marca:it.marca||it.marcaPreferida||"",
-          tamanho:it.tamanhoEmbalagem||"",fonte:"suas listas"}; }
+            fonte:"suas listas"};}
+      if(soDigitos(it.codigoBarras)===ean){
+        const marca=marcaPadrao(it.marca||it.marcaPreferida||"");
+        const t=tipoProduto(it.nome,marca,it.sabor||"");
+        return {nome:t.nome,marca,sabor:t.sabor,
+          tamanho:it.tamanhoEmbalagem||"",fonte:"suas listas"};} }
   return null;}
 async function procurarCodigo(form){
   const campoCod=form.querySelector("input.codigo");
@@ -866,10 +1527,13 @@ async function procurarCodigo(form){
   }
   if(!achado){$("status").textContent="Não achei esse produto nem na internet — escreve o nome que eu guardo o código pra próxima vez.";
     $("status").className="erro";return;}
-  if(achado.nome)form.querySelector("input.nome").value=
-    nomeProdutoLimpo(achado.nome,achado.marca);
-  if(achado.marca)form.querySelector("input.marca").value=achado.marca;
-  campoCod.dataset.tamanho=achado.tamanho||"";
+  const tAchado=tipoProduto(achado.nome||"",achado.marca||"",
+    achado.sabor||"",achado.tamanho||"");
+  if(achado.nome)form.querySelector("input.nome").value=tAchado.nome;
+  if(achado.marca)form.querySelector("input.marca").value=
+    marcaPadrao(achado.marca);
+  campoCod.dataset.tamanho=achado.tamanho||tAchado.tamanhoRotulo||"";
+  campoCod.dataset.sabor=tAchado.sabor||"";
   $("status").textContent="✓ "+nomeProdutoLimpo(achado.nome,achado.marca)
     +(achado.marca?" · "+achado.marca:"")
     +(achado.tamanho?" · "+achado.tamanho:"")
@@ -884,31 +1548,53 @@ $("form-falta").onsubmit=e=>{e.preventDefault();const[q,n,m]=e.target.querySelec
   // captura ANTES de salvar/reset: a mutacao roda depois do GET e o
   // reset imediato apagava os campos (alho/cebola/cheiro verde
   // viraram item sem nome em 16/12/2026)
-  const nome=nomePadrao(n.value),marca=m.value.trim(),qtd=+q.value||1;
   const codEl=e.target.querySelector("input.codigo");
-  const codigoBarras=soDigitos(codEl.value),tamanhoEmbalagem=codEl.dataset.tamanho||"";
+  const codigoBarras=soDigitos(codEl.value);
+  const tForm=tipoProduto(n.value,m.value.trim(),
+    codEl.dataset.sabor||"",codEl.dataset.tamanho||"");
+  const nome=tForm.nome,sabor=tForm.sabor;
+  const marca=marcaPadrao(m.value.trim())||tForm.marca,qtd=+q.value||1;
+  const tamanhoEmbalagem=codEl.dataset.tamanho||tForm.tamanhoRotulo||"";
   e.target.reset();q.value=1;delete codEl.dataset.tamanho;
-  salvar(s=>{s.faltas=s.faltas||[];const ex=s.faltas.find(f=>!f.excluido&&semAcento(f.nome)===semAcento(nome));
+  delete codEl.dataset.sabor;
+  salvar(s=>{s.faltas=s.faltas||[];
+    const alvo={nome,marcaPreferida:marca,sabor,tamanhoEmbalagem,
+      codigoBarras};
+    const ex=s.faltas.find(f=>!f.excluido&&mesmoProduto(f,alvo))
+      ||(tamanhoEmbalagem?s.faltas.find(f=>!f.excluido
+        &&mesmoTipoSabor(f,alvo)&&!f.tamanhoEmbalagem):null);
     if(ex){ex.qtd=Math.max(ex.qtd||1,qtd);ex.unidade=unidade;ex.automatica=false;ex.atualizadoEm=Date.now();
+      ex.nome=nome;if(sabor)ex.sabor=sabor;
       if(marca)ex.marcaPreferida=marca;
       if(codigoBarras)ex.codigoBarras=codigoBarras;
       if(tamanhoEmbalagem)ex.tamanhoEmbalagem=tamanhoEmbalagem;}
-    else s.faltas.push({id:crypto.randomUUID(),nome,marcaPreferida:marca,
+    else s.faltas.push({id:crypto.randomUUID(),nome,sabor,marcaPreferida:marca,
       categoria:categoriaSugerida(nome),qtd,unidade,codigoBarras,tamanhoEmbalagem,automatica:false,data:Date.now(),excluido:false,atualizadoEm:Date.now()});},
     "🏠 "+rotuloQtd(qtd,unidade)+" "+nome+" anotado na Falta em casa ✓");};
 $("form-lista").onsubmit=e=>{e.preventDefault();const[q,n,m]=e.target.querySelectorAll("input");
   const unidade=e.target.querySelector("select.unidade").value;
   if(!nomeValido(n,"Me diz o nome do item 🙂"))return;
-  const nome=nomePadrao(n.value),marca=m.value.trim(),qtd=+q.value||1;
   const codEl=e.target.querySelector("input.codigo");
-  const codigoBarras=soDigitos(codEl.value),tamanhoEmbalagem=codEl.dataset.tamanho||"";
+  const codigoBarras=soDigitos(codEl.value);
+  const tForm=tipoProduto(n.value,m.value.trim(),
+    codEl.dataset.sabor||"",codEl.dataset.tamanho||"");
+  const nome=tForm.nome,sabor=tForm.sabor;
+  const marca=marcaPadrao(m.value.trim())||tForm.marca,qtd=+q.value||1;
+  const tamanhoEmbalagem=codEl.dataset.tamanho||tForm.tamanhoRotulo||"";
   e.target.reset();q.value=1;delete codEl.dataset.tamanho;
-  salvar(s=>{s.itens=s.itens||[];const ex=s.itens.find(i=>!i.excluido&&semAcento(i.nome)===semAcento(nome));
+  delete codEl.dataset.sabor;
+  salvar(s=>{s.itens=s.itens||[];
+    const alvo={nome,marcaPreferida:marca,sabor,tamanhoEmbalagem,
+      codigoBarras};
+    const ex=s.itens.find(i=>!i.excluido&&mesmoProduto(i,alvo))
+      ||(tamanhoEmbalagem?s.itens.find(i=>!i.excluido
+        &&mesmoTipoSabor(i,alvo)&&!i.tamanhoEmbalagem):null);
     if(ex){ex.qtd=qtd;ex.unidade=unidade;ex.status="pendente";ex.totalCentavos=null;ex.atualizadoEm=Date.now();
+      ex.nome=nome;if(sabor)ex.sabor=sabor;
       if(marca)ex.marcaPreferida=marca;
       if(codigoBarras)ex.codigoBarras=codigoBarras;
       if(tamanhoEmbalagem)ex.tamanhoEmbalagem=tamanhoEmbalagem;}
-    else s.itens.push({id:crypto.randomUUID(),nome,marca:"",marcaPreferida:marca,
+    else s.itens.push({id:crypto.randomUUID(),nome,sabor,marca:"",marcaPreferida:marca,
       categoria:categoriaSugerida(nome),qtd,unidade,codigoBarras,tamanhoEmbalagem,precoRefCentavos:0,precoCentavos:0,totalCentavos:null,
       porPeso:false,pesoGramas:0,precoKgCentavos:0,status:"pendente",infiltrado:false,excluido:false,
       atualizadoEm:Date.now()});},
@@ -951,8 +1637,109 @@ document.addEventListener("click",e=>{
   const compEl=e.target.closest("[data-comp]");
   if(compEl){document.getElementById("comp-"+compEl.dataset.comp)
     ?.classList.toggle("open");return;}
+  const mesEl=e.target.closest("[data-mes]");
+  if(mesEl){const chave=mesEl.dataset.mes;
+    const corpo=$("mes-"+chave);
+    const abrir=corpo&&corpo.style.display==="none";
+    localStorage.setItem("mes-aberto-"+chave,abrir?"1":"0");
+    render();return;}
   const b=e.target.closest("button,[data-hist]");if(!b)return;
   if(b.dataset.hist){$("itens-"+b.dataset.hist)?.classList.toggle("open");return;}
+  if(b.dataset.faltaLista){
+    const f0=(estado.faltas||[]).find(x=>x.id===b.dataset.faltaLista);
+    if(!f0)return;
+    salvar(s=>{const f=(s.faltas||[]).find(x=>x.id===b.dataset.faltaLista);
+      if(!f)return;s.itens=s.itens||[];
+      const ex=s.itens.find(i=>!i.excluido&&mesmoProduto(i,f));
+      if(ex){ex.qtd=Math.max(ex.qtd||1,f.qtd||1);ex.status="pendente";
+        ex.atualizadoEm=Date.now();}
+      else s.itens.push({id:crypto.randomUUID(),nome:f.nome,sabor:f.sabor||"",
+        marca:"",marcaPreferida:f.marcaPreferida||"",
+        categoria:f.categoria||categoriaSugerida(f.nome),qtd:f.qtd||1,
+        unidade:f.unidade||"un",codigoBarras:f.codigoBarras||"",
+        tamanhoEmbalagem:f.tamanhoEmbalagem||"",precoRefCentavos:0,
+        precoCentavos:0,totalCentavos:null,porPeso:!!f.porPeso,pesoGramas:0,
+        precoKgCentavos:0,status:"pendente",infiltrado:false,excluido:false,
+        atualizadoEm:Date.now()});},
+      "🛒 "+f0.nome+" entrou na lista mensal ✓");return;}
+  if(b.dataset.varEstoque){
+    const[id,vi,d]=b.dataset.varEstoque.split("|");
+    salvar(s=>{const i=s.estoque.find(x=>x.id===id);if(!i)return;
+      const vars=(i.variantes||[]).filter(v=>!v.excluido);
+      const v=vars[+vi];if(!v)return;
+      const antes=v.tem||0;
+      v.tem=Math.max(0,antes+ +d);
+      if(+d<0&&(v.pesoGramas||0)>0)
+        v.pesoGramas=v.tem===0?0:Math.round(v.pesoGramas*v.tem/antes);
+      v.atualizadoEm=Date.now();
+      i.tem=temEstoque(i);i.atualizadoEm=Date.now();});return;}
+  if(b.dataset.varExcluir){
+    const[id,vi]=b.dataset.varExcluir.split("|");
+    const i0=(estado.estoque||[]).find(x=>x.id===id);
+    const v0=i0&&(i0.variantes||[]).filter(v=>!v.excluido)[+vi];
+    if(!i0||!v0)return;
+    if(!confirm("🗑 Excluir a marca "+(v0.marca||i0.nome)
+        +(v0.sabor?" · "+v0.sabor:"")+" de “"+i0.nome+"”?\nAs outras marcas ficam."))
+      return;
+    salvar(s=>{const i=s.estoque.find(x=>x.id===id);if(!i)return;
+      const v=(i.variantes||[]).filter(x=>!x.excluido)[+vi];if(!v)return;
+      v.excluido=true;v.tem=0;v.pesoGramas=0;v.atualizadoEm=Date.now();
+      i.tem=temEstoque(i);i.atualizadoEm=Date.now();},
+      "Marca excluída do armário 🗑");return;}
+  if(b.dataset.marcaNova){
+    const i0=(estado.estoque||[]).find(x=>x.id===b.dataset.marcaNova);
+    if(!i0)return;
+    const marcaNova=prompt("🏷️ Nova marca de "+i0.nome+"\nMarca (pode deixar vazio):","");
+    if(marcaNova===null)return;
+    const saborNovo=prompt("Sabor (se tiver, ex.: limão; pode deixar vazio):","");
+    if(saborNovo===null)return;
+    const temNovo=prompt("Quantos tem desta marca?","1");
+    if(temNovo===null)return;
+    const marca=marcaPadrao(marcaNova.trim());
+    const sabor=saborNovo.trim();
+    const qtdNova=Math.max(0,parseInt(temNovo)||0);
+    salvar(s=>{const i=s.estoque.find(x=>x.id===b.dataset.marcaNova);
+      if(!i)return;i.variantes=i.variantes||[];
+      // regra unica: mesma marca+sabor dentro do tipo soma, nao duplica
+      let v=i.variantes.find(x=>semAcento(marcaPadrao(x.marca||""))===semAcento(marca)
+        &&semAcento(x.sabor||"")===semAcento(sabor));
+      if(!v){v={marca,tem:0,excluido:false,atualizadoEm:Date.now()};
+        if(sabor)v.sabor=sabor;i.variantes.push(v);}
+      v.excluido=false;v.tem=qtdNova;v.atualizadoEm=Date.now();
+      if(marca)i.marcaPreferida=marca;
+      i.tem=temEstoque(i);i.atualizadoEm=Date.now();},
+      "🏷️ "+(marca||i0.nome)+" anotada em "+i0.nome+" ✓");return;}
+  if(b.dataset.estoqueEditar){
+    const i0=(estado.estoque||[]).find(x=>x.id===b.dataset.estoqueEditar);
+    if(!i0)return;
+    const metaNova=prompt("🎯 Meta de "+i0.nome+" (pra lista):",i0.meta||0);
+    if(metaNova===null)return;
+    const minNovo=prompt("⚠️ Mínimo de "+i0.nome+" (alerta de acabando):",
+      minimoEstoque(i0));
+    if(minNovo===null)return;
+    salvar(s=>{const i=s.estoque.find(x=>x.id===b.dataset.estoqueEditar);
+      if(!i)return;
+      i.meta=Math.max(0,parseInt(metaNova)||0);
+      i.minimo=Math.max(0,parseInt(minNovo)||0);
+      i.atualizadoEm=i.metaAtualizadoEm=Date.now();
+      delete i.metaDerivada;},
+      "Meta e mínimo atualizados ✓");return;}
+  if(b.dataset.receitaEditar){
+    const r0=(estado.receitas||[]).find(x=>x.id===b.dataset.receitaEditar);
+    if(!r0)return;
+    const nomeNovo=prompt("🍳 Nome da receita:",r0.nome);
+    if(nomeNovo===null||!nomeNovo.trim())return;
+    const ingsNovo=prompt("Ingredientes separados por vírgula:",
+      (r0.ingredientes||[]).map(i=>i.nome).join(", "));
+    if(ingsNovo===null)return;
+    salvar(s=>{const r=(s.receitas||[]).find(x=>x.id===b.dataset.receitaEditar);
+      if(!r)return;
+      const temAntes={};
+      (r.ingredientes||[]).forEach(i=>temAntes[semAcento(i.nome)]=!!i.tem);
+      r.nome=nomePadrao(nomeNovo.trim());r.exemplo=false;
+      r.ingredientes=ingsNovo.split(/[,;\n]/).map(x=>x.trim()).filter(Boolean)
+        .map(x=>({nome:nomePadrao(x),qtd:1,tem:!!temAntes[semAcento(x)]}));
+      r.atualizadoEm=Date.now();},"Receita atualizada 🍳");return;}
   if(b.dataset.resolver){
     // "Comprei" (Su: "cliquei em comprei e nao fez nada"): so excluir a
     // falta automatica nao basta, o estoque zerado recriava a falta na
@@ -969,13 +1756,33 @@ document.addEventListener("click",e=>{
       peso=Math.max(0,parseInt(respP)||0);}
     salvar(s=>{const f=(s.faltas||[]).find(x=>x.id===b.dataset.resolver);
       if(!f)return;
-      const est=(s.estoque||[]).find(i=>!i.excluido&&semAcento(i.nome)===semAcento(f.nome));
+      const est=(s.estoque||[]).find(i=>!i.excluido
+        &&mesmoProduto(i,f,{estoque:true}));
       if(est&&emRolos(est))qtd=rolosPacote(est)*Math.max(1,Math.ceil(qtd/rolosPacote(est)));
-      if(est){const marca=f.marcaPreferida||est.marcaPreferida||"";
+      if(est){const marca=marcaPadrao(f.marcaPreferida||"")
+          ||est.marcaPreferida||"";
+        const saborF=tipoProduto(f.nome,marca,f.sabor||"").sabor;
         est.variantes=est.variantes||[];
-        let v=est.variantes.find(x=>!x.excluido&&semAcento(x.marca||"")===semAcento(marca));
-        if(!v&&!marca)v=est.variantes.find(x=>!x.excluido);
-        if(!v){v={marca,tem:0,excluido:false,atualizadoEm:Date.now()};est.variantes.push(v);}
+        let v=est.variantes.find(x=>!x.excluido
+          &&semAcento(marcaPadrao(x.marca||""))===semAcento(marca)
+          &&semAcento(x.sabor||"")===semAcento(saborF)
+          &&(!f.tamanhoEmbalagem||!x.tamanhoEmbalagem
+            ||mesmoTamChavePc(tipoProduto(est.nome,marca,saborF,
+                x.tamanhoEmbalagem).tamanhoChave,
+              tipoProduto(f.nome,marca,saborF,
+                f.tamanhoEmbalagem).tamanhoChave)));
+        if(!v&&!marca)v=est.variantes.find(x=>!x.excluido
+          &&semAcento(x.sabor||"")===semAcento(saborF));
+        if(!v){v={marca,tem:0,excluido:false,atualizadoEm:Date.now()};
+          if(saborF)v.sabor=saborF;
+          if(f.tamanhoEmbalagem)v.tamanhoEmbalagem=f.tamanhoEmbalagem;
+          if(f.codigoBarras)v.codigoBarras=f.codigoBarras;
+          est.variantes.push(v);}
+        if(saborF&&!v.sabor)v.sabor=saborF;
+        if(f.tamanhoEmbalagem&&!v.tamanhoEmbalagem)
+          v.tamanhoEmbalagem=f.tamanhoEmbalagem;
+        if(f.codigoBarras&&!v.codigoBarras)
+          v.codigoBarras=f.codigoBarras;
         v.tem=Math.max(0,v.tem||0)+qtd;
         if(peso>0)v.pesoGramas=Math.max(0,v.pesoGramas||0)+peso;
         if(peso>0||f.porPeso)est.porPeso=true;
@@ -1007,8 +1814,10 @@ document.addEventListener("click",e=>{
     if(!faltam.length){$("status").textContent="Nada faltando pra essa receita 🎉";return;}
     salvar(s=>{s.faltas=s.faltas||[];
       for(const ing of faltam)
-        if(!s.faltas.some(f=>!f.excluido&&semAcento(f.nome)===semAcento(ing.nome)))
-          s.faltas.push({id:crypto.randomUUID(),nome:ing.nome,
+        if(!s.faltas.some(f=>!f.excluido&&mesmoTipoSabor(f,ing)))
+          s.faltas.push({id:crypto.randomUUID(),
+            nome:tipoProduto(ing.nome).nome,
+            sabor:tipoProduto(ing.nome).sabor,
             categoria:categoriaSugerida(ing.nome),qtd:1,marcaPreferida:"",
             automatica:false,data:Date.now(),excluido:false,atualizadoEm:Date.now()});},
       "🏠 "+faltam.length+" ingrediente(s) foram pra Falta em casa ✓");}
@@ -1031,7 +1840,7 @@ document.addEventListener("click",e=>{
           v.pesoGramas=0;v.atualizadoEm=agora;});
         i.tem=0;i.excluido=true;i.atualizadoEm=agora;
         const f=(s.faltas||[]).find(x=>!x.excluido&&x.automatica
-          &&semAcento(x.nome)===semAcento(i.nome));
+          &&mesmoTipoSabor(x,i));
         if(f){f.excluido=true;f.atualizadoEm=agora;}},
         i0.nome+" saiu do armário 🗑");}
   if(b.dataset.qtd){const[id,d]=b.dataset.qtd.split("|");

@@ -838,8 +838,8 @@ eq(3, cli.tem_total_estoque(cli.achar_estoque(_e_guar, "Suco em pó")),
 eq("7622210571816", cli.variantes_estoque(
     cli.achar_estoque(_e_guar, "Suco em pó"))[0].get("codigoBarras"),
    "cli ean guarana na variante")
-eq(None, cli.achar_estoque(_e_guar, "Refresco em pó guanana"),
-   "cli refresco duplicado sai")
+eq(1, len([i for i in _e_guar["estoque"] if not i.get("excluido")]),
+   "cli refresco duplicado sai (um recipiente suco em po)")
 eq("Molho de tomate", cli.nome_produto_limpo(
     "Molho de tomate tradicional stella doro sache 300g", "STELLA DORO"),
    "cli nome cru da base limpa molho")
@@ -853,9 +853,8 @@ _e_molho = {"itens": [], "faltas": [], "historico": [], "estoque": [
 cli.garantir_papel_rolos(_e_molho)
 eq(18, cli.tem_total_estoque(cli.achar_estoque(_e_molho, "Molho de tomate")),
    "cli molho stella junta tem 18")
-eq(None, cli.achar_estoque(_e_molho,
-   "Molho de tomate tradicional stella doro sache 300g"),
-   "cli molho cru duplicado sai")
+eq(1, len([i for i in _e_molho["estoque"] if not i.get("excluido")]),
+   "cli molho cru duplicado sai (um recipiente)")
 # colapso de novo com flag: sabor sumido restaura; ean na sua marca
 _e_suco2 = {"itens": [], "faltas": [], "historico": [], "estoque": [
   {"nome": "Suco em pó", "meta": 15, "excluido": False,
@@ -957,4 +956,313 @@ eq(1,len([i for i in _e_atum["estoque"] if not i.get("excluido")]),"cli atum est
 eq(1,cli.tem_total_estoque(cli.achar_estoque(_e_atum,"Atum")),"cli atum nao dobra")
 eq(1,len([i for i in _e_atum["itens"] if not i.get("excluido")]),"cli atum lista um so")
 eq("Atum",cli.nome_exibicao({"nome":"Atum sólido"}),"cli exibicao atum canonico")
+# ---------- regra unica do produto (Su, 17/12/2026) ----------
+# mesmos casos espelhados no teste do Worker
+eq("atum", cli.tipo_produto("Atum sólido", "Robinson Crusoe")["tipo"],
+   "cli regra atum solido tipo atum")
+eq(True, cli.mesmo_produto(
+    {"nome": "Atum sólido", "marca": "Robinson Crusoe"},
+    {"nome": "Atum", "marca": "Gomes da Costa"}),
+   "cli regra atum marcas diferentes mesmo produto")
+eq("requeijao", cli.tipo_produto("Requeijão cremoso", "Vigor")["tipo"],
+   "cli regra requeijao cremoso")
+eq("tempero", cli.tipo_produto("Tempero Sazón nordeste", "Ajinomoto")["tipo"],
+   "cli regra tempero sazon")
+eq("molho de tomate", cli.tipo_produto("Molho tradicional", "Quero")["tipo"],
+   "cli regra molho tradicional")
+eq(("suco em po", "guaraná"),
+   (cli.tipo_produto("Refresco em pó guanana", "Tang")["tipo"],
+    cli.tipo_produto("Refresco em pó guanana", "Tang")["sabor"]),
+   "cli regra suco em po sabor separado")
+eq(False, cli.mesmo_produto(
+    {"nome": "Suco em pó", "sabor": "limão", "marca": "Tang"},
+    {"nome": "Suco em pó", "sabor": "guaraná", "marca": "Tang"}),
+   "cli regra sabores diferentes nao sao o mesmo")
+eq(True, cli.mesmo_produto(
+    {"nome": "Óleo", "marca": "Vitaliv"},
+    {"nome": "Óleo de soja", "marca": "Soya"}),
+   "cli regra oleo duas marcas mesmo tipo")
+eq(False, cli.mesmo_produto(
+    {"nome": "Óleo composto", "marca": "Dom Pedro"},
+    {"nome": "Óleo de soja", "marca": "Soya"}),
+   "cli regra oleo composto nao funde com oleo de soja")
+eq(False, cli.mesmo_produto(
+    {"nome": "Amaciante", "marca": "Downy", "tamanhoEmbalagem": "500 ml"},
+    {"nome": "Amaciante", "marca": "Comfort", "tamanhoEmbalagem": "1,2 L"}),
+   "cli regra amaciante 500ml x 1,2L nao compara")
+eq(True, cli.mesmo_produto(
+    {"nome": "Amaciante", "marca": "Downy", "tamanhoEmbalagem": "500 ml"},
+    {"nome": "Amaciante", "marca": "Comfort", "tamanhoEmbalagem": "500 ml"}),
+   "cli regra amaciante mesmo tamanho outra marca compara")
+eq(False, cli.mesmo_produto(
+    {"nome": "Amaciante", "marca": "Downy", "tamanhoEmbalagem": "500 ml"},
+    {"nome": "Amaciante", "marca": "Downy"}),
+   "cli regra um com tamanho outro sem nao e o mesmo")
+eq(True, cli.mesmo_produto(
+    {"nome": "Amaciante", "marca": "Downy", "tamanhoEmbalagem": "500 ml",
+     "codigoNota": "1274805"},
+    {"nome": "Amaciante", "marca": "Downy", "codigoNota": "1274805"},
+    comparativo=True),
+   "cli regra comparativo codigo nota ja existente casa")
+eq(True, cli.mesmo_produto(
+    {"nome": "Papel higiênico", "tamanhoEmbalagem": "12 un"},
+    {"nome": "Papel higiênico ultra folhas", "tamanhoEmbalagem": "12 rolos"}),
+   "cli regra papel 12 un = 12 rolos")
+# oleo duas marcas: um recipiente, variantes por marca, meta do tipo
+_e_oleo = {"itens": [], "faltas": [], "historico": [], "estoque": [
+  {"nome": "Óleo", "meta": 2, "minimo": 1, "excluido": False,
+   "marcaPreferida": "Vitaliv",
+   "variantes": [{"marca": "Vitaliv", "tem": 2, "excluido": False}]},
+  {"nome": "Óleo de soja", "meta": 2, "excluido": False,
+   "marcaPreferida": "Soya",
+   "variantes": [{"marca": "Soya", "tem": 2, "excluido": False,
+                  "tamanhoEmbalagem": "900 ml"}]},
+  {"nome": "Óleo composto", "meta": 1, "excluido": False,
+   "marcaPreferida": "Dom Pedro",
+   "variantes": [{"marca": "Dom Pedro", "tem": 2, "excluido": False}]}]}
+cli.garantir_organizacao(_e_oleo)
+eq(2, len([i for i in _e_oleo["estoque"] if not i.get("excluido")]),
+   "cli regra oleo um recipiente + composto separado")
+eq(4, cli.tem_total_estoque(cli.achar_estoque(_e_oleo, "Óleo de soja")),
+   "cli regra oleo total das duas marcas")
+eq(2, cli.achar_estoque(_e_oleo, "Óleo")["meta"],
+   "cli regra oleo meta do tipo")
+# mesmo EAN em dois lugares + EAN marca nova entra no tipo existente
+_e_ean = {"itens": [], "faltas": [], "historico": [], "estoque": [
+  {"nome": "Molho de tomate", "meta": 10, "minimo": 3, "excluido": False,
+   "marcaPreferida": "Predilecta",
+   "variantes": [{"marca": "Predilecta", "tem": 16, "excluido": False,
+                  "tamanhoEmbalagem": "300 g"}]}]}
+cli.definir_variante_estoque(
+    _e_ean, "Molho de tomate tradicional stella doro sache 300g",
+    "Stella Doro", tem=1, sabor="", tamanho="300 g",
+    ean="7898930142197")
+eq(1, len([i for i in _e_ean["estoque"] if not i.get("excluido")]),
+   "cli regra ean marca nova sem item novo")
+_molho_ean = cli.achar_estoque(_e_ean, "Molho de tomate")
+eq(17, cli.tem_total_estoque(_molho_ean),
+   "cli regra ean marca nova total preservado")
+eq("7898930142197",
+   cli.achar_variante(_molho_ean, "Stella Doro").get("codigoBarras"),
+   "cli regra ean na variante certa")
+eq(None, cli.achar_variante(_molho_ean, "Predilecta").get("codigoBarras"),
+   "cli regra ean nao vaza pra outra marca")
+eq(True, cli.mesmo_produto(
+    {"nome": "Molho tradicional", "marca": "Stella Doro",
+     "codigoBarras": "7898930142197"},
+    {"nome": "Molho de tomate", "marca": "Stella Doro",
+     "codigoBarras": "7898930142197", "tamanhoEmbalagem": "300 g"}),
+   "cli regra mesmo ean dois lugares")
+# baixa: sem marca tira da variante com mais; com marca tira dela
+_e_baixa = {"itens": [], "faltas": [], "historico": [], "estoque": [
+  {"nome": "Molho de tomate", "meta": 10, "excluido": False,
+   "variantes": [{"marca": "Predilecta", "tem": 7, "excluido": False},
+                 {"marca": "Quero", "tem": 2, "excluido": False}]}]}
+cli.baixar_estoque(_e_baixa, "Molho tradicional", "", 1)
+eq(6, cli.achar_variante(cli.achar_estoque(_e_baixa, "Molho de tomate"),
+                         "Predilecta")["tem"],
+   "cli regra baixa sem marca tira da variante com mais")
+cli.baixar_estoque(_e_baixa, "Molho de tomate", "Quero", 1)
+eq(1, cli.achar_variante(cli.achar_estoque(_e_baixa, "Molho de tomate"),
+                         "Quero")["tem"],
+   "cli regra baixa com marca tira dela")
+# comparativo marcas diferentes mesmo tamanho; 500 x 1,2 separa
+_e_comp_marcas = {"itens": [], "historico": [
+  {"data": 1794827476000, "tipo": "mensal", "local": "Assaí", "itens": [
+    {"nome": "Molho de tomate", "marca": "Predilecta", "qtd": 1,
+     "precoCentavos": 145, "totalCentavos": 145, "classe": "mensal",
+     "tamanhoEmbalagem": "300 g"},
+    {"nome": "Amaciante", "marca": "Downy", "qtd": 1,
+     "precoCentavos": 1049, "totalCentavos": 1049, "classe": "mensal",
+     "tamanhoEmbalagem": "500 ml"}]},
+  {"data": 1797174000000, "tipo": "mensal", "local": "Assaí", "itens": [
+    {"nome": "Molho de tomate", "marca": "Stella Doro", "qtd": 1,
+     "precoCentavos": 199, "totalCentavos": 199, "classe": "mensal",
+     "tamanhoEmbalagem": "300 g"},
+    {"nome": "Amaciante", "marca": "Comfort", "qtd": 1,
+     "precoCentavos": 2399, "totalCentavos": 2399, "classe": "mensal",
+     "tamanhoEmbalagem": "1,2 L"}]}]}
+_comp_marcas = cli.comparativo_ultimas_mensais(_e_comp_marcas)
+eq(1, len(_comp_marcas["itens"]),
+   "cli regra comparativo marcas diferentes mesmo tamanho casa")
+eq(54, _comp_marcas["itens"][0]["diferencaCentavos"],
+   "cli regra comparativo delta molho outra marca")
+eq(1, len(_comp_marcas["tamanhosDiferentes"]),
+   "cli regra comparativo amaciante 500 x 1,2 separa sem delta")
+# suco duplicado por sabor nao infla (uva usada 2 nao volta a 3)
+_e_suco_dup = {"itens": [], "faltas": [], "historico": [], "estoque": [
+  {"nome": "Suco em pó", "meta": 15, "excluido": False,
+   "variantes": [
+     {"marca": "Tang", "sabor": "uva", "tem": 2, "excluido": False,
+      "atualizadoEm": 200},
+     {"marca": "Tang", "sabor": "limão", "tem": 3, "excluido": False,
+      "atualizadoEm": 200}]},
+  {"nome": "Suco uva", "meta": 3, "excluido": False,
+   "marcaPreferida": "Tang",
+   "variantes": [{"marca": "Tang", "tem": 3, "excluido": False,
+                  "atualizadoEm": 100}]},
+  {"nome": "Suco limão", "meta": 3, "excluido": False,
+   "marcaPreferida": "Tang",
+   "variantes": [{"marca": "Tang", "tem": 3, "excluido": False,
+                  "atualizadoEm": 100}]}]}
+cli.garantir_organizacao(_e_suco_dup)
+eq(1, len([i for i in _e_suco_dup["estoque"] if not i.get("excluido")]),
+   "cli regra suco sabores um recipiente")
+eq(5, cli.tem_total_estoque(cli.achar_estoque(_e_suco_dup, "Suco em pó")),
+   "cli regra suco duplicado nao infla")
+# regressao 17/12/2026: fusao com remoto antigo ressuscitava
+# duplicado exato e derrubava meta do tipo (15/4 -> 3/1)
+def _mk_sabor(nome, meta=3, minimo=1, ts=100, tem=3):
+    return {"nome": nome, "meta": meta, "minimo": minimo,
+            "excluido": False, "atualizadoEm": ts,
+            "marcaPreferida": "Tang",
+            "variantes": [{"marca": "Tang", "tem": tem,
+                           "excluido": False, "atualizadoEm": ts}]}
+_e_fusao = {"itens": [], "faltas": [], "historico": [], "estoque": [
+  {"id": "acucar-ref", "nome": "Açúcar refinado", "meta": 4,
+   "minimo": 1, "excluido": False, "atualizadoEm": 200,
+   "marcaPreferida": "Assaí Chef",
+   "variantes": [{"marca": "Assaí Chef", "tem": 3,
+                  "excluido": False, "atualizadoEm": 200}]},
+  {"id": "acucar", "nome": "Açúcar", "meta": 3, "excluido": True,
+   "atualizadoEm": 200, "marcaPreferida": "Assaí Chef",
+   "variantes": [{"marca": "Assaí Chef", "tem": 0,
+                  "excluido": False, "atualizadoEm": 200}]},
+  {"id": "suco-po", "nome": "Suco em pó", "meta": 15, "minimo": 4,
+   "excluido": False, "atualizadoEm": 200,
+   "variantes": [{"marca": "Tang", "sabor": "limão", "tem": 3,
+                  "excluido": False, "atualizadoEm": 200},
+                 {"marca": "Tang", "sabor": "uva", "tem": 2,
+                  "excluido": False, "atualizadoEm": 200}]}]}
+_remoto_antigo = {"estoque": [
+  {"id": "acucar", "nome": "Açúcar", "meta": 3, "excluido": False,
+   "atualizadoEm": 100, "marcaPreferida": "Assaí Chef",
+   "variantes": [{"marca": "Assaí Chef", "tem": 3,
+                  "excluido": False, "atualizadoEm": 100}]},
+  {"id": "acucar-ref", "nome": "Açúcar refinado", "meta": 4,
+   "minimo": 1, "excluido": False, "atualizadoEm": 100,
+   "marcaPreferida": "Assaí Chef",
+   "variantes": [{"marca": "Assaí Chef", "tem": 3,
+                  "excluido": False, "atualizadoEm": 100}]},
+  _mk_sabor("Suco limão", ts=300),
+  _mk_sabor("Suco uva", ts=100)]}
+cli._proteger_completar(_e_fusao, _remoto_antigo)
+_ativos_fusao = [i for i in _e_fusao["estoque"] if not i.get("excluido")]
+eq(2, len(_ativos_fusao), "cli fusao remoto duplicado sem ressuscitar")
+eq(3, cli.tem_total_estoque(cli.achar_estoque(_e_fusao, "Açúcar")),
+   "cli fusao duplicado exato sem dobrar")
+_suco_fusao = cli.achar_estoque(_e_fusao, "Suco em pó")
+eq(15, _suco_fusao["meta"], "cli fusao meta do tipo preservada")
+eq(4, _suco_fusao["minimo"], "cli fusao minimo do tipo preservado")
+eq(5, cli.tem_total_estoque(_suco_fusao),
+   "cli fusao sabor duplicado sem inflar")
+# meta/minimo: sabores distintos somam, mesmo sabor max, tipo manda
+for _rot, _est, _meta, _minimo in [
+    ("sabores distintos somam",
+     [_mk_sabor("Suco limão"), _mk_sabor("Suco guaraná"),
+      _mk_sabor("Suco uva")], 9, 3),
+    ("mesmo sabor max",
+     [_mk_sabor("Suco limão"), _mk_sabor("Suco limão")], 3, 1),
+    ("sabores antes do tipo preserva",
+     [_mk_sabor("Suco limão"), _mk_sabor("Suco guaraná"),
+      {"nome": "Suco em pó", "meta": 15, "minimo": 4,
+       "excluido": False, "atualizadoEm": 50,
+       "variantes": [{"marca": "Tang", "sabor": "limão", "tem": 3,
+                      "excluido": False, "atualizadoEm": 200}]}],
+     15, 4)]:
+    _ee = {"estoque": _est, "itens": [], "faltas": [], "historico": []}
+    cli.garantir_organizacao(_ee)
+    _suco = cli.achar_estoque(_ee, "Suco em pó")
+    eq(_meta, _suco["meta"], f"cli meta {_rot}")
+    eq(_minimo, _suco["minimo"], f"cli minimo {_rot}")
+_fund_tipo = cli.fundir_item_estoque(
+    {"nome": "Suco em pó", "meta": 15, "minimo": 4, "excluido": False,
+     "atualizadoEm": 100,
+     "variantes": [{"marca": "Tang", "sabor": "limão", "tem": 3,
+                    "excluido": False, "atualizadoEm": 100}]},
+    dict(_mk_sabor("Suco limão", ts=200), sabor="limão"))
+eq(15, _fund_tipo["meta"], "cli fundir sabor novo nao derruba meta tipo")
+eq(4, _fund_tipo["minimo"], "cli fundir sabor novo nao derruba minimo tipo")
+# lapide: do tipo mata ativo antigo, de sabor nao mata recipiente,
+# lista readicionada depois da exclusao fica
+_e_lap = {"estoque": [
+  {"nome": "Açúcar", "meta": 3, "excluido": True, "atualizadoEm": 300,
+   "variantes": [{"marca": "Assaí Chef", "tem": 0,
+                  "excluido": False, "atualizadoEm": 300}]},
+  {"nome": "Açúcar refinado", "meta": 4, "minimo": 1,
+   "excluido": False, "atualizadoEm": 100,
+   "variantes": [{"marca": "Assaí Chef", "tem": 3,
+                  "excluido": False, "atualizadoEm": 100}]},
+  {"nome": "Suco Tang limão", "meta": 3, "excluido": True,
+   "atualizadoEm": 300, "marcaPreferida": "Tang",
+   "variantes": [{"marca": "Tang", "tem": 3,
+                  "excluido": False, "atualizadoEm": 300}]},
+  {"nome": "Suco em pó", "meta": 15, "minimo": 4, "excluido": False,
+   "atualizadoEm": 100,
+   "variantes": [{"marca": "Tang", "sabor": "limão", "tem": 3,
+                  "excluido": False, "atualizadoEm": 100}]}],
+  "itens": [
+   {"nome": "Café", "qtd": 1, "excluido": True, "atualizadoEm": 300},
+   {"nome": "Café", "qtd": 1, "excluido": False, "atualizadoEm": 100},
+   {"nome": "Arroz", "qtd": 1, "excluido": True, "atualizadoEm": 100},
+   {"nome": "Arroz", "qtd": 1, "excluido": False, "atualizadoEm": 300}],
+  "faltas": [], "historico": []}
+cli.garantir_organizacao(_e_lap)
+eq(None, cli.achar_estoque(_e_lap, "Açúcar"),
+   "cli lapide do tipo nao ressuscita ativo antigo")
+eq(15, cli.achar_estoque(_e_lap, "Suco em pó")["meta"],
+   "cli lapide de sabor nao mata recipiente")
+eq(["Arroz"], [i["nome"] for i in _e_lap["itens"]
+               if not i.get("excluido")],
+   "cli lapide lista mata copia antiga e readicionado fica")
+
+# regressao 17/12/2026 (pos-dedup, estado real): recipiente com o
+# MESMO id do duplicado de sabor; canonizar carimba o duplicado
+# como mais novo e a meta virava soma dos sabores (6/15 -> 9 -> 6).
+# Edicao explicita mais nova do recipiente vence (inclusive baixar)
+# e o ciclo ler/organizar/fundir remoto antigo e estavel.
+def _estado_suco_real(meta=6, minimo=2, ts=200, carimbo=None):
+    cont = {"id": "suco-limao", "nome": "Suco em pó", "meta": meta,
+            "minimo": minimo, "excluido": False, "atualizadoEm": ts,
+            "variantes": [
+                {"marca": "Tang", "sabor": s_, "tem": t_,
+                 "excluido": False, "atualizadoEm": ts}
+                for s_, t_ in [("limão", 3), ("guaraná", 3),
+                               ("uva", 3), ("baunilha e limão", 3),
+                               ("maracujá", 2)]]}
+    if carimbo:
+        cont["metaAtualizadoEm"] = carimbo
+    dup = [dict(_mk_sabor("Suco limão", ts=100), id="suco-limao"),
+           dict(_mk_sabor("Suco guaraná", ts=100), id="suco-guarana"),
+           dict(_mk_sabor("Suco uva", ts=100), id="suco-uva"),
+           {"nome": "Suco Tang limão", "meta": 3, "excluido": True,
+            "atualizadoEm": 300, "marcaPreferida": "Tang",
+            "variantes": [{"marca": "Tang", "tem": 3,
+                           "excluido": False, "atualizadoEm": 300}]}]
+    return {"estoque": [cont] + dup, "itens": [], "faltas": [],
+            "historico": []}
+import copy as _copy
+_e_real = _estado_suco_real()
+for _ciclo in range(3):
+    cli.garantir_organizacao(_e_real)
+    _s = cli.achar_estoque(_e_real, "Suco em pó")
+    eq((6, 2, 14), (_s["meta"], _s["minimo"],
+                     cli.tem_total_estoque(_s)),
+       f"cli ciclo real meta estavel {_ciclo}")
+    eq(1, len([i for i in _e_real["estoque"]
+               if not i.get("excluido")]),
+       f"cli ciclo real um recipiente {_ciclo}")
+for _meta, _minimo in [(15, 4), (10, 2)]:
+    _e_edit = _estado_suco_real(meta=_meta, minimo=_minimo, ts=500,
+                                carimbo=500)
+    _remoto_velho = {"estoque": _copy.deepcopy(
+        _estado_suco_real(meta=15, minimo=4, ts=200)["estoque"])}
+    for _ciclo in range(3):
+        cli.garantir_organizacao(_e_edit)
+        cli._proteger_completar(_e_edit, _copy.deepcopy(_remoto_velho))
+        cli.garantir_organizacao(_e_edit)
+        _s = cli.achar_estoque(_e_edit, "Suco em pó")
+        eq((_meta, _minimo, 14), (_s["meta"], _s["minimo"],
+                                  cli.tem_total_estoque(_s)),
+           f"cli edicao explicita {_meta}/{_minimo} ciclo {_ciclo}")
 print(f"{ok} passaram, {falhas} falharam"); sys.exit(1 if falhas else 0)

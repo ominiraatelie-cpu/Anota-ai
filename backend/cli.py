@@ -66,7 +66,9 @@ def historico_visivel(e):
 ACENTOS = {"cafe":"café","feijao":"feijão","sabao":"sabão","acucar":"açúcar",
   "oleo":"óleo","pao":"pão","limao":"limão","mamao":"mamão","maca":"maçã","po":"pó",
   "maracuja":"maracujá","guarana":"guaraná","assai":"Assaí","atacadao":"Atacadão",
-  "macarrao":"macarrão","sazon":"sazón","fuba":"fubá","solido":"sólido"}
+  "macarrao":"macarrão","sazon":"sazón","fuba":"fubá","solido":"sólido",
+  "requeijao":"requeijão","higienico":"higiênico","sanitario":"sanitário",
+  "algodao":"algodão","pes":"pés","agua":"água","linguica":"linguiça"}
 def nome_padrao(n):
     """Padrao de nome (mesmo do app): primeira letra maiuscula, resto como
     ela escreveu — sem gritar tudo, sem quebrar marca no meio."""
@@ -113,7 +115,8 @@ for _pares in [
   ("itambe","Itambé"),("batavo","Batavo"),("frimesa","Frimesa"),
   ("marilan","Marilan"),("lider","Líder"),("caravelas","Caravelas"),
   ("delicia","Delícia"),("seda","Seda"),("johnson","Johnson"),
-  ("parmalat","Parmalat"),("danone","Danone"),("tirol","Tirol")]:
+  ("parmalat","Parmalat"),("danone","Danone"),("tirol","Tirol"),
+  ("kitchen","Kitchen"),("vitale","Vitale"),("hidramais","Hidramais")]:
     MARCAS[_pares[0]] = _pares[1]
 def marca_padrao(m):
     m = re.sub(r"\s+", " ", (m or "")).strip()
@@ -121,47 +124,11 @@ def marca_padrao(m):
     return MARCAS.get(sem_acento(m), nome_padrao(m))
 def nome_produto_limpo(nome, marca=""):
     """Descricao crua da base de EAN -> nome limpo (Su 16/12/2026).
-    Espelha Logica.nomeProdutoLimpo, preservando acento."""
-    toks = re.sub(r"\s+", " ", nome or "").strip().split(" ")
-    marca_toks = sem_acento(marca_padrao(marca)).strip().split(" ")
-    fora, i = [], 0
-    while i < len(toks):
-        chave = re.sub(r"[^a-z0-9/]", "", sem_acento(toks[i]))
-        if marca_toks and marca_toks[0] and i + len(marca_toks) <= len(toks) and all(
-                re.sub(r"[^a-z0-9/]", "", sem_acento(toks[i+j])) == marca_toks[j]
-                for j in range(len(marca_toks))):
-            i += len(marca_toks); continue
-        if re.fullmatch(r"\d+(?:[.,]\d+)?(kg|g|gr|ml|l|un|rolos?|folhas?)?", chave) and \
-                (re.search(r"[a-z]", chave) or i == len(toks)-1):
-            i += 1; continue
-        if chave in ("kg","g","gr","ml","l","un","sache","pacote","pct",
-                     "embalagem","tradicional"):
-            i += 1; continue
-        if toks[i]: fora.append(toks[i])
-        i += 1
-    for tam in range(min(3, len(fora)-1), 0, -1):
-        if " ".join(sem_acento(x) for x in fora[-tam:]) in MARCAS:
-            fora = fora[:-tam]; break
-    limpo = " ".join(fora)
-    if sem_acento(limpo) == "molho" or sem_acento(limpo).startswith("molho de tomate"):
-        return "Molho de tomate"
-    if sem_acento(limpo).startswith(("refresco em po", "suco em po")):
-        return "Suco em pó"
-    if sem_acento(limpo).startswith("requeijao"):
-        return "Requeijão"
-    return nome_padrao(limpo)
-def sabor_suco_em_po(nome):
-    n = " " + sem_acento(nome or "") + " "
-    if not any(x in n for x in ("refresco em po", "suco em po", "suco tang",
-                                "ref tang", "refresco mid", "suco mid",
-                                "tang ", "suco de ", "suco baunilha")):
-        return ""
-    for trecho, sabor in (("baunilha", "baunilha e limão"), ("baun", "baunilha e limão"),
-                          ("maracuja", "maracujá"), ("guarana", "guaraná"),
-                          ("guanana", "guaraná"), ("limao", "limão"),
-                          (" uva", "uva")):
-        if trecho in n: return sabor
-    return ""
+    Delega pra regra unica tipo_produto (espelho Worker/PC/Java)."""
+    return tipo_produto(nome, marca)["nome"]
+def sabor_suco_em_po(nome, marca=""):
+    t = tipo_produto(nome, marca)
+    return t["sabor"] if t["tipo"] == "suco em po" else ""
 def nome_com_marca(nome, marca):
     n, m = nome_padrao(nome), marca_padrao(marca)
     if not m or sem_acento(m) in sem_acento(n): return n
@@ -172,13 +139,14 @@ def nome_exibicao(i):
     if not i: return ""
     bruto = i.get("descricaoNota") or i.get("nome", "")
     item_nota, marca_nota = item_marca_da_nota(bruto)
-    nome = {"atum solido":"Atum","tempero sazon":"Tempero",
-            "requeijao cremoso":"Requeijão"}.get(
-                sem_acento(i.get("nome","")), nome_padrao(i.get("nome", "")))
-    if sem_acento(item_nota) != sem_acento(nome) and (not marca_do_item(i) or marca_nota):
-        nome = {"atum solido":"Atum","tempero sazon":"Tempero",
-                "requeijao cremoso":"Requeijão"}.get(sem_acento(item_nota), item_nota)
-    sabor = i.get("sabor", "")
+    nome = i.get("nome", "")
+    if item_nota and sem_acento(item_nota) != sem_acento(nome) and \
+            (not marca_do_item(i) or marca_nota):
+        nome = item_nota
+    marca = marca_do_item(i) or marca_nota
+    t = tipo_produto(nome, marca, i.get("sabor", ""))
+    nome = t["nome"] or nome_padrao(nome)
+    sabor = t["sabor"] or i.get("sabor", "")
     if sabor and sem_acento(sabor) not in sem_acento(nome):
         nome = f"{nome} {sabor}"
     return nome
@@ -206,7 +174,16 @@ def fmt_peso_kg(gramas):
     return f"{gramas/1000:.3f}".replace(".", ",") + " kg"
 def marca_preferida(i):
     return marca_padrao(i.get("marcaPreferida") or "") if i else ""
-def chave_referencia(nome, marca):
+def chave_referencia(nome, marca="", sabor=""):
+    """Chave da referencia pelo tipo+sabor (+marca): marca nao separa
+    o produto, mas a referencia da marca continua guardada a parte."""
+    t = tipo_produto(nome, marca, sabor)
+    chave = t["tipo"]
+    if t["sabor"]:
+        chave += "|sabor:" + sem_acento(t["sabor"])
+    m = sem_acento(marca_padrao(marca))
+    return chave + (f"|{m}" if m else "")
+def _chave_referencia_legada(nome, marca=""):
     m = sem_acento(marca_padrao(marca))
     return sem_acento(nome_padrao(nome)) + (f"|{m}" if m else "")
 # ---------- TAMANHO DA EMBALAGEM (Su 16/12/2026: Downy 500ml x 1,2L
@@ -238,8 +215,10 @@ def tamanho_embalagem(texto):
     if m: return contagem("un", int(m.group(1)), "un")
     m = re.search(r"\blv(\d+)pg\d+\b", d)
     if m: return contagem("un", int(m.group(1)), "un")
-    m = re.search(r"\b(\d+)\s*r\b", d)
+    m = re.search(r"\b(\d+)\s*(?:rolos?|r)\b", d)
     if m: return contagem("rolo", int(m.group(1)), "rolos")
+    m = re.search(r"\b(\d+)\s*folhas?\b", d)
+    if m: return contagem("folha", int(m.group(1)), "folhas")
     m = re.search(r"\b(\d+(?:[.,]\d+)?)\s*m\b", d)
     if m:
         valor = float(m.group(1).replace(",", "."))
@@ -261,9 +240,10 @@ def tamanho_item(i):
         if t[0]: return t
     return ("", 0, "", "")
 def rotulo_tamanho(t):
-    return t[2] if t and t[0] and t[0] != "emb" else ""
+    return t[2] if t and t[0] else ""  # "500" da nota aparece
 def tamanhos_compativeis(a, b):
     return bool(a[0] and b[0] and (a[0] == b[0]
+        or {a[0], b[0]} == {"un", "rolo"}
         or (a[0] == "emb" and b[0] in ("massa", "volume"))
         or (b[0] == "emb" and a[0] in ("massa", "volume"))))
 def mesmo_tamanho(a, b):
@@ -271,38 +251,319 @@ def mesmo_tamanho(a, b):
 def _mesmo_tamanho_chave(a, b):
     pa, pb = a.split(":"), b.split(":")
     return len(pa) == len(pb) == 2 and pa[1] == pb[1] and \
-        (pa[0] == pb[0] or "emb" in (pa[0], pb[0]))
-def referencia(e, nome, marca=""):
+        (pa[0] == pb[0] or "emb" in (pa[0], pb[0])
+         or {pa[0], pb[0]} == {"un", "rolo"})
+# ---------- REGRA UNICA DO PRODUTO (Su, 17/12/2026) ----------
+# Mesmo produto = mesmo EAN valido OU mesmo tipo+tamanho (os dois
+# sem tamanho = mesmo; um com e outro sem = nao, salvo EAN/codigo
+# da nota ja existente no comparativo). Marca nao separa: e variante
+# dentro do tipo (estoque agrupa pelo tipo, meta/minimo do tipo;
+# sabor e tamanho ficam na variante). Comparativo e tipo x tipo no
+# mesmo tamanho, qualquer marca, sem preco por litro/kg.
+# Fonte unica inviavel: CLI (Python), Worker (JS), PC (HTML/JS) e
+# Java sao runtimes distintos; a regra e ESPELHADA exata nos tres
+# arquivos daqui (tipo_produto/mesmo_produto, tipoProduto/
+# mesmoProduto) com os mesmos casos nos testes CLI/Worker.
+_DESCRITORES_GENERICOS = {
+    "solido", "solida", "cremoso", "cremosa", "tradicional", "sache",
+    "pacote", "pct", "embalagem", "ultra", "folha", "folhas", "dupla",
+    "duplo", "simples", "pouch", "refil", "lata", "garrafa", "caixa",
+    "vidro", "pote", "granel"}
+# Subtipo padrao dela: sai da chave do tipo (Oleo = Oleo de soja,
+# Macarrao = parafuso, Acucar = refinado, Fuba = mimoso, Leite =
+# integral, Feijao = carioca, Tempero Sazon = nordeste), mas fica
+# no nome de exibicao. "composto" NAO entra: Oleo composto e outro.
+_SUBTIPOS_PADRAO = {
+    "refinado", "refinada", "mimoso", "mimosa", "parafuso", "integral",
+    "int", "carioca", "nordeste", "argentino", "argentina", "multiuso"}
+_UNIDADES_TAMANHO = {"kg", "g", "gr", "ml", "l", "lt", "litro", "litros",
+                     "un", "unidade", "unidades", "rolo", "rolos",
+                     "folha", "folhas", "m", "r"}
+def ean_valido(codigo):
+    c = re.sub(r"\D", "", str(codigo or ""))
+    if len(c) not in (8, 12, 13): return False
+    soma = sum(int(d) * (3 if (len(c) - i) % 2 == 0 else 1)
+               for i, d in enumerate(c[:-1]))
+    return (10 - soma % 10) % 10 == int(c[-1])
+def _sabor_exibicao(sabor):
+    s = sem_acento(sabor or "").strip()
+    s = {"guanana": "guarana", "baun": "baunilha e limao",
+         "baunilha": "baunilha e limao",
+         "baunilha limao": "baunilha e limao"}.get(s, s)
+    return " ".join(ACENTOS.get(t, t) for t in s.split(" ")) if s else ""
+def tipo_produto(nome, marca="", sabor="", tamanho=""):
+    """{tipo, sabor, nome, tamanho, tamanho_chave, tamanho_rotulo}:
+    tipo = chave sem marca conhecida/da parametro, sem tamanho, sem
+    embalagem/descritor generico (solido/cremoso/tradicional/sache/
+    pacote/ultra/folhas...). Suco/refresco em po: tipo "suco em po"
+    e o sabor vai separado (variante). Nome = exibicao limpa,
+    preservando o subtipo dela (Oleo de soja, Macarrao parafuso)."""
+    bruto = re.sub(r"\s+", " ", str(nome or "")).strip()
+    display = bruto.split(" ") if bruto else []
+    fluxo = []  # (token normalizado, indice no display)
+    for idx, tok in enumerate(display):
+        limpo = sem_acento(tok).replace("'", "")
+        for parte in re.findall(r"[a-z]+|[0-9]+(?:[.,][0-9]+)?[a-z]*", limpo):
+            fluxo.append((parte, idx))
+    norms = [t for t, _ in fluxo]
+    fora = set()       # indices do fluxo fora do tipo e do nome
+    fora_tipo = set()  # fora so do tipo (subtipo fica no nome)
+    # tamanho no nome: numero+unidade, numero solto, c/12, lv3pg2
+    i = 0
+    while i < len(norms):
+        tok = norms[i]
+        if tok == "lv" and i + 2 < len(norms) and \
+                re.fullmatch(r"[0-9]+pg", norms[i+1]) and \
+                norms[i+2].isdigit():
+            fora.update((i, i+1, i+2)); i += 3; continue
+        if tok == "c" and i + 1 < len(norms) and norms[i+1].isdigit():
+            fora.update((i, i+1)); i += 2; continue
+        if re.fullmatch(r"[0-9]+(?:[.,][0-9]+)?"
+                        r"(kg|g|gr|ml|l|lt|un|rolos?|folhas?|m|r)", tok):
+            fora.add(i); i += 1; continue
+        if re.fullmatch(r"[0-9]+(?:[.,][0-9]+)?", tok):
+            fora.add(i)
+            if i + 1 < len(norms) and norms[i+1] in _UNIDADES_TAMANHO:
+                fora.add(i+1); i += 1
+            i += 1; continue
+        if tok in _UNIDADES_TAMANHO and tok not in ("folha", "folhas"):
+            fora.add(i)
+        i += 1
+    # marca conhecida ou a do parametro, em qualquer posicao
+    marcas = sorted((k.split(" ") for k in MARCAS), key=len, reverse=True)
+    marca_param = sem_acento(marca_padrao(marca)).strip()
+    if marca_param:
+        marcas.insert(0, marca_param.split(" "))
+    marca_detectada = ""
+    i = 0
+    while i < len(norms):
+        achou = None
+        for seq in marcas:
+            if seq and norms[i:i+len(seq)] == seq:
+                achou = seq; break
+        if achou:
+            if not marca_detectada:
+                marca_detectada = MARCAS.get(" ".join(achou),
+                                             marca_padrao(marca))
+            fora.update(range(i, i+len(achou))); i += len(achou)
+        else:
+            i += 1
+    for j, tok in enumerate(norms):
+        if tok in _DESCRITORES_GENERICOS:
+            fora.add(j)
+        if tok in _SUBTIPOS_PADRAO:
+            fora_tipo.add(j)
+        if tok == "a" and j + 1 < len(norms) and norms[j+1] == "granel":
+            fora.add(j)
+    # Oleo de soja = Oleo (composto continua outro tipo)
+    for j in range(len(norms) - 2):
+        if norms[j:j+3] == ["oleo", "de", "soja"]:
+            fora_tipo.update((j+1, j+2))
+    # suco/refresco em po + sabor (sabor separado, variante)
+    marca_norm = marca_param
+    junto = " ".join(norms)
+    em_po = "suco em po" in junto or "refresco em po" in junto or \
+        "ref em po" in junto
+    legado = bool(norms) and "integral" not in norms and (
+        norms[0] in ("refresco", "ref") or
+        (norms[0] in ("suco", "tang", "mid") and
+         ("tang" in norms or "mid" in norms or
+          marca_norm in ("tang", "mid"))))
+    em_po = em_po or legado
+    sabor_final = _sabor_exibicao(sabor)
+    if em_po:
+        resto = []
+        for j, tok in enumerate(norms):
+            if j in fora or tok in ("suco", "refresco", "ref", "em", "po",
+                                    "de", "tang", "mid"):
+                if tok not in ("suco", "em", "po"):
+                    fora.add(j)
+                continue
+            resto.append(tok); fora.add(j)
+        if not sabor_final and resto:
+            sabor_final = _sabor_exibicao(" ".join(resto))
+    tipo_toks = [tok for j, tok in enumerate(norms)
+                 if j not in fora and j not in fora_tipo]
+    while tipo_toks and tipo_toks[0] in ("de", "da", "do", "a", "com", "e"):
+        tipo_toks.pop(0)
+    while tipo_toks and tipo_toks[-1] in ("de", "da", "do", "a", "com", "e"):
+        tipo_toks.pop()
+    if em_po:
+        tipo_toks = ["suco", "em", "po"]
+    elif tipo_toks == ["molho"]:
+        tipo_toks = ["molho", "de", "tomate"]
+    elif tipo_toks == ["pasta"]:
+        tipo_toks = ["pasta", "de", "dente"]
+    elif tipo_toks == ["papel"]:
+        tipo_toks = ["papel", "higienico"]
+    if not tipo_toks:
+        tipo_toks = [t for t in norms if t not in _UNIDADES_TAMANHO] or norms
+    tipo = " ".join(tipo_toks)
+    # nome de exibicao: display sem marca/tamanho/descritor/sabor
+    idx_fora = {fluxo[j][1] for j in fora}
+    nome_toks = []
+    for idx, tok in enumerate(display):
+        if idx in idx_fora:
+            continue
+        limpo = tok.strip(",.;:()[]")
+        if not limpo:
+            continue
+        if limpo == limpo.upper() and any(c.isalpha() for c in limpo):
+            limpo = limpo.lower()
+        chave = sem_acento(limpo)
+        if chave in ACENTOS and limpo.lower() == chave:
+            limpo = ACENTOS[chave]
+            if tok[:1].isupper():
+                limpo = limpo[:1].upper() + limpo[1:]
+        nome_toks.append(limpo)
+    while nome_toks and sem_acento(nome_toks[0]) in ("de", "da", "do", "a"):
+        nome_toks.pop(0)
+    while nome_toks and sem_acento(nome_toks[-1]) in ("de", "da", "do", "a", "e"):
+        nome_toks.pop()
+    if em_po:
+        nome_limpo = "Suco em pó"
+    elif [sem_acento(t) for t in nome_toks] in (
+            ["molho"], ["molho", "de", "tomate"]):
+        nome_limpo = "Molho de tomate"
+    elif [sem_acento(t) for t in nome_toks] in (
+            ["pasta"], ["pasta", "de", "dente"]):
+        nome_limpo = "Pasta de dente"
+    elif [sem_acento(t) for t in nome_toks] in (
+            ["papel"], ["papel", "higienico"]):
+        nome_limpo = "Papel higiênico"
+    elif nome_toks:
+        nome_limpo = " ".join(nome_toks)
+        nome_limpo = nome_limpo[:1].upper() + nome_limpo[1:]
+    else:
+        nome_limpo = nome_padrao(tipo)
+    tam = tamanho_embalagem(tamanho) if tamanho else ("", 0, "", "")
+    if not tam[0]:
+        tam = tamanho_embalagem(bruto)
+    return {"tipo": tipo, "sabor": sabor_final, "nome": nome_limpo,
+            "marca": marca_detectada,
+            "tamanho": tam, "tamanho_chave": tam[3],
+            "tamanho_rotulo": tam[2]}
+def _registro_produto(x):
+    """Normaliza item/dict/texto pra comparar: tipo, sabor, tamanho,
+    EANs validos (item + variantes), codigo da nota, por peso."""
+    if x is None:
+        nome = marca = sabor = tamanho = codigo = ""
+        eans, por_peso = [], False
+    elif isinstance(x, dict):
+        nome = x.get("nome") or x.get("item") or ""
+        marca = x.get("marca") or x.get("marcaPreferida") or ""
+        sabor = x.get("sabor") or ""
+        tamanho = x.get("tamanhoEmbalagem") or x.get("tamanho") or ""
+        if x.get("descricaoNota"):
+            # historico da nota: nome de exibicao/tamanho vem da
+            # descricao (Milho pip != Fuba; Amac dow 500ml = Amaciante)
+            nome = nome_exibicao(x)
+            marca = marca or marca_exibicao(x)
+            tamanho = tamanho or x["descricaoNota"]
+        codigo = str(x.get("codigoNota") or x.get("codigo") or "")
+        eans = [x.get("codigoBarras")]
+        for v in x.get("variantes") or []:
+            if isinstance(v, dict) and not v.get("excluido"):
+                eans.append(v.get("codigoBarras"))
+        por_peso = bool(x.get("porPeso") or x.get("pesoGramas"))
+    else:
+        nome, marca, sabor, tamanho, codigo = str(x), "", "", "", ""
+        eans, por_peso = [], False
+    if isinstance(tamanho, (tuple, list)) and len(tamanho) == 4:
+        tam, tamanho_txt = tuple(tamanho), ""
+    elif isinstance(tamanho, dict) and tamanho.get("dim"):
+        tam = (tamanho["dim"], tamanho.get("base", 0),
+               tamanho.get("rotulo", ""), tamanho.get("chave", ""))
+        tamanho_txt = ""
+    else:
+        tam, tamanho_txt = None, str(tamanho or "")
+    t = tipo_produto(nome, marca, sabor, tamanho_txt)
+    if tam is None:
+        tam = tamanho_embalagem(tamanho_txt) if tamanho_txt else t["tamanho"]
+        if not tam[0]:
+            tam = t["tamanho"]
+    return {"tipo": t["tipo"], "sabor": t["sabor"], "nome": t["nome"],
+            "marca": marca_padrao(marca), "tamanho": tam,
+            "eans": {re.sub(r"\D", "", str(e)) for e in eans
+                     if e and ean_valido(e)},
+            "codigo": codigo.strip(), "por_peso": por_peso}
+def mesmo_produto(a, b, comparativo=False, estoque=False):
+    """Regra unica: EAN valido igual = mesmo; senao tipo igual +
+    sabor igual + tamanho igual (os dois sem tamanho = mesmo; um
+    com e outro sem = nao). No comparativo, codigo da nota igual
+    ja existente casa mesmo com tamanho de um lado so. estoque=True
+    e o recipiente do armario: agrupa pelo tipo (marca/sabor/
+    tamanho sao variantes dentro dele, meta/minimo do tipo)."""
+    ra, rb = _registro_produto(a), _registro_produto(b)
+    if comparativo and ra["por_peso"] != rb["por_peso"]:
+        return False
+    # sabor diferente separa a variante mesmo se um EAN errado
+    # estiver repetido nos dois (suco limao x guarana, 17/12/2026)
+    if not estoque and ra["sabor"] and rb["sabor"] and \
+            sem_acento(ra["sabor"]) != sem_acento(rb["sabor"]):
+        return False
+    if ra["eans"] & rb["eans"] and ra["tipo"] == rb["tipo"]:
+        return True
+    if comparativo and ra["codigo"] and ra["codigo"] == rb["codigo"]:
+        return True
+    if not ra["tipo"] or ra["tipo"] != rb["tipo"]:
+        return False
+    if estoque:
+        return True
+    if sem_acento(ra["sabor"]) != sem_acento(rb["sabor"]):
+        return False
+    ta, tb = ra["tamanho"], rb["tamanho"]
+    if not ta[0] and not tb[0]:
+        return True
+    if ta[0] and tb[0]:
+        return mesmo_tamanho(ta, tb)
+    return False
+def referencia(e, nome, marca="", sabor=""):
     refs = e.get("referencias", {})
-    return refs.get(chave_referencia(nome, marca)) or refs.get(sem_acento(nome_padrao(nome)), 0)
-def referencia_pago_anterior(e, nome, marca="", tamanho_chave=""):
-    """Pago na compra anterior do MESMO item+marca+tamanho (500ml nao
-    vira referencia do 1,2L); sem tamanho, ultima generica."""
+    return (refs.get(chave_referencia(nome, marca, sabor))
+            or refs.get(chave_referencia(nome, "", sabor))
+            or refs.get(_chave_referencia_legada(nome, marca))
+            or refs.get(sem_acento(nome_padrao(nome)), 0))
+def referencia_pago_anterior(e, nome, marca="", tamanho_chave="", sabor=""):
+    """Pago anterior do mesmo tipo+sabor+tamanho, qualquer marca
+    (500ml nao vira referencia do 1,2L; um lado sem tamanho nao
+    compara, salvo referencia generica de tamanho compativel)."""
     refs = e.get("referencias", {})
-    chave = chave_referencia(nome, marca)
+    chave_marca = chave_referencia(nome, marca, sabor)
+    chave_tipo = chave_referencia(nome, "", sabor)
     if tamanho_chave:
-        exata = refs.get(f"{chave}|{tamanho_chave}", 0)
-        if exata: return exata
-        tam_generica = e.get("referenciasTamanho", {}).get(chave, "")
-        if tam_generica and tam_generica != tamanho_chave and \
-                not _mesmo_tamanho_chave(tam_generica, tamanho_chave):
-            return 0
-        return refs.get(chave, 0)
-    if marca_padrao(marca):
-        return refs.get(chave, 0)
-    return refs.get(sem_acento(nome_padrao(nome)), 0)
-def referencia_gondola_anterior(e, nome, marca=""):
+        for chave in (chave_marca, chave_tipo,
+                      _chave_referencia_legada(nome, marca),
+                      sem_acento(nome_padrao(nome))):
+            exata = refs.get(f"{chave}|{tamanho_chave}", 0)
+            if exata: return exata
+        # generica antiga so vale se o tamanho dela e esse mesmo
+        for chave in (chave_marca, chave_tipo,
+                      _chave_referencia_legada(nome, marca),
+                      sem_acento(nome_padrao(nome))):
+            tam_generica = e.get("referenciasTamanho", {}).get(chave, "")
+            if tam_generica and _mesmo_tamanho_chave(tam_generica,
+                                                     tamanho_chave):
+                return refs.get(chave, 0)
+        return 0
+    return (refs.get(chave_marca) or refs.get(chave_tipo)
+            or refs.get(_chave_referencia_legada(nome, marca))
+            or refs.get(sem_acento(nome_padrao(nome)), 0))
+def referencia_gondola_anterior(e, nome, marca="", sabor=""):
     """Gondola ditada anterior, separada do preco da nota."""
     refs = e.get("referenciasGondola", {})
-    if marca_padrao(marca):
-        return refs.get(chave_referencia(nome, marca), 0)
-    return refs.get(sem_acento(nome_padrao(nome)), 0)
-def gravar_referencia_gondola(e, nome, marca, preco):
+    return (refs.get(chave_referencia(nome, marca, sabor))
+            or refs.get(chave_referencia(nome, "", sabor))
+            or refs.get(_chave_referencia_legada(nome, marca))
+            or refs.get(sem_acento(nome_padrao(nome)), 0))
+def gravar_referencia_gondola(e, nome, marca, preco, sabor=""):
     if not preco: return
     refs = e.setdefault("referenciasGondola", {})
+    refs[chave_referencia(nome, "", sabor)] = preco
     refs[sem_acento(nome_padrao(nome))] = preco
     if marca_padrao(marca):
-        refs[chave_referencia(nome, marca)] = preco
+        refs[chave_referencia(nome, marca, sabor)] = preco
+        refs[_chave_referencia_legada(nome, marca)] = preco
 def comparativo_pago(e, comprados):
     """(diferenca, itens): pago x pago anterior, antes de gravar refs."""
     dif = itens = 0
@@ -310,7 +571,8 @@ def comparativo_pago(e, comprados):
         if item_por_peso(it): continue
         pago = preco_pago_unit(it)
         ref = referencia_pago_anterior(e, it["nome"], marca_do_item(it),
-                                       tamanho_item(it)[3])
+                                       tamanho_item(it)[3],
+                                       it.get("sabor", ""))
         if pago and ref:
             dif += (pago - ref) * max(1, it.get("qtd", 1)); itens += 1
     return dif, itens
@@ -333,16 +595,19 @@ def divergencias_gondola(comprados):
             linhas.append(f"▼ Pagou {fmt(-dif*qtd)} a menos no {rotulo}: "
                           f"gôndola {fmt(gondola)} · nota {fmt(pago)}")
     return a_mais, a_menos, linhas
-def gravar_referencia(e, nome, marca, preco, tamanho_chave=""):
+def gravar_referencia(e, nome, marca, preco, tamanho_chave="", sabor=""):
     if not preco: return
     refs = e.setdefault("referencias", {})
-    refs[sem_acento(nome_padrao(nome))] = preco
-    chave = chave_referencia(nome, marca)
+    chaves = [chave_referencia(nome, "", sabor),
+              sem_acento(nome_padrao(nome))]
     if marca_padrao(marca):
+        chaves += [chave_referencia(nome, marca, sabor),
+                   _chave_referencia_legada(nome, marca)]
+    for chave in chaves:
         refs[chave] = preco
-    if tamanho_chave:
-        refs[f"{chave}|{tamanho_chave}"] = preco
-        e.setdefault("referenciasTamanho", {})[chave] = tamanho_chave
+        if tamanho_chave:
+            refs[f"{chave}|{tamanho_chave}"] = preco
+            e.setdefault("referenciasTamanho", {})[chave] = tamanho_chave
 def _alias_item(n):
     return {"molho": "Molho de tomate", "pasta": "Pasta de dente",
             "papel": "Papel higiênico"}.get(n, nome_padrao(n))
@@ -440,6 +705,14 @@ MARCAS_BASE = {"feijao":"Saboroso","arroz":"Assaí Chef","suco":"Assaí",
   "detergente":"Limpol","papel higienico":"Hyris","amaciante":"Downy",
   "bloco sanitario":"Lipex","sabonete":"Albany","pasta de dente":"Oral-B",
   "margarina":"Supreme","requeijao":"Vigor"}
+def _marca_base(nome, sabor=""):
+    alvo = tipo_produto(nome, "", sabor)
+    for chave, marca in MARCAS_BASE.items():
+        t = tipo_produto(chave, marca)
+        if t["tipo"] == alvo["tipo"] and \
+                sem_acento(t["sabor"]) == sem_acento(alvo["sabor"]):
+            return marca
+    return ""
 def garantir_marcas_base(e):
     """Preenche marca (so vazio) na compra-base 13/12 e como preferida."""
     mudados = 0
@@ -447,18 +720,20 @@ def garantir_marcas_base(e):
         if r.get("id") != "compra-base-2026-12-13": continue
         for it in r.get("itens", []):
             if marca_do_item(it): continue
-            marca = MARCAS_BASE.get(sem_acento(it["nome"]))
+            marca = _marca_base(nome_exibicao(it), it.get("sabor", ""))
             if not marca: continue
             it["marca"] = it["marcaPreferida"] = marca
             preco = it.get("precoCentavos") or (
                 round(it["totalCentavos"]/it.get("qtd",1)) if it.get("totalCentavos") else 0)
-            gravar_referencia(e, it["nome"], marca, preco); mudados += 1
+            gravar_referencia(e, it["nome"], marca, preco,
+                              tamanho_item(it)[3], it.get("sabor", ""))
+            mudados += 1
     for i in e.get("itens", []):
         if i.get("excluido") or marca_preferida(i): continue
-        marca = MARCAS_BASE.get(sem_acento(i["nome"]))
+        marca = _marca_base(i["nome"], i.get("sabor", ""))
         if not marca: continue
         i["marcaPreferida"] = marca
-        ref = referencia(e, i["nome"], marca)
+        ref = referencia(e, i["nome"], marca, i.get("sabor", ""))
         if ref: i["precoRefCentavos"] = ref
         i["atualizadoEm"] = int(time.time()*1000); mudados += 1
     for chave, marca in MARCAS_BASE.items():
@@ -466,33 +741,56 @@ def garantir_marcas_base(e):
         if est is not None and not marca_preferida(est):
             est["marcaPreferida"] = marca; mudados += 1
     return mudados
-def marcas_do_item(e, nome):
+def marcas_do_item(e, nome, sabor=""):
     marcas = {}
-    da_lista = next((i for i in e.get("itens", []) if not i.get("excluido")
-                     and sem_acento(i["nome"]) == sem_acento(nome_padrao(nome))), None)
-    if da_lista and marca_preferida(da_lista):
-        marcas[sem_acento(marca_preferida(da_lista))] = marca_preferida(da_lista)
+    alvo = tipo_produto(nome, "", sabor)
+    def casa(i):
+        t = tipo_produto(nome_exibicao(i) if i.get("descricaoNota") else i.get("nome", ""),
+                         marca_do_item(i) or marca_preferida(i),
+                         i.get("sabor", ""))
+        return t["tipo"] == alvo["tipo"] and (
+            not alvo["sabor"] or sem_acento(t["sabor"]) == sem_acento(alvo["sabor"]))
+    for i in e.get("itens", []):
+        if not i.get("excluido") and casa(i) and marca_preferida(i):
+            marcas.setdefault(sem_acento(marca_preferida(i)),
+                              marca_preferida(i))
     est = achar_estoque(e, nome)
     if est and marca_preferida(est):
         marcas.setdefault(sem_acento(marca_preferida(est)), marca_preferida(est))
     if est:
         for v in variantes_estoque(est):
             if v.get("excluido"): continue
+            if alvo["sabor"] and sem_acento(v.get("sabor", "")) != \
+                    sem_acento(alvo["sabor"]):
+                continue
             mv = marca_padrao(v.get("marca", ""))
             if mv: marcas.setdefault(sem_acento(mv), mv)
     for r in reversed(historico_visivel(e)):
         for it in r.get("itens", []):
-            if sem_acento(it["nome"]) != sem_acento(nome_padrao(nome)) and \
-                    sem_acento(item_marca_da_nota(it["nome"])[0]) != sem_acento(nome_padrao(nome)):
+            if not casa(it):
                 continue
-            m = marca_do_item(it) or item_marca_da_nota(it["nome"])[1]
+            m = marca_do_item(it) or item_marca_da_nota(
+                it.get("descricaoNota") or it["nome"])[1]
             if m: marcas.setdefault(sem_acento(m), m)
     return list(marcas.values())
-def definir_marca_preferida(e, nome, marca):
+def definir_marca_preferida(e, nome, marca, sabor=""):
     m = marca_padrao(marca); achou = False
-    for arr in (e.get("itens", []), e.get("estoque", []), e.get("faltas", [])):
-        for i in arr:
-            if not i.get("excluido") and sem_acento(i["nome"]) == sem_acento(nome_padrao(nome)):
+    alvo = tipo_produto(nome, m, sabor)
+    for chave in ("itens", "estoque", "faltas"):
+        for i in e.get(chave, []):
+            if i.get("excluido"):
+                continue
+            # estoque e recipiente do tipo; lista/falta respeitam sabor
+            if chave == "estoque":
+                casa = mesmo_produto(i, {"nome": nome, "marca": m},
+                                     estoque=True)
+            else:
+                t = tipo_produto(i.get("nome", ""), marca_preferida(i),
+                                 i.get("sabor", ""))
+                casa = t["tipo"] == alvo["tipo"] and (
+                    not alvo["sabor"] or
+                    sem_acento(t["sabor"]) == sem_acento(alvo["sabor"]))
+            if casa:
                 i["marcaPreferida"] = m
                 i["atualizadoEm"] = int(time.time()*1000); achou = True
     return achou
@@ -515,6 +813,83 @@ def _assinatura(i):
 def _intocado(i):
     return (i.get("status")=="pendente" and not i.get("precoCentavos")
             and not i.get("infiltrado") and not i.get("porPeso"))
+def _mesmo_tipo_sabor(a, b, sabor_b=""):
+    if sabor_b and isinstance(b, str):
+        b = {"nome": b, "sabor": sabor_b}
+    ra, rb = _registro_produto(a), _registro_produto(b)
+    return bool(ra["tipo"]) and ra["tipo"] == rb["tipo"] and \
+        sem_acento(ra["sabor"]) == sem_acento(rb["sabor"])
+def _mesmo_tipo(a, b):
+    """Tipo igual; sabor do alvo vazio casa qualquer sabor (consulta
+    de preco sem sabor), sabor informado separa a variante."""
+    ra, rb = _registro_produto(a), _registro_produto(b)
+    return bool(ra["tipo"]) and ra["tipo"] == rb["tipo"] and (
+        not rb["sabor"] or sem_acento(ra["sabor"]) == sem_acento(rb["sabor"]))
+def _achar_mesmo_produto(itens, nome, marca="", sabor="", tamanho="",
+                         ean=""):
+    """Mesmo produto estrito primeiro; item do mesmo tipo+sabor ainda
+    sem tamanho recebe o tamanho novo em vez de duplicar."""
+    alvo = {"nome": nome, "marcaPreferida": marca, "sabor": sabor,
+            "tamanhoEmbalagem": tamanho, "codigoBarras": ean}
+    cands = [i for i in itens if not i.get("excluido")
+             and _mesmo_tipo_sabor(i, alvo)]
+    for i in cands:
+        if mesmo_produto(i, alvo):
+            return i
+    if tamanho:
+        for i in cands:
+            if not i.get("tamanhoEmbalagem"):
+                return i
+    return None
+def _nome_display_preferido(a, b):
+    """Oleo de soja/Macarrao parafuso (subtipo dela) vence o nome
+    base quando o mesmo tipo aparece dos dois jeitos."""
+    na = tipo_produto(a.get("nome", ""), marca_do_item(a) or marca_preferida(a),
+                      a.get("sabor", ""))["nome"] if isinstance(a, dict) else str(a)
+    nb = tipo_produto(b.get("nome", ""), marca_do_item(b) or marca_preferida(b),
+                      b.get("sabor", ""))["nome"] if isinstance(b, dict) else str(b)
+    return nb if len(sem_acento(nb).split(" ")) > len(sem_acento(na).split(" ")) else na
+def _dedup_lista_falta(e, chave, agora):
+    """Duplicado do mesmo produto (tipo+sabor+tamanho, qualquer
+    marca) junta sem dobrar: vence a copia mais nova (empate: maior
+    qtd), EAN/tamanho/marca/sabor preservados, outra vira lapide.
+    Lapide mais nova nao ressuscita: copia ativa antiga do mesmo
+    produto que volta numa fusao vira lapide de novo (readicionado
+    depois da exclusao tem carimbo maior e fica)."""
+    mudados = 0; vistos = []
+    lapides = [i for i in e.get(chave, []) if i.get("excluido")]
+    for i in e.get(chave, []):
+        if i.get("excluido"):
+            continue
+        if any(lap.get("atualizadoEm", 0) > i.get("atualizadoEm", 0)
+               and mesmo_produto(lap, i)
+               and not lap.get("automatica")
+               for lap in lapides):
+            i["excluido"] = True; mudados += 1
+    for i in e.get(chave, []):
+        if i.get("excluido"):
+            continue
+        alvo = next((x for x in vistos if mesmo_produto(x, i)), None)
+        if alvo is None:
+            vistos.append(i); continue
+        vencedora, perdedora = (i, alvo) if i.get("atualizadoEm", 0) > \
+            alvo.get("atualizadoEm", 0) else (alvo, i)
+        if vencedora.get("atualizadoEm", 0) == perdedora.get("atualizadoEm", 0):
+            vencedora["qtd"] = max(vencedora.get("qtd", 1),
+                                   perdedora.get("qtd", 1))
+        vencedora["nome"] = _nome_display_preferido(vencedora, perdedora)
+        for campo in ("codigoBarras", "tamanhoEmbalagem", "sabor",
+                      "marcaPreferida", "marca", "categoria"):
+            if not vencedora.get(campo) and perdedora.get(campo):
+                vencedora[campo] = perdedora[campo]
+        vencedora["atualizadoEm"] = max(vencedora.get("atualizadoEm", 0),
+                                        perdedora.get("atualizadoEm", 0), agora)
+        perdedora["excluido"] = True
+        perdedora["atualizadoEm"] = vencedora["atualizadoEm"]
+        if vencedora is i:
+            vistos[vistos.index(alvo)] = i
+        mudados += 1
+    return mudados
 def deduplicar(e):
     """Remove copias duplicadas da semente da lista-base (bug v1.1). Espelha Estado.deduplicar()."""
     # fantasma de fonetica (15/12/2026): "Olhos de soja" voltou pra
@@ -548,25 +923,43 @@ def deduplicar(e):
         if len(g) < 2: continue
         intocados = sorted([i for i in g if _intocado(i)], key=lambda i:i.get("atualizadoEm",0))
         manter = 0 if any(not _intocado(i) for i in g) else 1
+        # lapide de dedup herda o carimbo do vencedor: com carimbo
+        # "agora" ela mataria o vencedor na passada lapide x ativo
+        vencedor = next((i for i in g if not _intocado(i)),
+                        intocados[0] if intocados else None)
         for i in intocados[manter:]:
-            i["excluido"] = True; i["atualizadoEm"] = agora; removidos += 1
-    alterados = {sem_acento(i["nome"]) for i in e.get("itens",[])
-                 if not i.get("excluido") and not _intocado(i)}
+            i["excluido"] = True
+            if vencedor is not None:
+                i["atualizadoEm"] = vencedor.get("atualizadoEm", 0)
+            removidos += 1
+    alterados = {}
+    for i in e.get("itens",[]):
+        if not i.get("excluido") and not _intocado(i):
+            nome_alt = sem_acento(i["nome"])
+            alterados[nome_alt] = max(alterados.get(nome_alt, 0),
+                                      i.get("atualizadoEm", 0))
     for i in e.get("itens",[]):
         if i.get("excluido") or not _intocado(i) or i.get("totalCentavos") is None: continue
-        if _assinatura(i) in base and sem_acento(i["nome"]) in nomes_base & alterados:
-            i["excluido"] = True; i["atualizadoEm"] = agora; removidos += 1
-    vistas = {}
-    for f in e.get("faltas",[]):
-        if f.get("excluido"): continue
-        chave = sem_acento(f.get("nome") or "")
-        if chave in vistas:
-            sai = max(vistas[chave], f, key=lambda x:x.get("atualizadoEm",0))
-            vistas[chave] = min(vistas[chave], f, key=lambda x:x.get("atualizadoEm",0))
-            sai["excluido"] = True; sai["atualizadoEm"] = agora; removidos += 1
-        else: vistas[chave] = f
+        if _assinatura(i) in base and sem_acento(i["nome"]) in nomes_base & alterados.keys():
+            i["excluido"] = True
+            i["atualizadoEm"] = alterados[sem_acento(i["nome"])]
+            removidos += 1
+    removidos += _dedup_lista_falta(e, "faltas", agora)
     removidos += reconciliar_faltas_estoque(e)
     return removidos
+def _organizar_estado(e):
+    """Organizacao/dedup completa. Roda na leitura E depois de
+    qualquer fusao/sync, antes de gravar ou exibir: fusao com copia
+    antiga do servidor ressuscitava duplicado exato e lapide
+    (17/12/2026, estoque imprimia Acucar/Fuba/Macarrao/Oleo 2x)."""
+    mudados = deduplicar(e)
+    mudados = garantir_marcas_base(e) or mudados
+    mudados = garantir_tipos(e) or mudados
+    mudados = garantir_descontos(e) or mudados
+    mudados = garantir_marcas_notas(e) or mudados
+    mudados = garantir_tamanhos(e) or mudados
+    mudados = garantir_papel_rolos(e) or mudados
+    return mudados
 def ler():
     c = config()
     if c:
@@ -575,14 +968,7 @@ def ler():
         with urllib.request.urlopen(req, timeout=20) as r: e = json.loads(r.read() or b"{}")
     elif os.path.exists(LOCAL): e = json.load(open(LOCAL))
     else: return {"versao":1,"atualizadoEm":0,"limiteCentavos":30000,"itens":[],"historico":[],"referencias":{}}
-    mudados = deduplicar(e)
-    mudados = garantir_marcas_base(e) or mudados
-    mudados = garantir_tipos(e) or mudados
-    mudados = garantir_descontos(e) or mudados
-    mudados = garantir_marcas_notas(e) or mudados
-    mudados = garantir_tamanhos(e) or mudados
-    mudados = garantir_papel_rolos(e) or mudados
-    if mudados: gravar(e)
+    if _organizar_estado(e): gravar(e)
     return e
 def _proteger_completar(estado, remoto):
     """Uniao do completar do QR: desconto discriminado, codigo/descricao
@@ -590,15 +976,31 @@ def _proteger_completar(estado, remoto):
     apagados por uma gravacao baseada em leitura antiga (15/12/2026).
     So mexe em compra presente nos dois lados (nao ressuscita excluida)."""
     if not remoto: return estado
-    # estoque: versao mais nova por nome vence (lapide da limpeza nao
-    # ressuscita por gravacao baseada em leitura antiga)
-    def chave_est(i):
-        n = sem_acento(i.get("nome", ""))
-        return {"atum solido": "atum", "tempero sazon": "tempero"}.get(n, n)
-    est_remoto = {chave_est(i): i for i in remoto.get("estoque", [])}
-    est_local = {chave_est(i): i for i in estado.get("estoque", [])}
-    for chave, ir in est_remoto.items():
-        il = est_local.get(chave)
+    # estoque: casa por id, depois nome+sabor exatos, so depois pelo
+    # tipo. Casar so pelo tipo fundia o duplicado remoto antigo na
+    # lapide local e ressuscitava o item ao lado do recipiente
+    # (Acucar + Acucar refinado ativos, 17/12/2026). Lapide remota
+    # sem par exato entra como lapide separada: nao mata o recipiente
+    # do tipo (lapide de sabor nao apaga o Suco em po inteiro).
+    for ir in remoto.get("estoque", []):
+        locais = estado.get("estoque", [])
+        il = next((x for x in locais if ir.get("id")
+                   and x.get("id") == ir["id"]), None)
+        if il is None:
+            il = next((x for x in locais
+                       if mesmo_produto(x, ir, estoque=True)
+                       and sem_acento(x.get("nome", ""))
+                           == sem_acento(ir.get("nome", ""))
+                       and sem_acento(_sabor_item_estoque(x))
+                           == sem_acento(_sabor_item_estoque(ir))), None)
+        if il is None and not ir.get("excluido"):
+            il = next((x for x in locais if not x.get("excluido")
+                       and mesmo_produto(x, ir, estoque=True)), None)
+            if il is None:
+                # so lapide do tipo: funde nela (lapide mais nova
+                # nao ressuscita; readicionado mais novo revive)
+                il = next((x for x in locais
+                           if mesmo_produto(x, ir, estoque=True)), None)
         if il is None:
             estado.setdefault("estoque", []).append(ir)
         else:
@@ -658,8 +1060,7 @@ def _proteger_completar(estado, remoto):
             for cand in r.get("itens", []):
                 mesmo_codigo = bool(iv.get("codigoNota")) and \
                     iv["codigoNota"] == cand.get("codigoNota")
-                mesmo_nome = sem_acento(cand.get("nome", "")) == \
-                    sem_acento(iv.get("nome", "")) and \
+                mesmo_nome = _mesmo_tipo_sabor(cand, iv) and \
                     cand.get("qtd", 1) == iv.get("qtd", 1)
                 mesmo_item = mesmo_nome and \
                     cand.get("totalCentavos") == iv.get("totalCentavos")
@@ -677,6 +1078,9 @@ def _proteger_completar(estado, remoto):
                           "marcaPreferida", "unidade", "tamanhoEmbalagem"):
                 if not ir.get(campo) and iv.get(campo):
                     ir[campo] = iv[campo]
+    # fusao terminou: organizar/dedup ANTES de gravar/exibir, senao
+    # o duplicado/lapide que a copia antiga trouxe volta pra tela
+    _organizar_estado(estado)
     return estado
 def gravar(estado):
     estado["atualizadoEm"] = int(time.time()*1000); c = config()
@@ -689,11 +1093,15 @@ def gravar(estado):
                 _proteger_completar(estado, json.loads(r.read() or b"{}"))
         except Exception:
             pass  # sem leitura do servidor, grava como antes
+        _organizar_estado(estado)
+        estado["atualizadoEm"] = int(time.time()*1000)
         req = urllib.request.Request(c["endpoint"] + "/estado", method="PUT",
             data=json.dumps(estado).encode(),
             headers={"Authorization":"Bearer "+c["token"],"Content-Type":"application/json","User-Agent":"AnotaAiMuse/1.4 (Muse CLI)"})
         with urllib.request.urlopen(req, timeout=20) as r: assert r.status < 300
     else:
+        _organizar_estado(estado)
+        estado["atualizadoEm"] = int(time.time()*1000)
         json.dump(estado, open(LOCAL,"w"), ensure_ascii=False, indent=1)
 def subtotal(i):
     if i.get("porPeso"): return round(i.get("precoKgCentavos",0)*i.get("pesoGramas",0)/1000)
@@ -766,7 +1174,9 @@ def garantir_descontos(e):
             for it in r.get("itens", []):
                 if not item_por_peso(it) and preco_pago_unit(it) > 0:
                     gravar_referencia(e, it["nome"], marca_do_item(it),
-                                      preco_pago_unit(it))
+                                      preco_pago_unit(it),
+                                      tamanho_item(it)[3],
+                                      it.get("sabor", ""))
     return mudados
 # Codigos de barras (EAN) lidos do cupom impresso de novembro/2026 que a
 # Su mandou foto (16/12/2026), por codigo interno da nota (codigoNota).
@@ -823,22 +1233,30 @@ def garantir_marcas_notas(e):
             for campo in ("tamanhoEmbalagem", "codigoBarras"):
                 if fonte.get(campo) and not it.get(campo):
                     it[campo] = fonte[campo]; mudados += 1
-    # estoque/lista/falta: marca/tamanho/codigo pelo historico
-    por_nome_marca = {}
+    # estoque/lista/falta: marca/tamanho/codigo pelo historico,
+    # pela regra unica (tipo+sabor+marca; EAN so na marca certa)
+    por_tipo_marca = {}
     for r in sorted(historico_visivel(e), key=lambda x: x.get("data", 0)):
         for it in r.get("itens", []):
-            chave = (sem_acento(nome_exibicao(it)), sem_acento(marca_exibicao(it)))
-            fonte = por_nome_marca.setdefault(chave, {})
+            t = tipo_produto(nome_exibicao(it), marca_exibicao(it),
+                             it.get("sabor", ""))
+            if t["sabor"] and not it.get("sabor"):
+                it["sabor"] = t["sabor"]; mudados += 1
+            chave = (t["tipo"], sem_acento(t["sabor"]),
+                     sem_acento(marca_exibicao(it)))
+            fonte = por_tipo_marca.setdefault(chave, {})
             for campo in ("tamanhoEmbalagem", "codigoBarras", "codigoNota"):
                 if it.get(campo): fonte[campo] = it[campo]
             if marca_exibicao(it): fonte["marca"] = marca_exibicao(it)
-    for arr in (e.get("itens", []), e.get("faltas", []), e.get("estoque", [])):
-        for i in arr:
+    for chave_arr in ("itens", "faltas", "estoque"):
+        for i in e.get(chave_arr, []):
             if i.get("excluido"): continue
             marca_i = marca_preferida(i) or marca_do_item(i)
-            fonte = por_nome_marca.get(
-                (sem_acento(i.get("nome", "")), sem_acento(marca_i))) or \
-                por_nome_marca.get((sem_acento(i.get("nome", "")), ""), {})
+            sabor_i = "" if chave_arr == "estoque" else i.get("sabor", "")
+            t = tipo_produto(i.get("nome", ""), marca_i, sabor_i)
+            fonte = por_tipo_marca.get(
+                (t["tipo"], sem_acento(t["sabor"]), sem_acento(marca_i))) or \
+                por_tipo_marca.get((t["tipo"], sem_acento(t["sabor"]), ""), {})
             if fonte.get("marca") and not marca_i:
                 i["marcaPreferida"] = fonte["marca"]; mudados += 1
             for campo in ("tamanhoEmbalagem", "codigoBarras", "codigoNota"):
@@ -847,9 +1265,9 @@ def garantir_marcas_notas(e):
     return mudados
 
 def eh_papel_higienico(nome):
-    return sem_acento(nome or "") == "papel higienico"
+    return tipo_produto(nome)["tipo"] == "papel higienico"
 def eh_papel_toalha(nome):
-    return sem_acento(nome or "") == "papel toalha"
+    return tipo_produto(nome)["tipo"] == "papel toalha"
 def rolos_por_pacote(i):
     """Rolos no pacote fechado: campo gravado ou tamanho c/12, 2 rolos."""
     if not i: return 0
@@ -900,149 +1318,421 @@ def garantir_papel_rolos(e):
     mudados += garantir_auditoria_estoque(e)
     mudados += garantir_organizacao(e)
     return mudados
-def garantir_organizacao(e):
-    """Reorganizacao v2 (Su 17/12/2026: remendo em cima de remendo):
-    nome canonico unico lista/estoque/falta, meta/minimo coerentes,
-    variante zerada nao polui quando outra tem, EAN da marca certa.
-    Nao inventa quantidade: so arruma o que ja existe. Espelha Estado."""
-    mudados=0; agora=int(time.time()*1000)
-    canon={"atum solido":"Atum","tempero sazon":"Tempero","requeijao cremoso":"Requeijão",
-      "tang limao":"Suco em pó","suco de guarana":"Suco em pó",
-      "suco baunilha e limao":"Suco em pó","suco de maracuja":"Suco em pó",
-      "suco de uva":"Suco em pó","suco tang limao":"Suco em pó",
-      "suco tang guarana":"Suco em pó","suco tang uva":"Suco em pó"}
-    # lapide nao guarda quantidade (senao ressurreicao soma/infla:
-    # tempero 2 + lapide 10 = 12); sabores do suco sao a excecao,
-    # a restauracao deles le o tem da lapide
-    sabores_lapide={"suco baunilha e limao","suco de maracuja",
-      "suco tang limao","suco tang guarana","suco tang uva"}
-    for i in e.get("estoque",[]):
-        if not i.get("excluido"): continue
-        if sem_acento(i.get("nome","")) in sabores_lapide: continue
-        for v in variantes_estoque(i):
-            if v.get("tem",0):
-                v["tem"]=0; v["atualizadoEm"]=agora; mudados+=1
-        if i.get("tem",0): i["tem"]=0; mudados+=1
-    for chave in ("itens","faltas","estoque"):
-        for i in e.get(chave,[]):
-            if i.get("excluido"): continue
-            n=sem_acento(i.get("nome",""))
-            if n in canon:
-                sabor=sabor_suco_em_po(i.get("nome",""))
-                i["nome"]=canon[n]
-                if sabor: i["sabor"]=sabor
-                i["atualizadoEm"]=agora; mudados+=1
-    for i in e.get("estoque",[]):
-        if i.get("excluido"): continue
-        n=sem_acento(i.get("nome",""))
-        if n=="cafe" and i.get("meta",0)<=0:
-            i["meta"]=1; i["minimo"]=0; i["atualizadoEm"]=agora; mudados+=1
-        if n=="sabonete" and i.get("meta",0)<6:
-            i["meta"]=6; i["minimo"]=max(1,i.get("minimo",0))
-            i["atualizadoEm"]=agora; mudados+=1
-        if n=="papel toalha" and i.get("minimo",0)<1:
-            i["minimo"]=1; i["atualizadoEm"]=agora; mudados+=1
-        if n=="molho de tomate" and i.get("minimo",0)<minimo_padrao(i.get("meta",0)):
-            i["minimo"]=minimo_padrao(i.get("meta",0))
-            i["atualizadoEm"]=agora; mudados+=1
-        vs=[v for v in variantes_estoque(i) if not v.get("excluido")]
-        if any(v.get("tem",0)>0 for v in vs):
-            for v in vs:
-                if v.get("tem",0)<=0 and not v.get("sabor"):
-                    v["excluido"]=True; v["atualizadoEm"]=agora; mudados+=1
-            _sincronizar_tem(i)
-    # EAN tem que ser da marca do item (cafe Melitta c/ EAN Caboclo)
-    ean_marca={}
-    for i in e.get("estoque",[]):
-        for v in variantes_estoque(i):
-            if v.get("codigoBarras"):
-                ean_marca[(sem_acento(i.get("nome","")),
-                    sem_acento(marca_padrao(v.get("marca",""))),
-                    sem_acento(v.get("sabor","")))]=v["codigoBarras"]
-    for chave in ("itens","faltas"):
-        for i in e.get(chave,[]):
-            if i.get("excluido"): continue
-            certo=ean_marca.get((sem_acento(i.get("nome","")),
-                sem_acento(marca_preferida(i)),sem_acento(i.get("sabor","")))) \
-                or (ean_marca.get((sem_acento(i.get("nome","")),
-                sem_acento(marca_preferida(i)),"")) if not i.get("sabor") else None)
-            if certo and i.get("codigoBarras")!=certo:
-                i["codigoBarras"]=certo; i["atualizadoEm"]=agora; mudados+=1
-    for r in e.get("historico",[]):
-        for campo in ("mercado","local"):
-            if sem_acento(r.get(campo,""))=="ulisses alves domingues e cia" \
-               and r.get(campo)!="Ulisses Alves Domingues E Cia":
-                r[campo]="Ulisses Alves Domingues E Cia"; mudados+=1
-    # duplicado de nome canonico (Atum x Atum solido): junta sem dobrar
-    vistos={}
-    for i in e.get("estoque",[]):
-        if i.get("excluido"): continue
-        chave=sem_acento(i.get("nome",""))
-        if chave not in vistos: vistos[chave]=i; continue
-        alvo=vistos[chave]
-        for v in variantes_estoque(i):
-            if v.get("excluido"): continue
-            dest=next((w for w in variantes_estoque(alvo)
-                if not w.get("excluido")
-                and sem_acento(marca_padrao(w.get("marca","")))==sem_acento(marca_padrao(v.get("marca","")))
-                and sem_acento(w.get("sabor",""))==sem_acento(v.get("sabor",""))),None)
-            if dest is None:
-                variantes_estoque(alvo).append(dict(v))
+def _marca_item_estoque(i):
+    if marca_preferida(i):
+        return marca_preferida(i)
+    for v in variantes_estoque(i):
+        if marca_padrao(v.get("marca", "")):
+            return marca_padrao(v["marca"])
+    return ""
+def _sabor_item_estoque(i):
+    """Sabor do item (campo ou nome: Suco limao -> limao; recipiente
+    do tipo Suco em po -> "")."""
+    return tipo_produto(i.get("nome", ""), _marca_item_estoque(i),
+                        i.get("sabor", ""))["sabor"]
+def _chave_edicao_meta(i):
+    """Ordem da edicao de meta/minimo: edicao explicita carimbada
+    (metaAtualizadoEm) vence copia legada sem carimbo (organizar/
+    canonizar carimba atualizadoEm e fazia duplicado velho parecer
+    edicao nova); entre carimbadas, a mais nova; legadas, a de
+    atualizadoEm maior; empate, meta/minimo maior (nao encolhe)."""
+    carimbo = i.get("metaAtualizadoEm") or 0
+    return (1 if carimbo else 0, carimbo or i.get("atualizadoEm", 0),
+            i.get("meta", 0) or 0, i.get("minimo", 0) or 0)
+def _meta_minimo_grupo(membros):
+    """Meta/minimo ao juntar itens do mesmo tipo. Pelo GRUPO
+    inteiro, nao par a par. Recipiente do tipo (sem sabor) manda:
+    vale a edicao explicita MAIS NOVA dele (baixar a meta tambem
+    vence copia antiga maior), e sabor/lapide de sabor com o
+    MESMO id do recipiente nunca apaga o recipiente (17/12/2026:
+    Suco em po meta6/15 virava 9/6 somando meta3 dos sabores,
+    porque canonizar carimbava o duplicado de sabor como mais
+    novo e o colapso por id descartava o recipiente). Lapide nao
+    conta meta havendo ativo. So sabores separados = soma dos
+    sabores distintos (copia mais nova de cada sabor); duplicado
+    do mesmo sabor nao dobra. Retorna (meta, minimo ou
+    None=padrao, virou_recipiente, metaAtualizadoEm ou None,
+    meta_derivada)."""
+    ativos = [i for i in membros if not i.get("excluido")]
+    base = ativos or list(membros)
+    tipos = [i for i in base if not _sabor_item_estoque(i)]
+    sabores = {}
+    for i in base:
+        sabor = _sabor_item_estoque(i)
+        if sabor:
+            sabores.setdefault(sem_acento(sabor), []).append(i)
+    recipiente = bool(tipos) or len(sabores) > 1
+    # recipiente com meta, ou meta zerada em edicao explicita
+    # meta derivada da soma de sabores nao e edicao do recipiente:
+    # recipiente de verdade (mesmo legado) sempre vence ela
+    candidatos = [i for i in tipos
+                  if not i.get("metaDerivada")
+                  and ((i.get("meta", 0) or 0) > 0
+                       or ("meta" in i and i.get("metaAtualizadoEm")))]
+    if candidatos:
+        ordenados = sorted(candidatos, key=_chave_edicao_meta,
+                           reverse=True)
+        vencedor = ordenados[0]
+        minimo = vencedor["minimo"] if "minimo" in vencedor else next(
+            (i["minimo"] for i in ordenados if "minimo" in i), None)
+        return (vencedor.get("meta", 0) or 0, minimo, True,
+                vencedor.get("metaAtualizadoEm") or None, False)
+    if sabores:
+        meta = minimo = 0
+        for grupo_sabor in sabores.values():
+            vencedor = max(grupo_sabor, key=_chave_edicao_meta)
+            meta_sabor = vencedor.get("meta", 0) or 0
+            meta += meta_sabor
+            minimo += vencedor["minimo"] if "minimo" in vencedor \
+                else minimo_padrao(meta_sabor)
+        # soma de sabores = meta derivada, sem carimbo de edicao
+        return meta, minimo, recipiente, None, True
+    derivadas = [i for i in tipos if i.get("metaDerivada")
+                 and (i.get("meta", 0) or 0) > 0]
+    if derivadas:
+        vencedor = max(derivadas, key=_chave_edicao_meta)
+        return (vencedor["meta"],
+                vencedor["minimo"] if "minimo" in vencedor else None,
+                recipiente, None, True)
+    com_minimo = [i for i in tipos if "minimo" in i]
+    if com_minimo:
+        vencedor = max(com_minimo, key=_chave_edicao_meta)
+        return 0, vencedor["minimo"], recipiente, \
+            vencedor.get("metaAtualizadoEm") or None, False
+    return 0, None, recipiente, None, False
+def _aplicar_meta_minimo(alvo, a, b):
+    meta, minimo, recipiente, carimbo, derivada = \
+        _meta_minimo_grupo([a, b])
+    alvo["meta"] = meta
+    if minimo is None:
+        alvo.pop("minimo", None)
+    else:
+        alvo["minimo"] = minimo
+    if carimbo:
+        alvo["metaAtualizadoEm"] = carimbo
+    else:
+        alvo.pop("metaAtualizadoEm", None)
+    if derivada:
+        alvo["metaDerivada"] = True
+    else:
+        alvo.pop("metaDerivada", None)
+    if recipiente:
+        alvo.pop("sabor", None)
+def _canonizar_item(i):
+    """Nome/sabor/marca/tamanho do item pela regra unica, sem apagar
+    subtipo de exibicao (Oleo de soja continua Oleo de soja)."""
+    marca = marca_preferida(i) or marca_do_item(i)
+    t = tipo_produto(i.get("nome", ""), marca, i.get("sabor", ""),
+                     i.get("tamanhoEmbalagem", ""))
+    mudados = 0
+    if t["nome"] and i.get("nome") != t["nome"]:
+        i["nome"] = t["nome"]; mudados += 1
+    if t["sabor"] and not i.get("sabor"):
+        i["sabor"] = t["sabor"]; mudados += 1
+    if t["marca"] and not marca_preferida(i):
+        i["marcaPreferida"] = t["marca"]; mudados += 1
+    if t["tamanho_rotulo"] and not i.get("tamanhoEmbalagem"):
+        i["tamanhoEmbalagem"] = t["tamanho_rotulo"]; mudados += 1
+    if mudados:
+        i["atualizadoEm"] = int(time.time()*1000)
+    return mudados
+def _variante_duplicada(alvo, v, origem):
+    """Variante do alvo que e a mesma da origem duplicada: marca/
+    sabor vazios identificam depois, EAN/tamanho diferentes separam
+    (marca nova ou tamanho novo vira variante nova, sem item novo)."""
+    marca_v = marca_padrao(v.get("marca", "")) or marca_preferida(origem)
+    sabor_v = v.get("sabor", "") or origem.get("sabor", "") or tipo_produto(
+        origem.get("nome", ""), marca_v).get("sabor", "")
+    ativas = [w for w in variantes_estoque(alvo) if not w.get("excluido")]
+    ean_v = v.get("codigoBarras") or ""
+    if not ean_v and origem.get("codigoBarras") and (
+            sem_acento(marca_v) == sem_acento(marca_preferida(origem))
+            or len([x for x in variantes_estoque(origem)
+                    if not x.get("excluido")]) == 1):
+        ean_v = origem["codigoBarras"]
+    tam_v = v.get("tamanhoEmbalagem") or ""
+    if not tam_v and origem.get("tamanhoEmbalagem") and (
+            sem_acento(marca_v) == sem_acento(marca_preferida(origem))
+            or len([x for x in variantes_estoque(origem)
+                    if not x.get("excluido")]) == 1):
+        tam_v = origem["tamanhoEmbalagem"]
+    melhor, melhor_pontos = None, -1
+    for w in ativas:
+        marca_w = marca_padrao(w.get("marca", ""))
+        if marca_v and marca_w and sem_acento(marca_v) != sem_acento(marca_w):
+            continue
+        sabor_w = w.get("sabor", "")
+        if sabor_v and sabor_w and sem_acento(sabor_v) != sem_acento(sabor_w):
+            continue
+        if not sabor_v and sabor_w:
+            continue
+        ean_w = w.get("codigoBarras") or ""
+        if ean_v and ean_w and re.sub(r"\D", "", ean_v) != re.sub(r"\D", "", ean_w):
+            continue
+        tam_w = tamanho_embalagem(w.get("tamanhoEmbalagem", ""))
+        tam_o = tamanho_embalagem(tam_v)
+        if tam_w[0] and tam_o[0] and not mesmo_tamanho(tam_w, tam_o):
+            continue
+        pontos = (4 if ean_v and ean_w else 0) + \
+            (2 if marca_v and marca_w else 0) + \
+            (2 if sabor_v and sabor_w else 0) + \
+            (1 if tam_w[0] and tam_o[0] else 0)
+        if pontos > melhor_pontos:
+            melhor, melhor_pontos = w, pontos
+    return melhor, marca_v, sabor_v, ean_v, tam_v
+def _fundir_variante_duplicada(dest, v, marca_v, sabor_v, ean_v, tam_v):
+    """Duplicado sem dobrar e sem inflar: copia mais nova vence
+    (uva usada 2 nao volta a 3 pela copia velha); empate vale o
+    maior. Lapide zerada pela organizacao nunca apaga o que tem."""
+    if v.get("lapideZerada") and not v.get("tem", 0):
+        pass
+    elif v.get("atualizadoEm", 0) > dest.get("atualizadoEm", 0):
+        dest["tem"] = max(0, v.get("tem", 0))
+        if v.get("pesoGramas") or not dest["tem"]:
+            dest["pesoGramas"] = max(0, v.get("pesoGramas", 0))
+    elif v.get("atualizadoEm", 0) == dest.get("atualizadoEm", 0):
+        dest["tem"] = max(dest.get("tem", 0), v.get("tem", 0))
+        dest["pesoGramas"] = max(dest.get("pesoGramas", 0),
+                                 v.get("pesoGramas", 0))
+    if marca_v and not marca_padrao(dest.get("marca", "")):
+        dest["marca"] = marca_v
+    if sabor_v and not dest.get("sabor"):
+        dest["sabor"] = sabor_v
+    if ean_v and not dest.get("codigoBarras"):
+        dest["codigoBarras"] = ean_v
+    if tam_v and not dest.get("tamanhoEmbalagem"):
+        dest["tamanhoEmbalagem"] = tam_v
+    dest.pop("lapideZerada", None)
+    dest["excluido"] = False
+    dest["atualizadoEm"] = max(dest.get("atualizadoEm", 0),
+                               v.get("atualizadoEm", 0),
+                               int(time.time()*1000))
+def _fundir_estoque_duplicado(alvo, origem, agora):
+    for v in variantes_estoque(origem):
+        if v.get("excluido"):
+            continue
+        dest, marca_v, sabor_v, ean_v, tam_v = _variante_duplicada(
+            alvo, v, origem)
+        if dest is None:
+            nova = dict(v)
+            nova["marca"] = marca_v
+            if sabor_v: nova["sabor"] = sabor_v
+            if ean_v: nova["codigoBarras"] = ean_v
+            if tam_v: nova["tamanhoEmbalagem"] = tam_v
+            nova.pop("lapideZerada", None)
+            variantes_estoque(alvo).append(nova)
+        else:
+            _fundir_variante_duplicada(dest, v, marca_v, sabor_v,
+                                       ean_v, tam_v)
+    alvo["nome"] = _nome_display_preferido(alvo, origem)
+    _aplicar_meta_minimo(alvo, alvo, origem)
+    if not marca_preferida(alvo) and marca_preferida(origem):
+        alvo["marcaPreferida"] = marca_preferida(origem)
+    for campo in ("categoria", "unidadeEstoque", "unidadesPorPacote",
+                  "codigoBarras", "tamanhoEmbalagem", "codigoNota"):
+        if not alvo.get(campo) and origem.get(campo):
+            alvo[campo] = origem[campo]
+    alvo["porPeso"] = bool(alvo.get("porPeso") or origem.get("porPeso")
+                           or peso_total_estoque(alvo))
+    _sincronizar_tem(alvo)
+    alvo["atualizadoEm"] = max(alvo.get("atualizadoEm", 0),
+                               origem.get("atualizadoEm", 0), agora)
+    origem["excluido"] = True; origem["tem"] = 0
+    for v in variantes_estoque(origem):
+        v["tem"] = 0; v["lapideZerada"] = True; v["atualizadoEm"] = agora
+    origem["atualizadoEm"] = agora
+    return 1
+def _dedup_estoque(e, agora):
+    """Estoque duplicado do mesmo tipo (Atum x Atum solido, Suco
+    limao solto x Suco em po) junta num recipiente so, variantes
+    por marca/sabor/tamanho/EAN preservadas, sem dobrar/inflar."""
+    mudados = 0; vistos = []; membros = {}
+    def foto(i):
+        # meta/minimo/sabor originais: alvo muda a cada fusao, a
+        # conta e pelo grupo inteiro (3 sabores somam 9, nao 6)
+        return {campo: i[campo] for campo in
+                ("id", "nome", "sabor", "marcaPreferida", "meta",
+                 "minimo", "atualizadoEm", "metaAtualizadoEm",
+                 "metaDerivada", "excluido") if campo in i}
+    for i in e.get("estoque", []):
+        if i.get("excluido"):
+            continue
+        alvo = next((x for x in vistos
+                     if mesmo_produto(x, i, estoque=True)), None)
+        if alvo is None:
+            vistos.append(i); membros[id(i)] = [foto(i)]
+        else:
+            membros[id(alvo)].append(foto(i))
+            mudados += _fundir_estoque_duplicado(alvo, i, agora)
+            meta, minimo, recipiente, carimbo, derivada = \
+                _meta_minimo_grupo(membros[id(alvo)])
+            alvo["meta"] = meta
+            if minimo is None:
+                alvo.pop("minimo", None)
             else:
-                dest["tem"]=max(dest.get("tem",0),v.get("tem",0))
-                if v.get("codigoBarras") and not dest.get("codigoBarras"):
-                    dest["codigoBarras"]=v["codigoBarras"]
-                dest["atualizadoEm"]=agora
-        if not marca_preferida(alvo) and marca_preferida(i):
-            alvo["marcaPreferida"]=marca_preferida(i)
-        alvo["meta"]=max(alvo.get("meta",0),i.get("meta",0))
-        alvo["minimo"]=max(alvo.get("minimo",0),i.get("minimo",0))
-        _sincronizar_tem(alvo); alvo["atualizadoEm"]=agora
-        i["excluido"]=True; i["tem"]=0; i["atualizadoEm"]=agora; mudados+=1
-    # lista/falta: duplicado canonico junta sem dobrar (sabor separa)
-    for chave_arr in ("itens","faltas"):
-        vistos={}
-        for i in e.get(chave_arr,[]):
-            if i.get("excluido"): continue
-            chave=(sem_acento(i.get("nome","")),sem_acento(i.get("sabor","")),
-                   sem_acento(marca_preferida(i)))
-            if chave not in vistos: vistos[chave]=i; continue
-            alvo=vistos[chave]
-            alvo["qtd"]=max(alvo.get("qtd",1),i.get("qtd",1))
-            if not alvo.get("codigoBarras") and i.get("codigoBarras"):
-                alvo["codigoBarras"]=i["codigoBarras"]
-            alvo["atualizadoEm"]=agora
-            i["excluido"]=True; i["atualizadoEm"]=agora; mudados+=1
+                alvo["minimo"] = minimo
+            if carimbo:
+                alvo["metaAtualizadoEm"] = carimbo
+            else:
+                alvo.pop("metaAtualizadoEm", None)
+            if derivada:
+                alvo["metaDerivada"] = True
+            else:
+                alvo.pop("metaDerivada", None)
+            if recipiente:
+                alvo.pop("sabor", None)
+    return mudados
+def garantir_organizacao(e):
+    """Reorganizacao pela regra unica (Su 17/12/2026): nome/sabor/
+    marca/tamanho canonicos lista/estoque/falta, meta/minimo do
+    tipo, duplicado junta sem dobrar, EAN da marca/sabor certo.
+    Nao inventa quantidade: so arruma o que ja existe."""
+    mudados = 0; agora = int(time.time()*1000)
+    # lapide nao guarda quantidade (ressurreicao inflava tempero);
+    # sabor de suco em po e a excecao (restauracao le o tem dela)
+    for i in e.get("estoque", []):
+        if not i.get("excluido"):
+            continue
+        t = tipo_produto(i.get("nome", ""), _marca_item_estoque(i),
+                         i.get("sabor", ""))
+        if t["tipo"] == "suco em po" and t["sabor"]:
+            continue
+        for v in variantes_estoque(i):
+            if v.get("tem", 0):
+                v["tem"] = 0; v["lapideZerada"] = True
+                v["atualizadoEm"] = agora; mudados += 1
+        if i.get("tem", 0):
+            i["tem"] = 0; mudados += 1
+    for chave in ("itens", "faltas", "estoque"):
+        for i in e.get(chave, []):
+            if not i.get("excluido"):
+                mudados += _canonizar_item(i)
+    # lapide mais nova nao ressuscita: copia ativa antiga do mesmo
+    # tipo que volta numa fusao morre de novo. Lapide de SABOR so
+    # mata o mesmo sabor (nao o recipiente); lapide do TIPO (sem
+    # sabor) mata qualquer sabor antigo dele. Readicionado depois
+    # da exclusao tem carimbo maior e fica.
+    lapides_est = []
+    for x in e.get("estoque", []):
+        if x.get("excluido"):
+            t = tipo_produto(x.get("nome", ""), _marca_item_estoque(x),
+                             x.get("sabor", ""))
+            lapides_est.append((t["tipo"], sem_acento(t["sabor"]),
+                                x.get("atualizadoEm", 0)))
+    for i in e.get("estoque", []):
+        if i.get("excluido"):
+            continue
+        t = tipo_produto(i.get("nome", ""), _marca_item_estoque(i),
+                         i.get("sabor", ""))
+        if any(tipo_lap == t["tipo"] and carimbo > i.get("atualizadoEm", 0)
+               and (not sabor_lap
+                    or sabor_lap == sem_acento(t["sabor"]))
+               for tipo_lap, sabor_lap, carimbo in lapides_est):
+            i["excluido"] = True; i["tem"] = 0
+            for v in variantes_estoque(i):
+                v["tem"] = 0; v["lapideZerada"] = True
+                v["atualizadoEm"] = agora
+            mudados += 1
+    mudados += _dedup_estoque(e, agora)
+    for chave in ("itens", "faltas"):
+        mudados += _dedup_lista_falta(e, chave, agora)
+    for i in e.get("estoque", []):
+        if i.get("excluido"):
+            continue
+        tipo = tipo_produto(i.get("nome", ""), marca_preferida(i))["tipo"]
+        if tipo == "cafe" and i.get("meta", 0) <= 0:
+            i["meta"] = 1; i["minimo"] = 0
+            i["atualizadoEm"] = agora; mudados += 1
+        if tipo == "sabonete" and i.get("meta", 0) < 6:
+            i["meta"] = 6; i["minimo"] = max(1, i.get("minimo", 0))
+            i["atualizadoEm"] = agora; mudados += 1
+        if tipo == "papel toalha" and i.get("minimo", 0) < 1:
+            i["minimo"] = 1; i["atualizadoEm"] = agora; mudados += 1
+        if tipo == "molho de tomate" and \
+                i.get("minimo", 0) < minimo_padrao(i.get("meta", 0)):
+            i["minimo"] = minimo_padrao(i.get("meta", 0))
+            i["atualizadoEm"] = agora; mudados += 1
+        vs = [v for v in variantes_estoque(i) if not v.get("excluido")]
+        if any(v.get("tem", 0) > 0 for v in vs):
+            for v in vs:
+                if v.get("tem", 0) <= 0 and not v.get("sabor"):
+                    v["excluido"] = True; v["atualizadoEm"] = agora
+                    mudados += 1
+            _sincronizar_tem(i)
+    # EAN tem que ser da marca/sabor do item (cafe Melitta c/ EAN Caboclo)
+    ean_marca, dono_ean = {}, {}
+    for i in e.get("estoque", []):
+        if i.get("excluido"):
+            continue
+        tipo = tipo_produto(i.get("nome", ""), marca_preferida(i))["tipo"]
+        for v in variantes_estoque(i):
+            if v.get("codigoBarras") and ean_valido(v["codigoBarras"]):
+                ean_v = re.sub(r"\D", "", v["codigoBarras"])
+                ean_marca[(tipo, sem_acento(v.get("sabor", "")),
+                           sem_acento(marca_padrao(v.get("marca", ""))))] = ean_v
+                dono_ean[ean_v] = (tipo, sem_acento(v.get("sabor", "")),
+                                   sem_acento(marca_padrao(v.get("marca", ""))))
+    for chave in ("itens", "faltas"):
+        for i in e.get(chave, []):
+            if i.get("excluido") or not marca_preferida(i):
+                continue
+            t = tipo_produto(i.get("nome", ""), marca_preferida(i),
+                             i.get("sabor", ""))
+            certo = ean_marca.get((t["tipo"], sem_acento(t["sabor"]),
+                                   sem_acento(marca_preferida(i))))
+            atual_ean = re.sub(r"\D", "", i.get("codigoBarras", "") or "")
+            dono = dono_ean.get(atual_ean)
+            if certo and atual_ean != certo:
+                i["codigoBarras"] = certo
+                i["atualizadoEm"] = agora; mudados += 1
+            elif atual_ean and dono and dono[0] == t["tipo"] and (
+                    (dono[1] and t["sabor"] and
+                     dono[1] != sem_acento(t["sabor"])) or
+                    (dono[2] and dono[2] != sem_acento(marca_preferida(i)))):
+                # EAN e de outra variante (sabor/marca) do mesmo tipo
+                i["codigoBarras"] = ""
+                i["atualizadoEm"] = agora; mudados += 1
+    for r in e.get("historico", []):
+        for campo in ("mercado", "local"):
+            if sem_acento(r.get(campo, "")) == "ulisses alves domingues e cia" \
+               and r.get(campo) != "Ulisses Alves Domingues E Cia":
+                r[campo] = "Ulisses Alves Domingues E Cia"; mudados += 1
     return mudados
 
 
 def _tam_compativel(a, b):
-    x = "".join(c for c in sem_acento(a or "") if c.isdigit())
-    y = "".join(c for c in sem_acento(b or "") if c.isdigit())
-    return not x or not y or x == y
+    """Tamanho da fonte do EAN compativel com o do item: um lado sem
+    tamanho ou mesmo tamanho (500 x 500 g/ml, 12 un x 12 rolos)."""
+    ta, tb = tamanho_embalagem(a or ""), tamanho_embalagem(b or "")
+    return not ta[0] or not tb[0] or mesmo_tamanho(ta, tb)
 def garantir_auditoria_estoque(e):
     """Su 16/12/2026: suco em po colapsado restaura sabores das
-    lapides UMA vez; EAN/tamanho da nota chega no estoque/lista;
-    nomes da lista = nome do estoque. Espelha Estado."""
+    lapides; EAN/tamanho da nota chega no estoque/lista na variante
+    certa; nome da lista = nome do estoque do mesmo tipo."""
     mudados = 0; agora = int(time.time()*1000)
+    for chave in ("itens", "faltas", "estoque"):
+        for i in e.get(chave, []):
+            if not i.get("excluido"):
+                mudados += _canonizar_item(i)
     # marca editada ficou no item e a variante unica sem marca
-    # (papel toalha Kitchen, Su 16/12/2026): marca+EAN vao pra ela
+    # (papel toalha Kitchen, Su 16/12/2026): marca+EAN vao pra ela;
+    # sem marca + com marca preferida = mesmo estoque identificado
+    # depois, junta sem dobrar/inflar
     for i in e.get("estoque", []):
-        if i.get("excluido") or not marca_preferida(i): continue
+        if i.get("excluido") or not marca_preferida(i):
+            continue
         vs = [v for v in variantes_estoque(i) if not v.get("excluido")]
-        # variante sem marca + variante da marca preferida = mesmo
-        # estoque identificado depois: junta sem dobrar (max)
         sem = [v for v in vs if not marca_padrao(v.get("marca", ""))]
         com = [v for v in vs if sem_acento(marca_padrao(v.get("marca", "")))
                == sem_acento(marca_preferida(i))]
         if sem and com:
-            com[0]["tem"] = max(com[0].get("tem", 0),
-                                max(v.get("tem", 0) for v in sem))
             for v in sem:
-                v["excluido"] = True; v["tem"] = 0; v["atualizadoEm"] = agora
-            if not com[0].get("codigoBarras") and i.get("codigoBarras"):
-                com[0]["codigoBarras"] = i["codigoBarras"]
-            com[0]["atualizadoEm"] = agora
+                _fundir_variante_duplicada(
+                    com[0], v, marca_preferida(i), v.get("sabor", ""),
+                    v.get("codigoBarras") or i.get("codigoBarras", ""),
+                    v.get("tamanhoEmbalagem", ""))
+                v["excluido"] = True; v["tem"] = 0
+                v["lapideZerada"] = True; v["atualizadoEm"] = agora
             _sincronizar_tem(i); i["atualizadoEm"] = agora; mudados += 1
             continue
         if len(vs) == 1 and not marca_padrao(vs[0].get("marca", "")):
@@ -1051,118 +1741,117 @@ def garantir_auditoria_estoque(e):
                 vs[0]["codigoBarras"] = i["codigoBarras"]
             vs[0]["atualizadoEm"] = agora; i["atualizadoEm"] = agora
             mudados += 1
-    # nome cru da base de EAN junta no item existente como variante
-    for i in e.get("estoque", []):
-        if i.get("excluido"): continue
-        limpo = nome_produto_limpo(i.get("nome", ""), marca_preferida(i))
-        if not limpo or sem_acento(limpo) == sem_acento(i.get("nome", "")):
-            continue
-        alvo = achar_estoque(e, limpo)
-        if alvo is None or alvo is i:
-            i["nome"] = limpo; i["atualizadoEm"] = agora; mudados += 1
-            continue
-        for v in variantes_estoque(i):
-            if v.get("excluido"): continue
-            marca_v = marca_padrao(v.get("marca", "")) or marca_preferida(i)
-            sabor_v = v.get("sabor", "") or sabor_suco_em_po(i.get("nome", ""))
-            dest = next((w for w in variantes_estoque(alvo)
-                         if not w.get("excluido")
-                         and sem_acento(marca_padrao(w.get("marca", ""))) == sem_acento(marca_v)
-                         and sem_acento(w.get("sabor", "")) == sem_acento(sabor_v)), None)
-            if dest is None:
-                dest = {"marca": marca_v, "tem": 0, "excluido": False}
-                variantes_estoque(alvo).append(dest)
-            # duplicado de nome (requeijao cremoso, tempero sazon):
-            # e o MESMO estoque com outro nome, nunca dois estoques
-            # somando (tempero inflou 2 -> 12 em 17/12/2026): vale o
-            # maior, sem dobrar
-            dest["tem"] = max(dest.get("tem", 0), v.get("tem", 0))
-            if sabor_v: dest["sabor"] = sabor_v
-            ean_v = v.get("codigoBarras") or i.get("codigoBarras", "")
-            if ean_v and not dest.get("codigoBarras"): dest["codigoBarras"] = ean_v
-            tam_v = v.get("tamanhoEmbalagem") or i.get("tamanhoEmbalagem", "")
-            if tam_v and not dest.get("tamanhoEmbalagem"):
-                dest["tamanhoEmbalagem"] = tam_v
-            dest["atualizadoEm"] = agora
-        _sincronizar_tem(alvo); alvo["atualizadoEm"] = agora
-        i["excluido"] = True; i["tem"] = 0; i["atualizadoEm"] = agora
-        mudados += 1
+    # nome cru da base de EAN / duplicado do mesmo tipo junta no
+    # recipiente existente como variante (marca nova sem item novo)
+    mudados += _dedup_estoque(e, agora)
+    # suco em po: sabor que SUMIU das variantes e colapso; restaura
+    # da lapide do sabor (usado/excluido continua na lista, sem
+    # restaurar por cima de variante que ja existe)
     suco = achar_estoque(e, "Suco em pó")
-    # sem depender da flag: sabor que SUMIU das variantes e colapso
-    # (usado ate zerar/excluido continua na lista); restaura da lapide
     if suco is not None:
-        for nome_lap, marca, sabor in (
-                ("Suco baunilha e limão", "Mid", "baunilha e limão"),
-                ("Suco de maracujá", "Mid", "maracujá"),
-                ("Suco Tang limão", "Tang", "limão"),
-                ("Suco Tang guaraná", "Tang", "guaraná"),
-                ("Suco Tang uva", "Tang", "uva")):
-            if any(sem_acento(v.get("sabor", "")) == sem_acento(sabor)
-                   for v in variantes_estoque(suco)): continue
-            qtd = max([tem_total_estoque(x) for x in e.get("estoque", [])
-                       if x.get("excluido") and sem_acento(x["nome"]) == sem_acento(nome_lap)] or [0])
-            if qtd:
-                variantes_estoque(suco).append(
-                    {"marca": marca, "sabor": sabor, "tem": qtd,
-                     "excluido": False, "atualizadoEm": agora}); mudados += 1
+        lapides = {}
+        for x in e.get("estoque", []):
+            if not x.get("excluido"):
+                continue
+            t = tipo_produto(x.get("nome", ""), _marca_item_estoque(x),
+                             x.get("sabor", ""))
+            if t["tipo"] != "suco em po" or not t["sabor"]:
+                continue
+            qtd = tem_total_estoque(x)
+            if not qtd:
+                continue
+            marca_lap = marca_preferida(x)
+            for v in variantes_estoque(x):
+                if not v.get("excluido") and v.get("tem", 0) and \
+                        marca_padrao(v.get("marca", "")):
+                    marca_lap = marca_padrao(v["marca"])
+            atual = lapides.get(sem_acento(t["sabor"]))
+            if atual is None or qtd > atual[1]:
+                lapides[sem_acento(t["sabor"])] = (marca_lap, qtd, t["sabor"])
+        for sabor_chave, (marca_lap, qtd, sabor) in lapides.items():
+            if any(sem_acento(v.get("sabor", "")) == sabor_chave
+                   for v in variantes_estoque(suco)):
+                continue
+            variantes_estoque(suco).append(
+                {"marca": marca_lap, "sabor": sabor, "tem": qtd,
+                 "excluido": False, "atualizadoEm": agora}); mudados += 1
         for v in variantes_estoque(suco):
-            if not v.get("excluido") and not v.get("sabor") and len(variantes_estoque(suco)) > 2:
-                v["excluido"] = True; v["tem"] = 0; v["atualizadoEm"] = agora; mudados += 1
+            if not v.get("excluido") and not v.get("sabor") and \
+                    not v.get("tem", 0) and len(variantes_estoque(suco)) > 2:
+                v["excluido"] = True; v["atualizadoEm"] = agora; mudados += 1
         suco["saboresRestaurados"] = True; _sincronizar_tem(suco)
         suco["atualizadoEm"] = agora
+    # fonte do historico por tipo+sabor+marca: EAN/tamanho da nota
     fonte = {}
-    canon_fonte = {"macarrao": "macarrao parafuso", "oleo": "oleo de soja",
-                   "acucar": "acucar refinado", "fuba": "fuba mimoso",
-                   "atum solido": "atum", "tempero sazon": "tempero"}
     for r in sorted(historico_visivel(e), key=lambda x: x.get("data", 0)):
         for it in r.get("itens", []):
-            nome_f = sem_acento(it.get("nome", ""))
-            nome_f = canon_fonte.get(nome_f, nome_f)
-            chave = (nome_f, sem_acento(marca_do_item(it)))
+            t = tipo_produto(nome_exibicao(it), marca_exibicao(it),
+                             it.get("sabor", ""))
+            chave = (t["tipo"], sem_acento(t["sabor"]),
+                     sem_acento(marca_exibicao(it)))
             f = fonte.setdefault(chave, ["", "", ""])
             if it.get("codigoBarras"):
                 f[0] = it["codigoBarras"]
                 f[1] = it.get("tamanhoEmbalagem", "")  # tamanho DAQUELE ean
-            if it.get("tamanhoEmbalagem"): f[2] = it["tamanhoEmbalagem"]
-    canon = {"oleo": "Óleo de soja", "sazon nordeste": "Tempero Sazón",
-             "acucar": "Açúcar refinado", "macarrao": "Macarrão parafuso",
-             "fuba": "Fubá mimoso"}
+            if it.get("tamanhoEmbalagem"):
+                f[2] = it["tamanhoEmbalagem"]
     for it in e.get("itens", []):
-        if it.get("excluido"): continue
-        n = sem_acento(it.get("nome", ""))
-        if n in canon and achar_estoque(e, canon[n]) is not None:
-            it["nome"] = canon[n]; it["atualizadoEm"] = agora; mudados += 1
-        if n == "atum" and not marca_preferida(it):
-            est = achar_estoque(e, "Atum sólido")
-            if est is not None and marca_preferida(est):
-                it["marcaPreferida"] = it["marca"] = marca_preferida(est)
+        if it.get("excluido"):
+            continue
+        est = achar_estoque(e, it.get("nome", ""))
+        if est is not None:
+            # nome da lista = nome do estoque do mesmo tipo
+            # (Oleo -> Oleo de soja, Macarrao -> Macarrao parafuso)
+            if it.get("nome") != est.get("nome"):
+                it["nome"] = est["nome"]
                 it["atualizadoEm"] = agora; mudados += 1
-        f = fonte.get((sem_acento(it.get("nome", "")), sem_acento(marca_preferida(it))))
-        if f and f[2] and it.get("tamanhoEmbalagem") != f[2]:
-            it["tamanhoEmbalagem"] = f[2]; it["atualizadoEm"] = agora; mudados += 1
+            if not marca_preferida(it):
+                sabor_it = tipo_produto(it["nome"], "",
+                                        it.get("sabor", ""))["sabor"]
+                var = next((v for v in variantes_estoque(est)
+                            if not v.get("excluido") and sabor_it and
+                            sem_acento(v.get("sabor", "")) ==
+                            sem_acento(sabor_it) and
+                            marca_padrao(v.get("marca", ""))), None)
+                marca_est = marca_padrao(var.get("marca", "")) if var \
+                    else marca_preferida(est)
+                if marca_est:
+                    it["marcaPreferida"] = marca_est
+                    it["atualizadoEm"] = agora; mudados += 1
+        t = tipo_produto(it.get("nome", ""), marca_preferida(it),
+                         it.get("sabor", ""))
+        f = fonte.get((t["tipo"], sem_acento(t["sabor"]),
+                       sem_acento(marca_preferida(it))))
+        if f and f[2] and not it.get("tamanhoEmbalagem"):
+            it["tamanhoEmbalagem"] = f[2]
+            it["atualizadoEm"] = agora; mudados += 1
         if f and f[0] and it.get("codigoBarras") == f[0] and \
                 not _tam_compativel(it.get("tamanhoEmbalagem"), f[1]):
             it["codigoBarras"] = ""; it["atualizadoEm"] = agora; mudados += 1
         if f and f[0] and not it.get("codigoBarras") and \
                 _tam_compativel(it.get("tamanhoEmbalagem"), f[1]):
-            it["codigoBarras"] = f[0]; it["atualizadoEm"] = agora; mudados += 1
+            it["codigoBarras"] = f[0]
+            if f[1] and not it.get("tamanhoEmbalagem"):
+                it["tamanhoEmbalagem"] = f[1]
+            it["atualizadoEm"] = agora; mudados += 1
     for i in e.get("estoque", []):
-        if i.get("excluido"): continue
-        f = fonte.get((sem_acento(i["nome"]), sem_acento(marca_preferida(i))))
-        if f is None:
-            for (nome_f, marca_f), cand in fonte.items():
-                if marca_f == sem_acento(marca_preferida(i)) and \
-                        sem_acento(i["nome"]).startswith(nome_f + " "):
-                    f = cand; break
+        if i.get("excluido"):
+            continue
+        tipo_i = tipo_produto(i.get("nome", ""),
+                              marca_preferida(i))["tipo"]
+        f = fonte.get((tipo_i, "", sem_acento(marca_preferida(i))))
         if f and f[0] and not i.get("codigoBarras") and \
                 _tam_compativel(i.get("tamanhoEmbalagem"), f[1]):
             i["codigoBarras"] = f[0]; i["atualizadoEm"] = agora; mudados += 1
-        if f and f[2] and not i.get("tamanhoEmbalagem") and i.get("unidadeEstoque") != "rolos":
-            i["tamanhoEmbalagem"] = f[2]; i["atualizadoEm"] = agora; mudados += 1
-        # EAN embaixo da SUA marca (print do molho da Su)
+        if f and f[2] and not i.get("tamanhoEmbalagem") and \
+                i.get("unidadeEstoque") != "rolos":
+            i["tamanhoEmbalagem"] = f[2]
+            i["atualizadoEm"] = agora; mudados += 1
+        # EAN embaixo da SUA marca/sabor (print do molho da Su)
         for v in variantes_estoque(i):
-            if v.get("excluido"): continue
-            fv = fonte.get((sem_acento(i["nome"]),
+            if v.get("excluido"):
+                continue
+            fv = fonte.get((tipo_i, sem_acento(v.get("sabor", "")),
                             sem_acento(marca_padrao(v.get("marca", "")))))
             tam_v = v.get("tamanhoEmbalagem") or i.get("tamanhoEmbalagem")
             if fv and fv[0] and not v.get("codigoBarras") and \
@@ -1180,31 +1869,40 @@ def garantir_auditoria_estoque(e):
         if f and f[0] and i.get("codigoBarras") == f[0] and \
                 not _tam_compativel(i.get("tamanhoEmbalagem"), f[1]):
             i["codigoBarras"] = ""; i["atualizadoEm"] = agora; mudados += 1
-    # EAN sincroniza estoque -> lista/falta mesmo item+marca
-    ean_item_marca, ean_unico = {}, {}
+    # EAN sincroniza estoque -> lista/falta mesmo tipo+sabor+marca;
+    # sem marca, so se houver um EAN so pra aquele tipo+sabor
+    ean_tipo_marca, eans_tipo = {}, {}
     for i in e.get("estoque", []):
-        if i.get("excluido"): continue
-        com_ean = []
+        if i.get("excluido"):
+            continue
+        tipo_i = tipo_produto(i.get("nome", ""),
+                              marca_preferida(i))["tipo"]
         for v in variantes_estoque(i):
-            if v.get("excluido"): continue
-            ean_v = re.sub(r"\D", "", v.get("codigoBarras", "") or "")
-            if not ean_v: continue
-            com_ean.append(ean_v)
-            ean_item_marca[(sem_acento(i["nome"]),
-                            sem_acento(marca_padrao(v.get("marca", ""))))] = ean_v
-        if len(com_ean) == 1:
-            ean_unico[sem_acento(i["nome"])] = com_ean[0]
+            if v.get("excluido") or not ean_valido(v.get("codigoBarras")):
+                continue
+            ean_v = re.sub(r"\D", "", v["codigoBarras"])
+            chave = (tipo_i, sem_acento(v.get("sabor", "")))
+            ean_tipo_marca[chave + (sem_acento(
+                marca_padrao(v.get("marca", ""))),)] = ean_v
+            eans_tipo.setdefault(chave, set()).add(ean_v)
     for chave_lista in ("itens", "faltas"):
         for it in e.get(chave_lista, []):
-            if it.get("excluido") or it.get("codigoBarras"): continue
-            ean_novo = ean_item_marca.get(
-                (sem_acento(it.get("nome", "")),
-                 sem_acento(marca_preferida(it))))
-            if not ean_novo and not marca_preferida(it):
-                ean_novo = ean_unico.get(sem_acento(it.get("nome", "")))
-            if ean_novo:
-                it["codigoBarras"] = ean_novo
-                it["atualizadoEm"] = agora; mudados += 1
+            if it.get("excluido"):
+                continue
+            t = tipo_produto(it.get("nome", ""), marca_preferida(it),
+                             it.get("sabor", ""))
+            chave = (t["tipo"], sem_acento(t["sabor"]))
+            ean_novo = ean_tipo_marca.get(
+                chave + (sem_acento(marca_preferida(it)),))
+            if not ean_novo and not marca_preferida(it) and \
+                    len(eans_tipo.get(chave, ())) == 1:
+                ean_novo = next(iter(eans_tipo[chave]))
+            if ean_novo and re.sub(r"\D", "",
+                                   it.get("codigoBarras", "") or "") != ean_novo:
+                # so corrige EAN vazio ou de outra marca do mesmo tipo
+                if not it.get("codigoBarras") or marca_preferida(it):
+                    it["codigoBarras"] = ean_novo
+                    it["atualizadoEm"] = agora; mudados += 1
     return mudados
 def rotulo_estoque(i):
     tem, meta = tem_total_estoque(i), i.get("meta", 0)
@@ -1239,7 +1937,8 @@ def garantir_tamanhos(e):
             for it in r.get("itens", []):
                 if not item_por_peso(it) and preco_pago_unit(it) > 0:
                     gravar_referencia(e, nome_exibicao(it), marca_exibicao(it),
-                                      preco_pago_unit(it), tamanho_item(it)[3])
+                                      preco_pago_unit(it), tamanho_item(it)[3],
+                                      it.get("sabor", ""))
     return mudados
 CATS = [("Limpeza e higiene", r"\b(detergente|sabao|amaciante|papel|sabonete|pasta de dente|desinfetante|alvejante|esponja|shampoo|condicionador|bloco sanitario)\b"),
         ("Frios", r"\b(queijo|mussarela|presunto|manteiga|margarina|requeijao|iogurte|creme de leite|leite condensado|leite|ovo|ovos|frango|carne|peixe|linguica|salsicha|bacon)\b"),
@@ -1264,6 +1963,10 @@ EMOJIS_ITEM = [("papel higienico","🧻"),("papel toalha","🧻"),("pasta de den
   ("chocolate","🍫"),("ovo","🥚"),("frango","🍗"),("carne","🥩"),("presunto","🍖"),
   ("bacon","🥓"),("linguica","🍖"),("salsicha","🍖"),("iogurte","🥛")]
 def emoji_item(nome, categoria=""):
+    t = tipo_produto(nome or "")
+    n = " " + t["tipo"] + " " + sem_acento(t["sabor"]) + " "
+    for chave, emoji in EMOJIS_ITEM:
+        if f" {chave} " in n: return emoji
     n = " " + sem_acento(nome or "") + " "
     for chave, emoji in EMOJIS_ITEM:
         if f" {chave} " in n: return emoji
@@ -1278,13 +1981,14 @@ def garantir_categorias(e):
         for i in arr:
             if i.get("excluido"): continue
             da_lista = next((x for x in e.get("itens", []) if not x.get("excluido")
-                             and sem_acento(x["nome"]) == sem_acento(i["nome"])), None)
+                             and _mesmo_tipo_sabor(x, i)), None)
             certa = da_lista.get("categoria", "Outros") if da_lista else categoria(i["nome"])
             if i.get("categoria") != certa:
                 i["categoria"] = certa; mudados += 1
     return mudados
 def categoria(nome):
-    n = sem_acento(nome)
+    t = tipo_produto(nome or "")
+    n = t["tipo"] + " " + sem_acento(t["sabor"])
     for cat, padrao in CATS:
         if re.search(padrao, n): return cat
     return "Outros"
@@ -1393,16 +2097,21 @@ def cmd_adicionar(textos):
     for texto in textos:
         qtd, nome_bruto = interpretar(texto)
         nome, marca = extrair_marca(nome_bruto)
-        existente = next((i for i in e["itens"] if not i.get("excluido")
-                          and sem_acento(i["nome"]) == sem_acento(nome)), None)
+        t = tipo_produto(nome, marca)
+        nome, sabor, marca = t["nome"], t["sabor"], marca or t["marca"]
+        tam = t["tamanho"][2]
+        existente = _achar_mesmo_produto(e["itens"], nome, marca, sabor, tam)
         if existente:
             existente["qtd"] = qtd; existente["totalCentavos"] = None; existente["status"] = "pendente"
             if marca: existente["marcaPreferida"] = marca
+            if sabor: existente["sabor"] = sabor
+            if tam and not existente.get("tamanhoEmbalagem"):
+                existente["tamanhoEmbalagem"] = tam
             existente["atualizadoEm"] = int(time.time()*1000)
             print(f"atualizado: {qtd}× {nome_com_marca(existente['nome'], marca_do_item(existente))}")
         else:
-            ref = referencia(e, nome, marca)
-            e["itens"].append({"id":str(uuid.uuid4()),"nome":nome,"marca":"","marcaPreferida":marca,"categoria":categoria(nome),"qtd":qtd,
+            ref = referencia(e, nome, marca, sabor)
+            e["itens"].append({"id":str(uuid.uuid4()),"nome":nome,"sabor":sabor,"tamanhoEmbalagem":tam,"marca":"","marcaPreferida":marca,"categoria":categoria(nome),"qtd":qtd,
                 "unidade":"","precoRefCentavos":ref,"precoCentavos":0,"totalCentavos":None,"porPeso":False,
                 "pesoGramas":0,"precoKgCentavos":0,"status":"pendente","infiltrado":False,"excluido":False,
                 "atualizadoEm":int(time.time()*1000)})
@@ -1411,10 +2120,11 @@ def cmd_adicionar(textos):
 def cmd_remover(textos):
     e = ler()
     for texto in textos:
-        alvo = sem_acento(texto.strip())
+        nome_alvo, marca_alvo = extrair_marca(texto.strip())
         achou = False
         for i in e["itens"]:
-            if not i.get("excluido") and sem_acento(i["nome"]) == alvo:
+            if not i.get("excluido") and _mesmo_tipo_sabor(
+                    i, {"nome": nome_alvo, "marca": marca_alvo}):
                 i["excluido"] = True; i["atualizadoEm"] = int(time.time()*1000); achou = True
                 print(f"removido: {nome_padrao(i['nome'])}")
         if not achou: print(f"nao encontrado: {texto}")
@@ -1441,33 +2151,41 @@ def cmd_falta_adicionar(textos):
     for texto in textos:
         qtd, nome_bruto = interpretar(texto)
         nome, marca = extrair_marca(nome_bruto)
-        existente = next((f for f in _faltas(e) if not f.get("excluido")
-                          and sem_acento(f["nome"]) == sem_acento(nome)), None)
+        t = tipo_produto(nome, marca)
+        nome, sabor, marca = t["nome"], t["sabor"], marca or t["marca"]
+        existente = _achar_mesmo_produto(_faltas(e), nome, marca, sabor,
+                                         t["tamanho"][2])
         if existente:
             existente["qtd"] = max(existente.get("qtd",1), qtd)
             existente["automatica"] = False
+            if sabor: existente["sabor"] = sabor
             existente["atualizadoEm"] = int(time.time()*1000); print(f"ja estava na falta: {nome}")
         else:
-            _faltas(e).append({"id":str(uuid.uuid4()),"nome":nome,"marcaPreferida":marca,"categoria":categoria(nome),"qtd":qtd,"porPeso":nome_por_peso(e,nome),"automatica":False,
+            _faltas(e).append({"id":str(uuid.uuid4()),"nome":nome,"sabor":sabor,"tamanhoEmbalagem":t["tamanho"][2],"marcaPreferida":marca,"categoria":categoria(nome),"qtd":qtd,"porPeso":nome_por_peso(e,nome,sabor),"automatica":False,
                 "data":int(time.time()*1000),"excluido":False,"atualizadoEm":int(time.time()*1000)})
             print(f"anotado na falta em casa: {qtd}× {nome}")
     gravar(e)
 def cmd_falta_jogar(nomes):
-    e = ler(); alvos = [sem_acento(n) for n in nomes]; jogadas = 0
+    e = ler(); jogadas = 0
     for f in _faltas(e):
         if f.get("excluido"): continue
-        if alvos and sem_acento(f["nome"]) not in alvos: continue
-        existente = next((i for i in e["itens"] if not i.get("excluido")
-                          and i.get("status") != "peguei"
-                          and sem_acento(i["nome"]) == sem_acento(f["nome"])), None)
+        if nomes and not any(_mesmo_tipo_sabor(
+                f, {"nome": extrair_marca(n)[0],
+                    "marca": extrair_marca(n)[1]}) for n in nomes):
+            continue
+        existente = _achar_mesmo_produto(
+            [i for i in e["itens"] if i.get("status") != "peguei"],
+            f["nome"], marca_preferida(f), f.get("sabor", ""),
+            f.get("tamanhoEmbalagem", ""), f.get("codigoBarras", ""))
         if existente:
             existente["qtd"] = existente.get("qtd",1) + f.get("qtd",1)
             existente["status"] = "pendente"; existente["totalCentavos"] = None
             existente["atualizadoEm"] = int(time.time()*1000)
             print(f"{nome_padrao(f['nome'])} ja estava na lista: somei a quantidade")
         else:
-            ref = referencia(e, f["nome"], marca_preferida(f))
-            e["itens"].append({"id":str(uuid.uuid4()),"nome":nome_padrao(f["nome"]),"marca":"","marcaPreferida":marca_preferida(f),"categoria":f.get("categoria",categoria(f["nome"])),
+            ref = referencia(e, f["nome"], marca_preferida(f), f.get("sabor", ""))
+            t_f = tipo_produto(f["nome"], marca_preferida(f), f.get("sabor", ""))
+            e["itens"].append({"id":str(uuid.uuid4()),"nome":t_f["nome"],"sabor":t_f["sabor"],"tamanhoEmbalagem":f.get("tamanhoEmbalagem",""),"codigoBarras":f.get("codigoBarras",""),"marca":"","marcaPreferida":marca_preferida(f),"categoria":f.get("categoria",categoria(f["nome"])),
                 "qtd":f.get("qtd",1),"unidade":"","precoRefCentavos":ref,"precoCentavos":0,"totalCentavos":None,
                 "porPeso":False,"pesoGramas":0,"precoKgCentavos":0,"status":"pendente","infiltrado":False,
                 "excluido":False,"atualizadoEm":int(time.time()*1000)})
@@ -1582,23 +2300,31 @@ def classe_item(i):
     return "por-fora" if i.get("infiltrado") else "mensal"
 def flag_classe(i):
     return "🧺 Extra" if classe_item(i) == "por-fora" else "🛒 Mensal"
-def origem_item(e, nome):
-    chave = sem_acento(nome_padrao(nome))
-    decisao = e.get("decisoesDestino", {}).get(chave)
+def _chave_destino(nome, sabor=""):
+    t = tipo_produto(nome, "", sabor)
+    return t["tipo"] + ("|" + sem_acento(t["sabor"]) if t["sabor"] else "")
+def origem_item(e, nome, sabor=""):
+    t = tipo_produto(nome, "", sabor)
+    decisoes = e.get("decisoesDestino", {})
+    decisao = decisoes.get(_chave_destino(nome, sabor)) or \
+        decisoes.get(sem_acento(nome_padrao(nome)))
     if decisao:
         if decisao.get("destino") == "mensal": return "mensal"
         if decisao.get("destino") == "semanal": return "falta"
+    alvo = {"nome": nome, "sabor": t["sabor"]}
     if any(not i.get("excluido") and not i.get("infiltrado")
-           and sem_acento(i["nome"]) == chave for i in e.get("itens", [])):
+           and _mesmo_tipo_sabor(i, alvo) for i in e.get("itens", [])):
         return "mensal"
-    if any(not f.get("excluido") and sem_acento(f["nome"]) == chave
+    if any(not f.get("excluido") and _mesmo_tipo_sabor(f, alvo)
            for f in e.get("faltas", [])):
         return "falta"
-    if any(sem_acento(x) == chave for x in e.get("atalhosSemanal", [])):
+    if any(_chave_destino(x) == _chave_destino(nome, sabor)
+           for x in e.get("atalhosSemanal", [])):
         return "falta"
     for r in e.get("receitas", []):
         if r.get("excluido"): continue
-        if any(sem_acento(ing["nome"]) == chave for ing in r.get("ingredientes", [])):
+        if any(_mesmo_tipo_sabor(ing, alvo)
+               for ing in r.get("ingredientes", [])):
             return "receita"
     return "desconhecido"
 def aplicar_tipo_compra(reg):
@@ -1665,10 +2391,14 @@ def classificar_nota(e, nota):
     mensal_bruto = fora_bruto = 0
     for ni in nota["itens"]:
         item_nota, _ = item_marca_da_nota(ni["nome"])
+        marca_ni = marca_padrao(ni.get("marca") or
+                                item_marca_da_nota(ni["nome"])[1])
         da_lista = next((i for i in lista if casa_com_lista(ni["nome"], i["nome"])
-                         or sem_acento(i["nome"]) == sem_acento(item_nota)), None)
+                         or _mesmo_tipo_sabor(
+                             i, {"nome": item_nota, "marca": marca_ni})), None)
         nome = da_lista["nome"] if da_lista else item_nota
-        origem = "mensal" if da_lista and not da_lista.get("infiltrado") else origem_item(e, nome)
+        origem = "mensal" if da_lista and not da_lista.get("infiltrado") else origem_item(
+            e, nome, tipo_produto(item_nota, marca_ni)["sabor"])
         ni["origem"] = origem
         if not ni.get("classeManual"):
             ni["classe"] = "mensal" if origem == "mensal" else "por-fora"
@@ -1684,54 +2414,62 @@ def candidatos_promocao(e):
     for r in historico_visivel(e):
         for it in r.get("itens", []):
             if it.get("infiltrado") or classe_item(it) != "por-fora": continue
-            chave = sem_acento(it["nome"])
+            chave = _chave_destino(nome_exibicao(it), it.get("sabor", ""))
             compras.setdefault(chave, set()).add(r.get("id"))
-            info.setdefault(chave, {"nome": nome_padrao(it["nome"]),
+            t_it = tipo_produto(nome_exibicao(it), marca_do_item(it),
+                                it.get("sabor", ""))
+            info.setdefault(chave, {"nome": t_it["nome"], "sabor": t_it["sabor"],
                 "categoria": it.get("categoria", "Outros"),
                 "marcaPreferida": marca_do_item(it)})
     out = []
     for chave, cand in info.items():
         vezes = len(compras[chave])
         if vezes < 2: continue
-        if any(not i.get("excluido") and sem_acento(i["nome"]) == chave
+        if any(not i.get("excluido") and _mesmo_tipo_sabor(
+                i, {"nome": cand["nome"], "sabor": cand.get("sabor", "")})
                for i in e.get("itens", [])): continue
-        decisao = e.get("decisoesDestino", {}).get(chave)
+        decisao = e.get("decisoesDestino", {}).get(chave) or \
+            e.get("decisoesDestino", {}).get(sem_acento(cand["nome"]))
         if decisao:
             if decisao.get("destino") in ("mensal", "semanal"): continue
             if decisao.get("destino") == "nao" and vezes < decisao.get("vezesQuandoRecusou", 0) + 3:
                 continue
         cand["vezes"] = vezes; out.append(cand)
     return out
-def definir_destino_item(e, nome, destino):
-    chave = sem_acento(nome_padrao(nome))
+def definir_destino_item(e, nome, destino, sabor=""):
+    t = tipo_produto(nome, "", sabor)
+    nome, sabor = t["nome"], t["sabor"]
+    chave = _chave_destino(nome, sabor)
     compras, qtds, marca, categoria = set(), [], "", "Outros"
     for r in historico_visivel(e):
         for it in r.get("itens", []):
-            if sem_acento(it["nome"]) != chave: continue
+            if not _mesmo_tipo_sabor(it, {"nome": nome, "sabor": sabor}):
+                continue
             if classe_item(it) == "por-fora" and not it.get("infiltrado"):
                 compras.add(r.get("id"))
             qtds.append(max(1, it.get("qtd", 1)))
             marca = marca or marca_do_item(it)
             categoria = it.get("categoria", categoria)
     e.setdefault("decisoesDestino", {})[chave] = {
-        "nome": nome_padrao(nome), "destino": destino,
+        "nome": nome, "sabor": sabor, "destino": destino,
         "vezesQuandoRecusou": len(compras), "atualizadoEm": int(time.time()*1000)}
     if destino == "mensal" and not any(
-            not i.get("excluido") and sem_acento(i["nome"]) == chave
+            not i.get("excluido") and _mesmo_tipo_sabor(
+                i, {"nome": nome, "sabor": sabor})
             for i in e.get("itens", [])):
         qtd = int(statistics.median(qtds)) if qtds else 1
         e["itens"].append({
-            "id": str(uuid.uuid4()), "nome": nome_padrao(nome), "marca": "",
+            "id": str(uuid.uuid4()), "nome": nome, "sabor": sabor, "marca": "",
             "marcaPreferida": marca, "categoria": categoria, "qtd": max(1, qtd),
-            "unidade": "", "precoRefCentavos": referencia(e, nome, marca),
+            "unidade": "", "precoRefCentavos": referencia(e, nome, marca, sabor),
             "precoCentavos": 0, "totalCentavos": None, "porPeso": False,
             "pesoGramas": 0, "precoKgCentavos": 0, "status": "pendente",
             "infiltrado": False, "excluido": False, "origem": "mensal",
             "classe": "mensal", "atualizadoEm": int(time.time()*1000)})
     if destino == "semanal":
         atalhos = e.setdefault("atalhosSemanal", [])
-        if not any(sem_acento(x) == chave for x in atalhos):
-            atalhos.append(nome_padrao(nome))
+        if not any(_chave_destino(x) == chave for x in atalhos):
+            atalhos.append(nome + (" " + sabor if sabor else ""))
     return True
 def compra_travada_qr(r):
     """Regra da Su: compra feita e confirmada por QR nao pode ser editada."""
@@ -1849,8 +2587,11 @@ def mostrar_nota(e, nota):
     for idx, ni in enumerate(nota["itens"]):
         item_nota, marca_nota = item_marca_da_nota(ni["nome"])
         marca_nota = marca_padrao(ni.get("marca") or marca_nota)
+        marca_ni = marca_padrao(ni.get("marca") or
+                                item_marca_da_nota(ni["nome"])[1])
         da_lista = next((i for i in lista if casa_com_lista(ni["nome"], i["nome"])
-                         or sem_acento(i["nome"]) == sem_acento(item_nota)), None)
+                         or _mesmo_tipo_sabor(
+                             i, {"nome": item_nota, "marca": marca_ni})), None)
         existente_item = existente_por_nota.get(idx)
         if existente_item and not marca_nota:
             marca_nota = marca_exibicao(existente_item)
@@ -1866,8 +2607,8 @@ def mostrar_nota(e, nota):
             mensal_total += ni["totalCentavos"]
         if False:
             pass
-        elif referencia_pago_anterior(e, nome, marca_nota) and preco_pago_unit(ni) != referencia_pago_anterior(e, nome, marca_nota):
-            ref_marca = referencia_pago_anterior(e, nome, marca_nota)
+        elif referencia_pago_anterior(e, nome, marca_nota, tamanho_embalagem(ni["nome"])[3], tipo_produto(item_nota, marca_nota)["sabor"]) and preco_pago_unit(ni) != referencia_pago_anterior(e, nome, marca_nota, tamanho_embalagem(ni["nome"])[3], tipo_produto(item_nota, marca_nota)["sabor"]):
+            ref_marca = referencia_pago_anterior(e, nome, marca_nota, tamanho_embalagem(ni["nome"])[3], tipo_produto(item_nota, marca_nota)["sabor"])
             dif = preco_pago_unit(ni) - ref_marca
             marca = (f"  (pagou {fmt(abs(dif))} {'a menos' if dif<0 else 'a mais'} "
                      f"que da ultima vez {fmt(ref_marca)})")
@@ -1919,7 +2660,8 @@ def _pontuar_casamento_qr(existente, ni):
     item_nota, marca_nota = item_marca_da_nota(ni.get("nome", ""))
     marca_nota = marca_padrao(ni.get("marca") or marca_nota)
     nome_existente = nome_exibicao(existente)
-    if sem_acento(nome_existente) == sem_acento(item_nota): pontos += 50
+    if _mesmo_tipo_sabor(existente, {"nome": item_nota, "marca": marca_nota}):
+        pontos += 50
     elif casa_com_lista(ni.get("nome", ""), nome_existente): pontos += 35
     elif sem_acento(nome_existente) in sem_acento(item_nota) \
             or sem_acento(item_nota) in sem_acento(nome_existente): pontos += 20
@@ -2089,10 +2831,13 @@ def completar_compra_qr(e, nota):
             if ni.get("totalCentavos"): it["totalCentavos"] = ni["totalCentavos"]
         if not marca_do_item(it) and marca_nota:
             it["marca"] = it["marcaPreferida"] = marca_nota
-        if item_nota and sem_acento(item_nota) != sem_acento(it.get("nome", "")) \
+        t_nota = tipo_produto(item_nota, marca_nota)
+        if t_nota["nome"] and sem_acento(t_nota["nome"]) != sem_acento(it.get("nome", "")) \
                 and (not (it.get("nome") or "").strip()
                      or sem_acento(it.get("nome", "")) == sem_acento(it.get("descricaoNota", ""))):
-            it["nome"] = item_nota
+            it["nome"] = t_nota["nome"]
+        if t_nota["sabor"] and not it.get("sabor"):
+            it["sabor"] = t_nota["sabor"]
         if peso_gramas_item(ni):
             it["porPeso"] = True; it["pesoGramas"] = peso_gramas_item(ni)
             if ni.get("precoCentavos"): it["precoKgCentavos"] = ni["precoCentavos"]
@@ -2110,7 +2855,7 @@ def completar_compra_qr(e, nota):
         it["atualizadoEm"] = int(time.time() * 1000)
         if it.get("infiltrado"): delta_infiltrados += subtotal(it) - subtotal_antes
         if not item_por_peso(it) and preco_pago_unit(it):
-            gravar_referencia(e, it.get("nome", ""), marca_do_item(it), preco_pago_unit(it), tamanho_item(it)[3])
+            gravar_referencia(e, it.get("nome", ""), marca_do_item(it), preco_pago_unit(it), tamanho_item(it)[3], it.get("sabor", ""))
     if not existente.get("chaveHash") and nota.get("chaveHash"):
         existente["chaveHash"] = nota["chaveHash"]
     existente["origem"] = "qr"; existente["qrConfirmado"] = True
@@ -2144,19 +2889,26 @@ def arquivar_nota(e, nota, fechar_lista=True):
     for k, ni in enumerate(nota["itens"]):
         item_nota, marca_nota = item_marca_da_nota(ni["nome"])
         marca_nota = marca_padrao(ni.get("marca") or marca_nota)
+        marca_ni = marca_padrao(ni.get("marca") or
+                                item_marca_da_nota(ni["nome"])[1])
         da_lista = next((i for i in lista if casa_com_lista(ni["nome"], i["nome"])
-                         or sem_acento(i["nome"]) == sem_acento(item_nota)), None)
+                         or _mesmo_tipo_sabor(
+                             i, {"nome": item_nota, "marca": marca_ni})), None)
         infiltrado = bool(ni.get("infiltrado"))
-        nome = nome_padrao(da_lista["nome"] if da_lista else item_nota)
-        if da_lista: casados.add(da_lista["id"])
         if not marca_nota and da_lista: marca_nota = marca_preferida(da_lista)
+        t_nota = tipo_produto(da_lista["nome"] if da_lista else item_nota,
+                              marca_nota,
+                              da_lista.get("sabor", "") if da_lista else "")
+        nome, sabor_nota = t_nota["nome"], t_nota["sabor"]
+        if da_lista: casados.add(da_lista["id"])
         ref = referencia_pago_anterior(
-            e, nome, marca_nota, tamanho_embalagem(ni["nome"])[3])
+            e, nome, marca_nota, tamanho_embalagem(ni["nome"])[3], sabor_nota)
         gondola = 0
         if da_lista and da_lista.get("status") == "peguei":
             gondola = da_lista.get("precoGondolaCentavos") or da_lista.get("precoCentavos", 0)
         comprados.append({
             "id": f"qr-{nota.get('chaveHash','')[:8]}-{k}", "nome": nome,
+            "sabor": sabor_nota,
             "marca": marca_nota, "marcaPreferida": marca_nota,
             "categoria": da_lista["categoria"] if da_lista else categoria(nome),
             "qtd": max(1, ni.get("qtd", 1)), "unidade": "", "precoRefCentavos": ref,
@@ -2174,19 +2926,24 @@ def arquivar_nota(e, nota, fechar_lista=True):
         if infiltrado: infiltrados += ni["totalCentavos"]
         # referencia gravada pelo valor pago (so desconto discriminado)
         for f in e.get("faltas", []):
-            if not f.get("excluido") and sem_acento(f["nome"]) == sem_acento(nome):
+            if not f.get("excluido") and _mesmo_tipo_sabor(
+                    f, {"nome": nome, "marca": marca_nota, "sabor": sabor_nota}):
                 f["excluido"] = True; f["atualizadoEm"] = int(time.time()*1000)
         # repoe no armario (so se ja existe): por peso = unidades + gramas
         if item_por_peso(ni):
             somar_estoque_peso(e, nome, max(0, ni.get("unidades", 0)),
-                               peso_gramas_item(ni), marca_nota)
+                               peso_gramas_item(ni), marca_nota, sabor_nota)
         else:
-            somar_estoque(e, nome, max(1, ni.get("qtd", 1)), marca=marca_nota)
+            somar_estoque(e, nome, max(1, ni.get("qtd", 1)), marca=marca_nota,
+                          sabor=sabor_nota,
+                          tamanho=tamanho_embalagem(ni["nome"])[2],
+                          ean=ni.get("codigo", "")
+                          if ean_valido(ni.get("codigo", "")) else "")
     comp_dif, comp_itens = comparativo_pago(e, comprados)
     for it in comprados:
-        gravar_referencia(e, it["nome"], marca_do_item(it), preco_pago_unit(it), tamanho_item(it)[3])
+        gravar_referencia(e, it["nome"], marca_do_item(it), preco_pago_unit(it), tamanho_item(it)[3], it.get("sabor", ""))
         gravar_referencia_gondola(e, it["nome"], marca_do_item(it),
-                                  it.get("precoGondolaCentavos", 0))
+                                  it.get("precoGondolaCentavos", 0), it.get("sabor", ""))
     reg = {"id": "qr-" + (nota.get("chaveHash") or str(uuid.uuid4())),
            "chaveHash": nota.get("chaveHash", ""), "origem": "qr", "qrConfirmado": True,
            "data": nota.get("data") or int(time.time()*1000),
@@ -2212,7 +2969,7 @@ def arquivar_nota(e, nota, fechar_lista=True):
             n = dict(i); n.update(status="pendente", infiltrado=False, precoCentavos=0,
                                    totalCentavos=None, atualizadoEm=int(time.time()*1000))
             n["marca"] = ""
-            ref_marca = referencia(e, n["nome"], marca_preferida(n))
+            ref_marca = referencia(e, n["nome"], marca_preferida(n), n.get("sabor", ""))
             if ref_marca: n["precoRefCentavos"] = ref_marca
             proxima.append(n)
         e["itens"] = proxima
@@ -2286,11 +3043,13 @@ def cmd_receita_faltas(args):
         if alvo and alvo not in sem_acento(r["nome"]): continue
         for ing in r.get("ingredientes", []):
             if ing.get("tem"): continue
+            t_ing = tipo_produto(ing["nome"])
             existente = next((f for f in e.setdefault("faltas", [])
                               if not f.get("excluido")
-                              and sem_acento(f["nome"]) == sem_acento(ing["nome"])), None)
+                              and _mesmo_tipo_sabor(f, ing)), None)
             if not existente:
-                e["faltas"].append({"id": str(uuid.uuid4()), "nome": nome_padrao(ing["nome"]),
+                e["faltas"].append({"id": str(uuid.uuid4()), "nome": t_ing["nome"],
+                    "sabor": t_ing["sabor"],
                     "categoria": categoria(ing["nome"]), "qtd": max(1, ing.get("qtd", 1)),
                     "data": int(time.time()*1000), "excluido": False,
                     "atualizadoEm": int(time.time()*1000)})
@@ -2310,9 +3069,12 @@ def cmd_receita_excluir(args):
     print(f"{n} receita(s) excluida(s)" if n else "Receita nao achada.")
 # ---------- pre-lista do mes seguinte ----------
 # ---------- estoque do armario + meta ----------
-def achar_estoque(e, nome):
+def achar_estoque(e, nome, marca="", sabor="", tamanho="", ean=""):
+    # recipiente do tipo: marca/sabor/tamanho sao variantes dentro dele
+    alvo = {"nome": nome, "marcaPreferida": marca, "sabor": sabor,
+            "tamanhoEmbalagem": tamanho, "codigoBarras": ean}
     for i in e.get("estoque", []):
-        if not i.get("excluido") and sem_acento(i["nome"]) == sem_acento(nome):
+        if not i.get("excluido") and mesmo_produto(i, alvo, estoque=True):
             return i
     return None
 
@@ -2349,78 +3111,111 @@ def peso_total_estoque(i):
 def estoque_por_peso(i):
     return bool(i and (i.get("porPeso") or peso_total_estoque(i)))
 
-def nome_por_peso(e, nome):
+def nome_por_peso(e, nome, sabor=""):
+    t = tipo_produto(nome, "", sabor)
     if estoque_por_peso(achar_estoque(e, nome)): return True
     f = next((x for x in e.get("faltas", []) if not x.get("excluido")
-              and sem_acento(x["nome"]) == sem_acento(nome)), None)
+              and _mesmo_tipo_sabor(x, nome, sabor)), None)
     if f and f.get("porPeso"): return True
-    alvo = sem_acento(nome_padrao(nome))
     for r in historico_visivel(e):
         for it in r.get("itens", []):
-            if item_por_peso(it) and alvo in (
-                    sem_acento(nome_padrao(it.get("nome", ""))),
-                    sem_acento(item_marca_da_nota(it.get("nome", ""))[0])):
+            if item_por_peso(it) and _mesmo_tipo_sabor(
+                    it, nome, sabor):
                 return True
     return False
 
-def achar_variante(i, marca):
+def achar_variante(i, marca, sabor="", tamanho="", ean=""):
+    ativas = [v for v in variantes_estoque(i) if not v.get("excluido")]
+    if ean and ean_valido(ean):
+        alvo_ean = re.sub(r"\D", "", ean)
+        v = next((x for x in ativas if re.sub(
+            r"\D", "", x.get("codigoBarras", "") or "") == alvo_ean), None)
+        if v is not None: return v
     alvo = sem_acento(marca_padrao(marca))
-    for v in variantes_estoque(i):
-        if not v.get("excluido") and sem_acento(marca_padrao(v.get("marca", ""))) == alvo:
-            return v
-    return None
+    cands = [v for v in ativas
+             if sem_acento(marca_padrao(v.get("marca", ""))) == alvo
+             and sem_acento(v.get("sabor", "")) == sem_acento(sabor)]
+    if not cands: return None
+    if tamanho:
+        chave = tipo_produto(i.get("nome", ""), marca, sabor, tamanho)["tamanho_chave"]
+        exatas = [v for v in cands if tipo_produto(
+            i.get("nome", ""), v.get("marca", ""), v.get("sabor", ""),
+            v.get("tamanhoEmbalagem", ""))["tamanho_chave"] == chave]
+        if exatas: cands = exatas
+        else:
+            sem_tam = [v for v in cands if not v.get("tamanhoEmbalagem")]
+            if sem_tam: cands = sem_tam
+            else: return None
+    return max(cands, key=lambda v: v.get("tem", 0))
 
-def _garantir_item_estoque(e, nome):
-    i = achar_estoque(e, nome)
-    if i is None:  # revive lapide que ela readiciona (variantes zeradas)
+def _garantir_item_estoque(e, nome, marca="", sabor=""):
+    t = tipo_produto(nome, marca, sabor)
+    i = achar_estoque(e, nome, marca, sabor)
+    if i is None:  # revive lapide do mesmo tipo (variantes zeradas)
         i = next((x for x in e.get("estoque", [])
-                  if sem_acento(x["nome"]) == sem_acento(nome)), None)
+                  if mesmo_produto(x, {"nome": nome, "marcaPreferida": marca,
+                                       "sabor": sabor}, estoque=True)), None)
         if i is not None:
             i["excluido"] = False
-            for v in i.get("variantes", []): v["excluido"] = True
+            for v in i.get("variantes", []):
+                v["excluido"] = True; v["lapideZerada"] = True
             i["tem"] = 0
     if i is None:
         da_lista = next((x for x in e.get("itens", []) if not x.get("excluido")
-                         and sem_acento(x["nome"]) == sem_acento(nome)), None)
-        i = {"id": "estoque-" + sem_acento(nome).replace(" ", "-"), "nome": nome_padrao(nome),
+                         and _mesmo_tipo_sabor(x, nome, sabor)), None)
+        i = {"id": "estoque-" + t["tipo"].replace(" ", "-"), "nome": t["nome"],
              "categoria": da_lista.get("categoria", "Outros") if da_lista else categoria(nome),
              "tem": 0, "meta": 0, "variantes": [],
-             "porPeso": nome_por_peso(e, nome),
-             "marcaPreferida": marca_preferida(da_lista) if da_lista else "",
+             "porPeso": nome_por_peso(e, nome, sabor),
+             "marcaPreferida": marca_preferida(da_lista) if da_lista else marca_padrao(marca),
              "excluido": False}
         e.setdefault("estoque", []).append(i)
     variantes_estoque(i)
     return i
 
-def definir_variante_estoque(e, nome, marca, tem=None, meta=None, peso=None):
-    i = _garantir_item_estoque(e, nome)
+def definir_variante_estoque(e, nome, marca, tem=None, meta=None, peso=None,
+                             sabor="", tamanho="", ean=""):
+    t = tipo_produto(nome, marca, sabor, tamanho)
+    marca = marca or t["marca"]
+    i = _garantir_item_estoque(e, nome, marca, t["sabor"])
     m = marca_padrao(marca)
-    v = achar_variante(i, m)
+    v = achar_variante(i, m, t["sabor"], tamanho, ean)
     if v is None:
         v = next((x for x in variantes_estoque(i)
-                  if sem_acento(marca_padrao(x.get("marca", ""))) == sem_acento(m)), None)
+                  if sem_acento(marca_padrao(x.get("marca", ""))) == sem_acento(m)
+                  and sem_acento(x.get("sabor", "")) == sem_acento(t["sabor"])), None)
         if v is not None: v["excluido"] = False
         else:
             v = {"marca": m, "tem": 0, "excluido": False}
+            if t["sabor"]: v["sabor"] = t["sabor"]
             variantes_estoque(i).append(v)
+    if t["sabor"] and not v.get("sabor"): v["sabor"] = t["sabor"]
+    if tamanho and not v.get("tamanhoEmbalagem"):
+        v["tamanhoEmbalagem"] = tamanho
+    if ean and ean_valido(ean) and not v.get("codigoBarras"):
+        v["codigoBarras"] = re.sub(r"\D", "", ean)
     if tem is not None: v["tem"] = max(0, tem)
     if peso is not None:
         v["pesoGramas"] = max(0, peso)
         if peso > 0: i["porPeso"] = True
     elif tem == 0:
         v["pesoGramas"] = 0
+    v.pop("lapideZerada", None)
     v["atualizadoEm"] = int(time.time()*1000)
-    if meta is not None: i["meta"] = max(0, meta)
+    if meta is not None:
+        i["meta"] = max(0, meta)
+        i["metaAtualizadoEm"] = int(time.time()*1000)
+        i.pop("metaDerivada", None)
     if m: i["marcaPreferida"] = m
     _sincronizar_tem(i)
     i["atualizadoEm"] = int(time.time()*1000)
     sincronizar_falta_automatica(e, i)
     return i
 
-def excluir_variante_estoque(e, nome, marca):
-    i = achar_estoque(e, nome)
+def excluir_variante_estoque(e, nome, marca, sabor=""):
+    i = achar_estoque(e, nome, marca, sabor)
     if not i: return
-    v = achar_variante(i, marca)
+    v = achar_variante(i, marca, tipo_produto(nome, marca, sabor)["sabor"])
     if v is None: return
     v["excluido"] = True; v["tem"] = 0; v["pesoGramas"] = 0
     v["atualizadoEm"] = int(time.time()*1000)
@@ -2428,35 +3223,34 @@ def excluir_variante_estoque(e, nome, marca):
     i["atualizadoEm"] = int(time.time()*1000)
     sincronizar_falta_automatica(e, i)
 
-def ultimo_preco_marca(e, nome, marca):
+def ultimo_preco_marca(e, nome, marca, sabor=""):
     """Ultimo preco PAGO desta marca; 0 = sem preco (em branco, sem inventar)."""
     m = marca_padrao(marca)
-    if not m:  # sem marca: preco da nota pelo nome (referencia)
-        return e.get("referencias", {}).get(sem_acento(nome_padrao(nome)), 0)
-    serie = serie_precos(e, nome, m)
+    if not m:
+        return referencia(e, nome, "", sabor)
+    serie = serie_precos(e, nome, m, sabor)
     if serie: return serie[max(serie)][0]
-    alvo = sem_acento(nome_padrao(nome)); melhor_data, preco = -1, 0
+    melhor_data, preco = -1, 0
     for r in historico_visivel(e):
         for it in r.get("itens", []):
             marca_item = marca_do_item(it) or item_marca_da_nota(it["nome"])[1]
             if sem_acento(marca_item) != sem_acento(m): continue
-            nome_item = sem_acento(nome_padrao(it["nome"]))
-            if not (nome_item == alvo or nome_item.startswith(alvo + " ")
-                    or alvo.startswith(nome_item + " ")): continue
+            if not _mesmo_tipo(it, {"nome": nome, "marca": m,
+                                    "sabor": sabor}): continue
             p = preco_pago_unit(it)
             if p and r.get("data", 0) >= melhor_data:
                 melhor_data, preco = r.get("data", 0), p
     if preco: return preco
-    return e.get("referencias", {}).get(chave_referencia(nome, m), 0)
+    return referencia(e, nome, m, sabor)
 
-def ultimo_preco_estoque(e, nome, marca):
+def ultimo_preco_estoque(e, nome, marca, sabor=""):
     """(preco_pago, por_peso): cenoura cheio 2,53 desconto 0,59 -> 1,94."""
-    alvo = sem_acento(nome_padrao(nome)); marca_alvo = sem_acento(marca_padrao(marca))
+    marca_alvo = sem_acento(marca_padrao(marca))
     melhor_data, melhor = -1, None
     for r in historico_visivel(e):
         for it in r.get("itens", []):
-            if sem_acento(nome_padrao(it.get("nome", ""))) != alvo and \
-                    sem_acento(item_marca_da_nota(it.get("nome", ""))[0]) != alvo:
+            if not _mesmo_tipo(it, {"nome": nome, "marca": marca,
+                                    "sabor": sabor}):
                 continue
             marca_item = marca_do_item(it) or item_marca_da_nota(it.get("nome", ""))[1]
             if sem_acento(marca_item) != marca_alvo: continue
@@ -2465,7 +3259,7 @@ def ultimo_preco_estoque(e, nome, marca):
             if preco and r.get("data", 0) >= melhor_data:
                 melhor_data, melhor = r.get("data", 0), (preco, peso)
     if melhor: return melhor
-    return (ultimo_preco_marca(e, nome, marca) if marca_alvo else 0, False)
+    return (ultimo_preco_marca(e, nome, marca, sabor) if marca_alvo else 0, False)
 
 def definir_estoque(e, nome, tem=None, meta=None, marca=None):
     if tem is not None and marca and marca_padrao(marca):
@@ -2499,7 +3293,10 @@ def definir_estoque(e, nome, tem=None, meta=None, marca=None):
                 v["tem"] -= tira; resto -= tira
                 v["atualizadoEm"] = int(time.time()*1000)
         _sincronizar_tem(i)
-    if meta is not None: i["meta"] = max(0, meta)
+    if meta is not None:
+        i["meta"] = max(0, meta)
+        i["metaAtualizadoEm"] = int(time.time()*1000)
+        i.pop("metaDerivada", None)
     if marca is not None: i["marcaPreferida"] = marca_padrao(marca)
     i["atualizadoEm"] = int(time.time()*1000)
     sincronizar_falta_automatica(e, i)
@@ -2515,11 +3312,11 @@ def sincronizar_falta_automatica(e, i):
     if not i: return 0
     agora = int(time.time()*1000)
     f = next((x for x in e.setdefault("faltas", []) if not x.get("excluido")
-              and sem_acento(x["nome"]) == sem_acento(i["nome"])), None)
+              and _mesmo_tipo_sabor(x, i["nome"])), None)
     if not i.get("excluido") and abaixo_minimo(i) and i.get("meta", 0) > 0:
         comprar = comprar_para_meta(i)
         if f is None:
-            e["faltas"].append({"id": str(uuid.uuid4()), "nome": nome_padrao(i["nome"]),
+            e["faltas"].append({"id": str(uuid.uuid4()), "nome": tipo_produto(i["nome"])["nome"],
                 "categoria": i.get("categoria", categoria(i["nome"])), "qtd": comprar,
                 "marcaPreferida": marca_preferida(i),
                 "porPeso": estoque_por_peso(i), "automatica": True,
@@ -2545,7 +3342,7 @@ def reconciliar_faltas_estoque(e):
         mudados += sincronizar_falta_automatica(e, i)
     for f in e.get("faltas", []):
         if f.get("excluido") or not f.get("automatica"): continue
-        if achar_estoque(e, f["nome"]) is None:
+        if achar_estoque(e, f["nome"], marca_preferida(f), f.get("sabor", "")) is None:
             f["excluido"] = True; f["atualizadoEm"] = int(time.time()*1000)
             mudados += 1
     return mudados
@@ -2554,25 +3351,33 @@ def comprar_falta(e, nome, unidades=None, peso=0):
     """"Comprei" na Falta: sai da Falta E repoe no armario (so excluir a
     automatica nao basta: estoque zerado recria a falta). Espelha
     Estado.comprarFalta/PC. Retorna aviso ou None se nao achou."""
+    t_falta = tipo_produto(nome)
     f = next((x for x in e.get("faltas", []) if not x.get("excluido")
-              and sem_acento(x["nome"]) == sem_acento(nome)), None)
+              and _mesmo_tipo_sabor(x, nome, t_falta["sabor"])), None)
     if f is None: return None
     qtd = max(1, unidades if unidades is not None else f.get("qtd", 1))
     peso = max(0, peso or 0); agora = int(time.time()*1000)
-    est = achar_estoque(e, f["nome"])
+    est = achar_estoque(e, f["nome"], marca_preferida(f), f.get("sabor", ""))
     if est is not None and est.get("unidadeEstoque") == "rolos":
         # Comprei papel: 1 pacote fechado repoe os rolos do pacote
         pacote = rolos_por_pacote(est) or 12
         qtd = pacote * max(1, -(-qtd // pacote))
     if est is not None:
         marca = marca_preferida(f) or marca_preferida(est)
-        v = achar_variante(est, marca)
+        v = achar_variante(est, marca, f.get("sabor", ""),
+                           f.get("tamanhoEmbalagem", ""),
+                           f.get("codigoBarras", ""))
         if v is None and not marca:
-            v = next((x for x in variantes_estoque(est) if not x.get("excluido")), None)
+            v = next((x for x in variantes_estoque(est)
+                      if not x.get("excluido")
+                      and sem_acento(x.get("sabor", "")) ==
+                      sem_acento(f.get("sabor", ""))), None)
             if v is not None: marca = v.get("marca", "")
         definir_variante_estoque(
             e, f["nome"], marca, tem=(v.get("tem", 0) if v else 0) + qtd,
-            peso=(v.get("pesoGramas", 0) if v else 0) + peso if peso else None)
+            peso=(v.get("pesoGramas", 0) if v else 0) + peso if peso else None,
+            sabor=f.get("sabor", ""), tamanho=f.get("tamanhoEmbalagem", ""),
+            ean=f.get("codigoBarras", ""))
         if peso or f.get("porPeso"): est["porPeso"] = True
         aviso = (f"✓ Comprou {qtd}× {f['nome']}"
                  + (f" ({fmt_peso_gramas(peso)})" if peso else "")
@@ -2583,36 +3388,69 @@ def comprar_falta(e, nome, unidades=None, peso=0):
     return aviso
 
 def fundir_item_estoque(a, b):
-    """Base = mais nova; variantes em uniao por marca+sabor (sabor
-    diferente da mesma marca e variante diferente). Lapide nova vence."""
+    """Base = mais nova; variantes em uniao por marca+sabor+tamanho/EAN
+    compativeis (marca nova = variante nova no mesmo tipo). Lapide
+    nova vence o mesmo sabor/tipo; lapide de sabor nao mata o
+    recipiente do tipo nem outro sabor. Duplicada nao dobra
+    (variante nova vence); meta/minimo pela regra do tipo/sabor."""
     import copy
     novo = a if a.get("atualizadoEm", 0) >= b.get("atualizadoEm", 0) else b
     velho = b if novo is a else a
     out = copy.deepcopy(novo)
-    if novo.get("excluido") or velho.get("excluido"): return out
-    vars_ = {}
+    if novo.get("excluido") != velho.get("excluido"):
+        lapide = novo if novo.get("excluido") else velho
+        ativo = velho if novo.get("excluido") else novo
+        sabor_lap = _sabor_item_estoque(lapide)
+        sabor_ativo = _sabor_item_estoque(ativo)
+        if sabor_lap and sem_acento(sabor_lap) != sem_acento(sabor_ativo):
+            # excluir um sabor nao exclui o tipo/outro sabor
+            return copy.deepcopy(ativo)
+        return out
+    if novo.get("excluido"): return out
+    out["nome"] = _nome_display_preferido(a.get("nome", ""), b.get("nome", ""))
+    vars_ = []
+    fontes_vars = []
     for fonte in (velho, novo):
         for v in variantes_estoque(copy.deepcopy(fonte)):
-            chave = (sem_acento(marca_padrao(v.get("marca", "")))
-                     + "|" + sem_acento(v.get("sabor", "")))
-            atual = vars_.get(chave)
-            if atual is None or v.get("atualizadoEm", 0) >= atual.get("atualizadoEm", 0):
-                vencedora = copy.deepcopy(v)
-                if atual:
-                    for campo in ("codigoBarras", "tamanhoEmbalagem"):
-                        if not vencedora.get(campo) and atual.get(campo):
-                            vencedora[campo] = atual[campo]
-                vars_[chave] = vencedora
-            else:
-                for campo in ("codigoBarras", "tamanhoEmbalagem"):
-                    if not atual.get(campo) and v.get(campo):
-                        atual[campo] = v[campo]
-    out["variantes"] = list(vars_.values())
+            def compativel(x, fonte_x):
+                marca_x = marca_padrao(x.get("marca", "")) or marca_preferida(fonte_x)
+                marca_v = marca_padrao(v.get("marca", "")) or marca_preferida(fonte)
+                if marca_x and marca_v and sem_acento(marca_x) != sem_acento(marca_v):
+                    return False
+                sabor_x = x.get("sabor", "") or _sabor_item_estoque(fonte_x)
+                sabor_v = v.get("sabor", "") or _sabor_item_estoque(fonte)
+                if sem_acento(sabor_x) != sem_acento(sabor_v):
+                    return False
+                ean_x = re.sub(r"\D", "", x.get("codigoBarras", "") or "")
+                ean_v = re.sub(r"\D", "", v.get("codigoBarras", "") or "")
+                if ean_x and ean_v and ean_x != ean_v:
+                    return False
+                tam_x = tipo_produto(fonte_x.get("nome", ""), marca_x, sabor_x,
+                                     x.get("tamanhoEmbalagem", ""))["tamanho_chave"]
+                tam_v = tipo_produto(fonte.get("nome", ""), marca_v, sabor_v,
+                                     v.get("tamanhoEmbalagem", ""))["tamanho_chave"]
+                return not (tam_x and tam_v and tam_x != tam_v)
+            idx = next((k for k, x in enumerate(vars_)
+                        if compativel(x, fontes_vars[k])), None)
+            if idx is None:
+                nova_var = copy.deepcopy(v)
+                if not nova_var.get("sabor") and _sabor_item_estoque(fonte):
+                    nova_var["sabor"] = _sabor_item_estoque(fonte)
+                vars_.append(nova_var); fontes_vars.append(fonte)
+                continue
+            _fundir_variante_duplicada(
+                vars_[idx], v,
+                marca_padrao(v.get("marca", "")) or marca_preferida(fonte),
+                v.get("sabor", "") or _sabor_item_estoque(fonte),
+                v.get("codigoBarras", ""), v.get("tamanhoEmbalagem", ""))
+    out["variantes"] = vars_
     out["porPeso"] = bool(a.get("porPeso") or b.get("porPeso")
                           or peso_total_estoque(out))
-    for campo in ("minimo", "unidadeEstoque", "unidadesPorPacote",
+    for campo in ("unidadeEstoque", "unidadesPorPacote",
                   "saboresRestaurados"):
-        if campo not in out and campo in velho: out[campo] = velho[campo]
+        if not out.get(campo) and velho.get(campo):
+            out[campo] = velho[campo]
+    _aplicar_meta_minimo(out, a, b)
     for campo in ("codigoBarras", "tamanhoEmbalagem", "marcaPreferida",
                   "codigoNota"):
         if not out.get(campo) and velho.get(campo):
@@ -2625,35 +3463,41 @@ def garantir_estoque_da_lista(e):
     # levantamento. Nada de semear da lista mensal nem das compras.
     return 0
 
-def somar_estoque(e, nome, qtd, meta_sugerida=None, marca=""):
+def somar_estoque(e, nome, qtd, meta_sugerida=None, marca="", sabor="",
+                  tamanho="", ean=""):
     # Compra fechada/QR so soma se o item JA existe no armario dela,
-    # na variante da marca comprada.
-    i = achar_estoque(e, nome)
+    # na variante da marca/sabor comprados (marca nova = variante nova).
+    i = achar_estoque(e, nome, marca, sabor, tamanho, ean)
     if i is not None:
         # papel higienico: comprou 1 pacote fechado = +12/16 rolos
         if i.get("unidadeEstoque") == "rolos":
             qtd = qtd * (rolos_por_pacote(i) or 12)
-        v = achar_variante(i, marca)
+        v = achar_variante(i, marca, sabor, tamanho, ean)
         definir_variante_estoque(e, nome, marca,
-                                 tem=(v.get("tem", 0) if v else 0) + qtd)
+                                 tem=(v.get("tem", 0) if v else 0) + qtd,
+                                 sabor=sabor, tamanho=tamanho, ean=ean)
 
-def somar_estoque_peso(e, nome, unidades, peso, marca=""):
+def somar_estoque_peso(e, nome, unidades, peso, marca="", sabor=""):
     """Compra por peso: repoe unidades ("quantas vieram?") + gramas da
     nota. Unidades 0 = nao respondeu, entra so o peso."""
-    i = achar_estoque(e, nome)
+    i = achar_estoque(e, nome, marca, sabor)
     if i is None: return
-    v = achar_variante(i, marca)
+    v = achar_variante(i, marca, sabor)
     if v is None and not marca_preferida(i):
-        v = next((x for x in variantes_estoque(i) if not x.get("excluido")), None)
+        v = next((x for x in variantes_estoque(i)
+                  if not x.get("excluido")
+                  and sem_acento(x.get("sabor", "")) == sem_acento(sabor)), None)
         if v is not None: marca = v.get("marca", "")
     definir_variante_estoque(
         e, nome, marca, tem=(v.get("tem", 0) if v else 0) + max(0, unidades),
-        peso=(v.get("pesoGramas", 0) if v else 0) + max(0, peso))
+        peso=(v.get("pesoGramas", 0) if v else 0) + max(0, peso),
+        sabor=sabor)
     i["porPeso"] = True
     sincronizar_falta_automatica(e, i)
 
 def cmd_estoque():
     e = ler(); garantir_estoque_da_lista(e); garantir_categorias(e); gravar(e)
+    _organizar_estado(e)  # exibe organizado, nunca o fundido cru
     ativos = [x for x in e.get("estoque", []) if not x.get("excluido")]
     if not ativos:
         print("🗄 Estoque do armário vazio — ela adiciona no levantamento "
@@ -2670,7 +3514,7 @@ def cmd_estoque():
         for v in sorted([x for x in variantes_estoque(i) if not x.get("excluido")],
                         key=lambda x: -x.get("tem", 0)):
             mv = marca_padrao(v.get("marca", ""))
-            preco, peso = ultimo_preco_estoque(e, i["nome"], mv)
+            preco, peso = ultimo_preco_estoque(e, i["nome"], mv, v.get("sabor", ""))
             linha = f"      {v.get('tem',0)} {mv}"
             if v.get("sabor"): linha += f" · {v['sabor']}"
             if v.get("pesoGramas"):
@@ -2679,15 +3523,20 @@ def cmd_estoque():
             print(linha.rstrip())
 
 def baixar_estoque(e, nome, marca, qtd):
-    """Baixa do armario ("Muse, usei tal coisa" ditado no chat): marca
-    falada baixa daquela variante; sem marca, da variante com mais
-    quantidade. Nunca abaixo de zero. None = nao esta no armario."""
-    i = achar_estoque(e, nome)
+    """Baixa do armario ("Muse, usei tal coisa"): sem marca tira da
+    variante com mais quantidade; com marca tira dela primeiro (se
+    acabar, completa das outras pra nao travar a baixa dela). Sabor/
+    tamanho falados filtram a variante. Nunca abaixo de zero."""
+    t = tipo_produto(nome, marca)
+    marca = marca or t["marca"]
+    i = achar_estoque(e, nome, marca, t["sabor"])
     if i is None:
-        alvo = sem_acento(nome)
+        alvo = t["tipo"]
         cands = [x for x in e.get("estoque", []) if not x.get("excluido")
-                 and (sem_acento(x["nome"]).startswith(alvo + " ")
-                      or alvo.startswith(sem_acento(x["nome"]) + " "))]
+                 and (tipo_produto(x["nome"], marca_preferida(x))["tipo"]
+                      .startswith(alvo + " ")
+                      or alvo.startswith(tipo_produto(
+                          x["nome"], marca_preferida(x))["tipo"] + " "))]
         if len(cands) == 1: i = cands[0]
     if i is None: return None
     total_antes = tem_total_estoque(i)
@@ -2695,6 +3544,14 @@ def baixar_estoque(e, nome, marca, qtd):
     alvo_marca = sem_acento(marca_padrao(marca))
     vs = [v for v in variantes_estoque(i)
           if not v.get("excluido") and v.get("tem", 0) > 0]
+    if t["sabor"]:
+        vs = [v for v in vs if sem_acento(v.get("sabor", "")) ==
+              sem_acento(t["sabor"])]
+    if t["tamanho_chave"]:
+        vs = [v for v in vs if tipo_produto(
+            i["nome"], v.get("marca", ""), v.get("sabor", ""),
+            v.get("tamanhoEmbalagem", ""))["tamanho_chave"] ==
+            t["tamanho_chave"]]
     vs.sort(key=lambda v: (0 if alvo_marca and sem_acento(
         marca_padrao(v.get("marca", ""))) == alvo_marca else 1,
         -v.get("tem", 0)))
@@ -2764,16 +3621,18 @@ def cmd_estoque_definir(args):
           f" · meta {i['meta']} · comprar {precisa_comprar(i)}")
 
 def cmd_meta(args):
-    nome = nome_padrao(args[0]); meta = int(args[1])
+    nome = tipo_produto(args[0])["nome"]; meta = int(args[1])
     e = ler(); i = definir_estoque(e, nome, meta=meta)
     if "minimo" not in i: i["minimo"] = minimo_padrao(meta)
     reconciliar_faltas_estoque(e); gravar(e)
     print(f"🎯 Meta de {nome}: {meta} · {rotulo_estoque(i)}")
 
 def cmd_minimo(args):
-    nome = nome_padrao(args[0]); minimo = int(args[1])
+    nome = tipo_produto(args[0])["nome"]; minimo = int(args[1])
     e = ler(); i = _garantir_item_estoque(e, nome)
-    i["minimo"] = max(0, minimo); i["atualizadoEm"] = int(time.time()*1000)
+    i["minimo"] = max(0, minimo)
+    i["atualizadoEm"] = i["metaAtualizadoEm"] = int(time.time()*1000)
+    i.pop("metaDerivada", None)
     sincronizar_falta_automatica(e, i); gravar(e)
     print(f"⚠️ Mínimo de {nome}: {minimo} · {rotulo_estoque(i)}")
 
@@ -2793,7 +3652,7 @@ def cmd_conferencia():
         for v in sorted([x for x in variantes_estoque(i) if not x.get("excluido")],
                         key=lambda x: -x.get("tem", 0)):
             mv = marca_padrao(v.get("marca", ""))
-            preco, peso = ultimo_preco_estoque(e, i["nome"], mv)
+            preco, peso = ultimo_preco_estoque(e, i["nome"], mv, v.get("sabor", ""))
             linha = f"      {v.get('tem',0)} {mv}"
             if v.get("sabor"): linha += f" · {v['sabor']}"
             if v.get("pesoGramas"):
@@ -2809,15 +3668,17 @@ def gerar_pre_lista(e):
     itens_pre, cheios, vistos = [], [], set()
     for i in e.get("itens", []):
         if i.get("excluido") or i.get("infiltrado"): continue
-        nome = nome_padrao(i["nome"])
-        if not nome or sem_acento(nome) in vistos: continue
-        vistos.add(sem_acento(nome))
+        t = tipo_produto(i["nome"], marca_preferida(i), i.get("sabor", ""))
+        nome = t["nome"]
+        if not nome or (t["tipo"], sem_acento(t["sabor"])) in vistos: continue
+        vistos.add((t["tipo"], sem_acento(t["sabor"])))
         qtd_habitual = max(1, i.get("qtd", 1))
         est = achar_estoque(e, nome)
         tem = tem_total_estoque(est) if est else 0
         meta = est.get("meta", 0) if est and est.get("meta", 0) > 0 else qtd_habitual
         comprar = comprar_para_meta(est) if est else qtd_habitual
-        item = {"nome": nome, "marcaPreferida": marca_preferida(i),
+        item = {"nome": nome, "sabor": t["sabor"],
+                "marcaPreferida": marca_preferida(i),
                 "categoria": i.get("categoria", "Outros"),
                 "qtd": comprar, "tem": tem, "meta": meta,
                 "minimo": minimo_estoque(est) if est else 0}
@@ -2834,12 +3695,17 @@ def aplicar_pre_lista(e):
     pre = e.get("preLista")
     if not pre: return 0
     refs = e.setdefault("referencias", {})
-    e["itens"] = [{"id": "mensal-" + sem_acento(i["nome"]).replace(" ", "-"),
-        "nome": nome_padrao(i["nome"]), "marca": "",
+    e["itens"] = [{"id": "mensal-" + sem_acento(
+            i["nome"] + " " + i.get("sabor", "")).strip().replace(" ", "-"),
+        "nome": tipo_produto(i["nome"], i.get("marcaPreferida", ""),
+                             i.get("sabor", ""))["nome"], "marca": "",
+        "sabor": tipo_produto(i["nome"], i.get("marcaPreferida", ""),
+                              i.get("sabor", ""))["sabor"],
         "marcaPreferida": marca_padrao(i.get("marcaPreferida", "")),
         "categoria": i.get("categoria") or categoria(i["nome"]),
         "qtd": max(1, i.get("qtd", 1)), "unidade": "",
-        "precoRefCentavos": referencia(e, i["nome"], i.get("marcaPreferida", "")),
+        "precoRefCentavos": referencia(e, i["nome"], i.get("marcaPreferida", ""),
+                                       i.get("sabor", "")),
         "precoCentavos": 0,
         "totalCentavos": None, "porPeso": False, "pesoGramas": 0, "precoKgCentavos": 0,
         "status": "pendente", "infiltrado": False, "excluido": False,
@@ -2952,9 +3818,7 @@ def cmd_produto(ean_bruto):
     """Codigo de barras: primeiro nas compras dela, depois na base
     publica via Worker /produto. Nunca inventa descricao."""
     ean = re.sub(r"\D", "", ean_bruto or "")
-    soma = sum(int(d) * (3 if (len(ean) - i) % 2 == 0 else 1)
-               for i, d in enumerate(ean[:-1])) if ean else 0
-    if len(ean) not in (8, 12, 13) or (10 - soma % 10) % 10 != int(ean[-1]):
+    if not ean_valido(ean):
         print("codigo invalido — confere os numeros embaixo das barrinhas")
         return
     e = ler()
@@ -2962,7 +3826,10 @@ def cmd_produto(ean_bruto):
         for it in compra.get("itens", []):
             if ean in (re.sub(r"\D", "", it.get("codigoBarras", "")),
                        re.sub(r"\D", "", it.get("codigoNota", ""))):
-                print(f"{it.get('nome','')} · {it.get('marca') or it.get('marcaPreferida','')}"
+                t = tipo_produto(it.get("nome", ""),
+                                 it.get("marca") or it.get("marcaPreferida", ""),
+                                 it.get("sabor", ""))
+                print(f"{nome_exibicao(it)} · {it.get('marca') or it.get('marcaPreferida','')}"
                       f" · {it.get('tamanhoEmbalagem','')} (suas compras)")
                 return
     # estoque/lista/falta: variante primeiro (ean do item pode ser
@@ -2973,12 +3840,13 @@ def cmd_produto(ean_bruto):
             for v in variantes_estoque(it) if chave_lista == "estoque" else []:
                 if not v.get("excluido") and \
                         re.sub(r"\D", "", v.get("codigoBarras", "") or "") == ean:
-                    print(f"{it.get('nome','')} · {v.get('marca','')}"
+                    print(f"{tipo_produto(it.get('nome',''), v.get('marca',''), v.get('sabor',''))['nome']}"
+                          f"{' ' + v['sabor'] if v.get('sabor') else ''} · {v.get('marca','')}"
                           f" · {v.get('tamanhoEmbalagem') or it.get('tamanhoEmbalagem','')}"
                           " (suas listas)")
                     return
             if re.sub(r"\D", "", it.get("codigoBarras", "") or "") == ean:
-                print(f"{it.get('nome','')} · "
+                print(f"{nome_exibicao(it)} · "
                       f"{it.get('marca') or it.get('marcaPreferida','')}"
                       f" · {it.get('tamanhoEmbalagem','')} (suas listas)")
                 return
@@ -2989,8 +3857,11 @@ def cmd_produto(ean_bruto):
     with urllib.request.urlopen(req, timeout=30) as r:
         resp = json.loads(r.read().decode())
     if resp.get("encontrado"):
-        print(f"{resp.get('nome','')} · {resp.get('marca','')}"
-              f" · {resp.get('tamanho','')} ({resp.get('fonte','base de produtos')})")
+        t = tipo_produto(resp.get("nome", ""), resp.get("marca", ""),
+                         "", resp.get("tamanho", ""))
+        print(f"{t['nome']}{' ' + t['sabor'] if t['sabor'] else ''} · "
+              f"{resp.get('marca','')} · {resp.get('tamanho','')} "
+              f"({resp.get('fonte','base de produtos')})")
     else:
         print("nao achei esse produto nem na internet")
 
@@ -3074,15 +3945,17 @@ def cmd_historico_meses():
         print(linha)
         for nome, (total_local, n_local) in gasto_por_local(e, chave).items():
             print(f"    📍 {nome}: {fmt(total_local)} ({n_local} compra(s))")
-def serie_precos(e, nome, marca=None):
+def serie_precos(e, nome, marca=None, sabor=""):
     """{AAAA-MM|tamanho: ponto} ultimo preco pago em cada mes/tamanho,
     NESTA marca (marca=None: qualquer; "": so sem marca registrada).
     Ponto: (preco, data, local, tipo, infiltrado, cheio, desconto,
     tamanho_rotulo, tamanho_chave, codigo)."""
+    t_alvo = tipo_produto(nome, marca or "", sabor)
     por_mes = {}
     for r in historico_visivel(e):
         for i in r.get("itens", []):
-            if sem_acento(nome_exibicao(i)) != sem_acento(nome_padrao(nome)):
+            if not _mesmo_tipo(i, {"nome": nome, "marca": marca or "",
+                                   "sabor": t_alvo["sabor"]}):
                 continue
             if marca is not None and sem_acento(marca_exibicao(i)) != \
                     sem_acento(marca_padrao(marca)):
@@ -3136,17 +4009,17 @@ def serie_precos(e, nome, marca=None):
         if nova not in normalizado or ponto[1] >= normalizado[nova][1]:
             normalizado[nova] = ponto
     return dict(sorted(normalizado.items()))
-def comparativo_marcas(e, nome):
+def comparativo_marcas(e, nome, sabor=""):
     """[(marca, ultimo, ultimo_mes, ultimo_local, menor, menor_mes,
     menor_local, ultimo_tipo, menor_tipo, tamanho_chave, ultimo_tamanho,
     menor_tamanho)] — uma linha por marca+TAMANHO (Su: "comparar 500
     por 500", nada de por litro), ordenado por tamanho e ultimo preco."""
-    marcas = marcas_do_item(e, nome)
-    if serie_precos(e, nome, ""): marcas.append("")
+    marcas = marcas_do_item(e, nome, sabor)
+    if serie_precos(e, nome, "", sabor): marcas.append("")
     linhas = []
     for marca in marcas:
         por_tamanho = {}
-        for chave, ponto in serie_precos(e, nome, marca).items():
+        for chave, ponto in serie_precos(e, nome, marca, sabor).items():
             por_tamanho.setdefault(ponto[8], []).append(
                 (chave.split("|")[0], ponto))
         for tam_chave, itens in por_tamanho.items():
@@ -3213,8 +4086,8 @@ def comparativo_ultimas_mensais(e):
         d = _dt.datetime.fromtimestamp(reg.get("data", 0) / 1000)
         out["mes" + chave] = f"{d.year:04d}-{d.month:02d}"
         out["local" + chave] = local_do_registro(reg)
-    def mapa(reg):
-        m = {}
+    def lista(reg):
+        out_lista = []
         for it in reg.get("itens", []):
             if it.get("excluido") or classe_item(it) != "mensal":
                 continue
@@ -3222,46 +4095,49 @@ def comparativo_ultimas_mensais(e):
             nome, marca = nome_exibicao(it), marca_exibicao(it)
             if preco <= 0 or not nome:
                 continue
-            m.setdefault((sem_acento(nome), sem_acento(marca)), []).append({
-                "nome": nome, "marca": marca,
+            out_lista.append({
+                "item": it, "nome": nome, "marca": marca,
                 "categoria": it.get("categoria", "Outros"),
                 "precoCentavos": preco, "porPeso": item_por_peso(it),
                 "tamanho": tamanho_item(it),
                 "codigoNota": it.get("codigoNota", "")})
-        return m
-    antes, agora = mapa(anterior), mapa(atual)
+        return out_lista
+    lista_antes, lista_agora = lista(anterior), lista(atual)
     # Su 16/12/2026: casar PRIMEIRO pelo codigo da nota (EAN/codigo
     # do produto na NF): mesmo codigo = mesmo produto, mesmo que o
     # nome/marca/tamanho venham escritos diferente de um mes pro
     # outro. Sem codigo igual, cai no item+marca+mesmo tamanho.
-    lista_antes = [dict(v, chave=k) for k, vs in antes.items() for v in vs]
-    lista_agora = [dict(v, chave=k) for k, vs in agora.items() for v in vs]
     usados, pares = set(), []
+    # 1) mesmo EAN/codigo da nota ja existente = mesmo produto,
+    # mesmo com tamanho so de um lado (sabor diferente nao casa)
     for b in lista_agora:
-        if not b["codigoNota"]:
-            continue
         for a in lista_antes:
-            if id(a) in usados or a["porPeso"] != b["porPeso"]:
+            if id(a) in usados:
                 continue
-            if a["codigoNota"] and a["codigoNota"] == b["codigoNota"]:
+            if mesmo_produto(a["item"], b["item"], comparativo=True) and (
+                    (a["codigoNota"] and a["codigoNota"] == b["codigoNota"])
+                    or (_registro_produto(a["item"])["eans"] &
+                        _registro_produto(b["item"])["eans"])):
                 usados.add(id(a)); pares.append((a, b, 5)); break
     casados_b = {id(b) for _, b, _ in pares}
+    # 2) tipo x tipo, mesmo sabor e mesmo tamanho, qualquer marca;
+    # mesma marca desempata. Tamanho diferente vira tamanhosDiferentes
+    # (sem preco por litro/kg).
     for b in lista_agora:
         if id(b) in casados_b:
             continue
-        restantes = [a for a in lista_antes
-                     if id(a) not in usados and a["chave"] == b["chave"]]
+        restantes = [a for a in lista_antes if id(a) not in usados
+                     and _mesmo_tipo_sabor(a["item"], b["item"])]
         if not restantes:
             continue
         a, melhor = None, -1
         for cand in restantes:
             if cand["porPeso"] != b["porPeso"]:
                 continue
-            ka, kb = bool(cand["tamanho"][0]), bool(b["tamanho"][0])
-            if ka and kb:
-                nota = 4 if mesmo_tamanho(cand["tamanho"], b["tamanho"]) else 0
-            elif not ka and not kb:
-                nota = 1
+            if mesmo_produto(cand["item"], b["item"], comparativo=True):
+                nota = 4 if cand["tamanho"][0] else 1
+                if sem_acento(cand["marca"]) == sem_acento(b["marca"]):
+                    nota += 1
             else:
                 nota = 0
             if nota > melhor:
@@ -3290,6 +4166,7 @@ def comparativo_ultimas_mensais(e):
             "diferencaCentavos": preco_agora - preco_antes,
             "porPeso": b["porPeso"],
             "codigoNota": b["codigoNota"] if melhor == 5 else "",
+            "marcaAnterior": a["marca"],
             "casouPorCodigo": melhor == 5,
             "tamanhoAnterior": rotulo_tamanho(a["tamanho"])
                 or rotulo_tamanho(b["tamanho"]),
@@ -3315,35 +4192,42 @@ def cmd_comparativo():
     igual = [i for i in comp["itens"] if i["diferencaCentavos"] == 0]
     print(f"Dos itens que repetiram nas duas compras mensais, "
           f"{len(caiu)} caíram e {len(subiu)} " + ("subiu." if len(subiu)==1 else "subiram."))
-    for titulo, itens, sinal in (("▼ CAIU", caiu, "▼"), ("▲ SUBIU", subiu, "▲"),
+    for titulo, itens, sinal in (("▼ CAIU", caiu, "−"), ("▲ SUBIU", subiu, "+"),
                                  ("= MESMO PREÇO", igual, "=")):
         if not itens: continue
         print(titulo)
         for i in itens:
-            detalhe = ((f"{i['tamanhoAtual']} · "
-                        if i.get("tamanhoAtual") else "")
+            marca_atual = marca_padrao(i.get("marca") or "")
+            marca_antes = marca_padrao(i.get("marcaAnterior") or "")
+            marca_det = (marca_atual if not marca_antes
+                         or marca_antes == marca_atual
+                         else f"{marca_antes} → {marca_atual}")
+            tam = i.get("tamanhoAtual") or i.get("tamanhoAnterior") or ""
+            detalhe = ((f"{marca_det} · " if marca_det else "")
+                       + (tam or "tamanho não anotado") + " · "
                        + f"{fmt(i['precoAnteriorCentavos'])} → "
                        + f"{fmt(i['precoAtualCentavos'])}")
-            print(f"  {emoji_item(i['nome'], i['categoria'])} "
-                  f"{nome_com_marca(i['nome'], i['marca'])}: {detalhe}  "
+            print(f"  {i['nome']}: {detalhe}  "
                   f"{sinal} {fmt(abs(i['diferencaCentavos']))}")
     # Su 16/12/2026: sem comparacao, nao aparece (Downy fora da aba)
 def cmd_preco(nome):
     nome_item, marca_falada = extrair_marca(nome)
+    t = tipo_produto(nome_item, marca_falada)
+    nome_item, sabor = t["nome"], t["sabor"]
     e = ler()
-    marcas = marcas_do_item(e, nome_item)
-    tem_sem_marca = bool(serie_precos(e, nome_item, ""))
+    marcas = marcas_do_item(e, nome_item, sabor)
+    tem_sem_marca = bool(serie_precos(e, nome_item, "", sabor))
     if not marcas and not tem_sem_marca:
-        ref = referencia(e, nome_item, marca_falada)
+        ref = referencia(e, nome_item, marca_falada, sabor)
         print(f"Sem compra registrada de {nome_com_marca(nome_item, marca_falada)}."
               + (f" Referencia atual: {fmt(ref)} cada." if ref else ""))
         return
     # marca pedida na frase, senao todas (uma serie por marca)
     alvo = [marca_falada] if marca_falada else marcas + ([""] if tem_sem_marca else [])
     for marca in alvo:
-        serie = serie_precos(e, nome_item, marca)
+        serie = serie_precos(e, nome_item, marca, sabor)
         if serie: _imprimir_serie(nome_item, marca, serie)
-    comp = comparativo_marcas(e, nome_item)
+    comp = comparativo_marcas(e, nome_item, sabor)
     if len(comp) > 1:
         print("Comparando as marcas no mesmo tamanho (ultimo preco):")
         vistos_tamanho = set()
@@ -3361,7 +4245,8 @@ def cmd_preco(nome):
 def cmd_marca(args):
     if len(args) < 2:
         print('Uso: cli.py marca "cafe" "Caboclo"'); return
-    nome, _ = extrair_marca(args[0]); marca = marca_padrao(" ".join(args[1:]))
+    nome, _ = extrair_marca(args[0])
+    nome = tipo_produto(nome)["nome"]; marca = marca_padrao(" ".join(args[1:]))
     e = ler()
     if definir_marca_preferida(e, nome, marca):
         gravar(e); print(f"Marca preferida de {nome}: {marca} ✓")
@@ -3381,7 +4266,7 @@ def definir_tamanho_historico(e, nome, marca, tamanho_texto, mes=""):
                 r.get("data", 0) / 1000)) != mes:
             continue
         for it in r.get("itens", []):
-            if sem_acento(nome_exibicao(it)) != sem_acento(nome_padrao(nome)):
+            if not _mesmo_tipo_sabor(it, nome, tipo_produto(nome, marca)["sabor"]):
                 continue
             if marca and sem_acento(marca_exibicao(it)) != \
                     sem_acento(marca_padrao(marca)):
@@ -3394,7 +4279,7 @@ def definir_tamanho_historico(e, nome, marca, tamanho_texto, mes=""):
     it["atualizadoEm"] = int(time.time() * 1000)
     r["atualizadoEm"] = int(time.time() * 1000)
     gravar_referencia(e, nome_exibicao(it), marca_exibicao(it),
-                      preco_pago_unit(it), tam[3])
+                      preco_pago_unit(it), tam[3], it.get("sabor", ""))
     return it
 def cmd_tamanho(args):
     if len(args) < 2:
@@ -3427,12 +4312,16 @@ def cmd_peguei(textos):
         resto = re.sub(r"^(muse[,\s]+)?(comprei|peguei|anota)\s+", "", resto, flags=re.I)
         qtd, nome_bruto = interpretar(resto)
         nome, marca = extrair_marca(nome_bruto)
+        t = tipo_produto(nome, marca)
+        nome, sabor = t["nome"], t["sabor"]
+        marca = marca or t["marca"]
         item = next((i for i in e["itens"] if not i.get("excluido")
-                     and sem_acento(i["nome"]) == sem_acento(nome)), None)
+                     and _mesmo_tipo_sabor(i, nome, sabor)), None)
         marca_compra = marca or (marca_preferida(item) if item else "")
-        ref = referencia_gondola_anterior(e, nome, marca_compra)
+        ref = referencia_gondola_anterior(e, nome, marca_compra, sabor)
         if item is None:
-            item = {"id": str(uuid.uuid4()), "nome": nome, "marca": marca_compra,
+            item = {"id": str(uuid.uuid4()), "nome": nome, "sabor": sabor,
+                    "marca": marca_compra,
                     "marcaPreferida": marca_compra, "categoria": categoria(nome),
                     "qtd": qtd, "unidade": "", "precoRefCentavos": ref,
                     "precoCentavos": 0, "totalCentavos": None, "porPeso": False,

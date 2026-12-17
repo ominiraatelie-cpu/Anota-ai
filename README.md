@@ -339,3 +339,13 @@ de segurança fora da máquina**, senão atualização futura não instala por c
   Correção nos três clientes: duplicado de nome nunca soma (vale o maior) e
   lápide não guarda quantidade (exceto sabores do suco, que a restauração
   lê). Tempero restaurado tem 2. Testes: 509 + 486 + 287 + 94 = 1376.
+- **v2.4 + PC v4.3 (17/12/2026)**: regra única de produto (mesmo EAN
+  ou mesmo tipo+tamanho; marca dentro do tipo no estoque, meta/mínimo
+  do tipo, baixa sem marca tira da que tem mais, comparativo
+  tipo×tipo mesmo tamanho qualquer marca sem preço por litro, EAN de
+  marca nova entra no tipo) espelhada em app/CLI/Worker/PC, sem
+  tabelinha manual; layout aprovado pela Su com correções (folha
+  branca, título grande sem nome do app, Semanal/Receitas funcionais,
+  falar sem cobrir último item, novembro abrindo a compra real,
+  comparativo com tamanho visível). Worker novo aguarda deploy
+  aprovado por ela. Testes: 529 + 557 + 349 + 148 + 32 = 1615.

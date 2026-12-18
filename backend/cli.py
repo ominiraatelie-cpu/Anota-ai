@@ -1374,6 +1374,13 @@ def _proteger_completar(estado, remoto):
             _carimbo(estado, "limiteAtualizadoEm"):
         estado["limiteCentavos"] = remoto.get("limiteCentavos", 30000)
         estado["limiteAtualizadoEm"] = _carimbo(remoto, "limiteAtualizadoEm")
+    # limite separado semanal/livre: carimbo proprio, sem fallback
+    # pro atualizadoEm (estado antigo nao apaga limite novo)
+    for _campo, _campo_em in (("limiteSemanalCentavos", "limiteSemanalAtualizadoEm"),
+                              ("limiteLivreCentavos", "limiteLivreAtualizadoEm")):
+        if (remoto.get(_campo_em, 0) or 0) > (estado.get(_campo_em, 0) or 0):
+            estado[_campo] = remoto.get(_campo, 0)
+            estado[_campo_em] = remoto.get(_campo_em, 0)
     if _carimbo(remoto, "localCompraEm") > _carimbo(estado, "localCompraEm"):
         estado["localCompra"] = remoto.get("localCompra", "")
         estado["localCompraEm"] = _carimbo(remoto, "localCompraEm")
@@ -2621,18 +2628,29 @@ def cmd_falta_jogar(nomes):
             print(f"{nome_padrao(f['nome'])} entrou na lista do mercado")
         f["excluido"] = True; f["atualizadoEm"] = int(time.time()*1000); jogadas += 1
     gravar(e); print(f"{jogadas} falta(s) jogada(s) na lista")
-def cmd_limite(arg):
+LIMITES = {"mensal": ("limiteCentavos", "limiteAtualizadoEm", 30000),
+           "semanal": ("limiteSemanalCentavos", "limiteSemanalAtualizadoEm", 0),
+           "livre": ("limiteLivreCentavos", "limiteLivreAtualizadoEm", 0)}
+def cmd_limite(arg, arg2=None):
+    # limite separado por contexto (Su 18/12/2026):
+    #   limite [mensal|semanal|livre] [valor]  (sem contexto = mensal)
     e = ler()
+    contexto = "mensal"
+    if arg and sem_acento(arg) in LIMITES:
+        contexto = sem_acento(arg); arg = arg2
+    campo, campo_em, padrao = LIMITES[contexto]
     if arg:
         valor = float(arg.replace("R$","").replace(".","").replace(",","."))
-        e["limiteCentavos"] = int(round(valor*100))
-        e["limiteAtualizadoEm"] = int(time.time()*1000); gravar(e)
+        e[campo] = int(round(valor*100))
+        e[campo_em] = int(time.time()*1000); gravar(e)
         carrinho = sum(subtotal(i) for i in e["itens"] if not i.get("excluido") and i.get("status")=="peguei")
-        faltam = e["limiteCentavos"] - carrinho
-        print(f"Limite agora e {fmt(e['limiteCentavos'])} | carrinho {fmt(carrinho)} | "
+        faltam = e[campo] - carrinho
+        print(f"Limite {contexto} agora e {fmt(e[campo])} | carrinho {fmt(carrinho)} | "
               + (f"faltam {fmt(faltam)}" if faltam >= 0 else f"passou {fmt(-faltam)}"))
     else:
-        print(f"Limite atual: {fmt(e.get('limiteCentavos',30000))}")
+        atual = e.get(campo, padrao)
+        print(f"Limite {contexto} atual: "
+              + (fmt(atual) if atual else "sem limite"))
 # ---------- QR do cupom (NFC-e) ----------
 PARADAS = {"de","da","do","das","dos","com","sem","kg","g","gr","ml","l","un","und",
            "pct","pacote","caixa","lata","garrafa","saco","pote","vidro","tipo","sabor"}
@@ -5027,7 +5045,7 @@ if __name__ == "__main__":
             print(comprar_falta(e, nome, unidades, peso)
                   or f"nao estava na falta: {nome}")
         gravar(e)
-    elif cmd == "limite": cmd_limite(sys.argv[2] if len(sys.argv)>2 else None)
+    elif cmd == "limite": cmd_limite(sys.argv[2] if len(sys.argv)>2 else None, sys.argv[3] if len(sys.argv)>3 else None)
     elif cmd == "local": cmd_local(sys.argv[2:])
     elif cmd == "apelido": cmd_apelido(sys.argv[2:])
     elif cmd == "gasto-local": cmd_gasto_local(sys.argv[2:])

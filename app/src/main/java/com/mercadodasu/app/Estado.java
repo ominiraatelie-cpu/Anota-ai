@@ -772,11 +772,29 @@ public final class Estado {
         aviso=nome+" entrou na lista do mercado"; } }catch(Exception e){ aviso=nome+" entrou na lista do mercado"; }
     resolverFalta(f); tocar(); return aviso; }
   public long limite(){ return raiz.optLong("limiteCentavos",30000); }
+  /** Limite separado por contexto (Su 18/12/2026): mensal,
+      semanal e livre, cada um com seu valor. O limite antigo
+      (limiteCentavos) E o da mensal — migracao sem perder nada e
+      estado antigo continua valendo. Semanal/livre comecam sem
+      limite (0 = sem limite) ate ela definir; nada inventado. */
+  public static String campoLimite(String contexto){
+    if("falta".equals(contexto))return "limiteSemanalCentavos";
+    if("livre".equals(contexto))return "limiteLivreCentavos";
+    return "limiteCentavos"; }
+  public static String campoLimiteEm(String contexto){
+    if("falta".equals(contexto))return "limiteSemanalAtualizadoEm";
+    if("livre".equals(contexto))return "limiteLivreAtualizadoEm";
+    return "limiteAtualizadoEm"; }
+  public long limite(String contexto){
+    if("falta".equals(contexto)||"livre".equals(contexto))
+      return Math.max(0,raiz.optLong(campoLimite(contexto),0));
+    return limite(); }
   /** Limite com carimbo proprio: fusao/Worker nao sobrescrevem
       limite novo com copia antiga (escalar por carimbo). */
-  public void definirLimite(long centavos){
-    try{ raiz.put("limiteCentavos",centavos);
-      raiz.put("limiteAtualizadoEm",System.currentTimeMillis()); }
+  public void definirLimite(long centavos){ definirLimite("lista",centavos); }
+  public void definirLimite(String contexto,long centavos){
+    try{ raiz.put(campoLimite(contexto),Math.max(0,centavos));
+      raiz.put(campoLimiteEm(contexto),System.currentTimeMillis()); }
     catch(Exception e){}
     tocar(); }
   /** Local da compra atual (campo de primeira classe, sincroniza). "" = nao definido. */
@@ -829,7 +847,9 @@ public final class Estado {
     // a direita com vao branco no meio ("nao quero assim, lado a lado,
     // porque vai ficar espaco em branco"). [0]=linha completa, [1]=valor.
     List<String[]> linhas=new ArrayList<>();
-    if(r.optLong("limiteCentavos")>0&&!TIPO_POR_FORA.equals(tipoCompra(r))){
+    if(r.optLong("limiteCentavos")>0&&(!TIPO_POR_FORA.equals(tipoCompra(r))
+        ||"falta".equals(r.optString("contextoCompra"))
+        ||"livre".equals(r.optString("contextoCompra")))){
       String v=Logica.fmt(r.optLong("limiteCentavos"));
       linhas.add(new String[]{"🎯 Limite era — "+v,v}); }
     if(r.optLong("descontoCentavos")>0){
@@ -2492,6 +2512,23 @@ public final class Estado {
     JSONObject est=acharEstoque(i.optString("nome",""));
     if(est!=null&&est.optInt("meta")>0)return comprarParaMeta(est);
     return Math.max(1,i.optInt("qtd",1)); }
+  /** Sugestao da lista (Su 18/12/2026): comprar = meta do estoque
+      menos o que tem; sem meta, a quantidade anotada. Papel
+      higienico ja vem em pacotes via comprarParaMeta. */
+  public int sugestaoCompraLista(JSONObject i){
+    return quantidadeComprarItem(i); }
+  /** Meta completa: tem o bastante, lista mostra apagadinho sem
+      quadradinho marcavel. Sem meta nunca e "completa". */
+  public boolean metaCompletaLista(JSONObject i){
+    if(i==null)return false;
+    JSONObject est=acharEstoque(i.optString("nome",""));
+    return est!=null&&est.optInt("meta")>0&&comprarParaMeta(est)<=0; }
+  /** Unidade da sugestao: rolos viram pacotes na lista. */
+  public String unidadeSugestaoLista(JSONObject i){
+    JSONObject est=i==null?null:acharEstoque(i.optString("nome",""));
+    if(est!=null&&est.optInt("meta")>0&&estoqueEmRolos(est))
+      return sugestaoCompraLista(i)==1?"pacote":"pacotes";
+    return i==null?"un":i.optString("unidade","un"); }
   public int necessarioMetaUnidades(JSONObject i){
     if(i==null)return -1;
     JSONObject est=acharEstoque(i.optString("nome",""));
@@ -3401,6 +3438,66 @@ public final class Estado {
       delta (tamanhosDiferentes), salvo mesmo EAN ou mesmo codigo
       da nota ja existente, que casa e herda o tamanho conhecido.
       Sabor do suco em po separa a linha. Compra mista: so mensal. */
+  /** Comparativo por item (previa aprovada 18/12/2026): grupo
+      item+marca+tamanho+sabor, linhas mercado/data/preco, gôndola
+      e pago em grupos separados (nunca mistura), sem preco por
+      litro/kg. So grupo com 2+ linhas comparaveis aparece. */
+  public JSONArray comparativoPorItem(){
+    Map<String,JSONObject> grupos=new LinkedHashMap<>();
+    Map<String,Map<String,JSONObject>> linhasPorGrupo=new LinkedHashMap<>();
+    JSONArray h=historicoVisivel();
+    for(int k=0;k<h.length();k++){ JSONObject r=h.optJSONObject(k);
+      if(r==null||r.optJSONArray("itens")==null)continue;
+      String mercado=localDoRegistro(r);
+      JSONArray its=r.optJSONArray("itens");
+      for(int j=0;j<its.length();j++){ JSONObject it=its.optJSONObject(j);
+        if(it==null||it.optBoolean("excluido"))continue;
+        String tipo=Logica.tipoProduto(nomeExibicao(it),marcaExibicao(it));
+        String marca=marcaExibicao(it);
+        String tamanho=tamanhoItem(it)[3];
+        String sabor=saborItem(it);
+        if(sabor.isEmpty())sabor=Logica.saborProduto(
+          nomeExibicao(it),marcaExibicao(it));
+        long pago=precoPagoUnit(it);
+        long gondola=it.optLong("precoGondolaCentavos");
+        String[][] precos={{"pago",String.valueOf(pago)},
+          {"gôndola",String.valueOf(gondola)}};
+        for(String[] par:precos){
+          long preco=Long.parseLong(par[1]);
+          if(preco<=0)continue;
+          String chave=Logica.semAcento(tipo)+"|"+Logica.semAcento(marca)
+            +"|"+Logica.semAcento(tamanho)+"|"+Logica.semAcento(sabor)
+            +"|"+par[0];
+          JSONObject grupo=grupos.get(chave);
+          if(grupo==null){ grupo=new JSONObject();
+            try{ grupo.put("nome",tipo); grupo.put("marca",marca);
+              grupo.put("tamanho",tamanho); grupo.put("sabor",sabor);
+              grupo.put("tipoPreco",par[0]); }catch(Exception e){}
+            grupos.put(chave,grupo);
+            linhasPorGrupo.put(chave,new LinkedHashMap<>()); }
+          String chaveLinha=Logica.semAcento(mercado)+"|"+r.optLong("data");
+          JSONObject linha=new JSONObject();
+          try{ linha.put("mercado",mercado);
+            linha.put("data",r.optLong("data"));
+            linha.put("precoCentavos",preco); }catch(Exception e){}
+          linhasPorGrupo.get(chave).put(chaveLinha,linha); } } }
+    JSONArray out=new JSONArray();
+    List<JSONObject> lista=new ArrayList<>();
+    for(Map.Entry<String,JSONObject> e:grupos.entrySet()){
+      List<JSONObject> linhas=new ArrayList<>(
+        linhasPorGrupo.get(e.getKey()).values());
+      if(linhas.size()<2)continue;
+      linhas.sort((a,b)->{ int c=Long.compare(
+          a.optLong("precoCentavos"),b.optLong("precoCentavos"));
+        return c!=0?c:Long.compare(b.optLong("data"),a.optLong("data")); });
+      JSONArray arr=new JSONArray();
+      for(JSONObject l:linhas)arr.put(l);
+      try{ e.getValue().put("linhas",arr); }catch(Exception ex){}
+      lista.add(e.getValue()); }
+    lista.sort((a,b)->Logica.semAcento(a.optString("nome"))
+      .compareTo(Logica.semAcento(b.optString("nome"))));
+    for(JSONObject g:lista)out.put(g);
+    return out; }
   public JSONObject comparativoUltimasMensais(){
     JSONObject out=new JSONObject(); JSONArray linhas=new JSONArray();
     JSONArray separados=new JSONArray();
@@ -3763,7 +3860,7 @@ public final class Estado {
       reg.put("atualizadoEm",System.currentTimeMillis());
       reg.put("itens",comprados); reg.put("subtotalCentavos",total); reg.put("infiltradosCentavos",infiltrados);
       reg.put("descontoCentavos",descontoCentavos);
-      reg.put("limiteCentavos","lista".equals(contexto)?limite():0);
+      reg.put("limiteCentavos",limite(contexto));
       if(contexto!=null&&!contexto.isEmpty())
         reg.put("contextoCompra",contexto);
       reg.put("mercado",localFinal); reg.put("local",localFinal); reg.put("origem","manual");
@@ -4782,7 +4879,15 @@ public final class Estado {
       int vezes=comprasPorItem.get(e.getKey()).size();
       if(vezes<2)continue;
       if(acharItemExato(e.getValue().optString("nome"))!=null)continue;
+      // definirDestinoItem grava a decisao so pela chave do tipo;
+      // sem a busca alternativa o "Agora nao" nunca era achado e
+      // o card voltava sempre (Su 18/12/2026)
       JSONObject decisao=decisoesDestino().optJSONObject(e.getKey());
+      if(decisao==null){
+        String chaveTipo=e.getKey();
+        int barra=chaveTipo.indexOf('|');
+        if(barra>0)chaveTipo=chaveTipo.substring(0,barra);
+        decisao=decisoesDestino().optJSONObject(chaveTipo); }
       if(decisao!=null){
         String destino=decisao.optString("destino");
         if("mensal".equals(destino)||"semanal".equals(destino))continue;
@@ -6327,6 +6432,16 @@ public final class Estado {
       r.put("limiteCentavos",donoLimite.limite());
       r.put("limiteAtualizadoEm",Math.max(carimboLimiteLocal,
         carimboLimiteRemoto));
+      // limite separado semanal/livre: cada um pelo seu carimbo;
+      // estado antigo sem o campo vale 0 com carimbo 0 e nunca
+      // apaga limite novo do outro lado
+      for(String ctxLim:new String[]{"falta","livre"}){
+        String campo=campoLimite(ctxLim), campoEm=campoLimiteEm(ctxLim);
+        long emLocal=local.raiz.optLong(campoEm);
+        long emRemoto=remoto.raiz.optLong(campoEm);
+        Estado dono=emLocal>=emRemoto?local:remoto;
+        r.put(campo,dono.limite(ctxLim));
+        r.put(campoEm,Math.max(emLocal,emRemoto)); }
       r.put("atualizadoEm",Math.max(local.raiz.optLong("atualizadoEm"),
         remoto.raiz.optLong("atualizadoEm")));
       r.put("organizacaoVersao",Math.max(

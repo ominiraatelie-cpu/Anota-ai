@@ -855,5 +855,21 @@ eq(false, mesmoProduto({nome:"Sabonete",marca:"Ypê",sabor:"Frésia e Pêssego",
   eq(String(JSON.stringify({versionCode:124,versionName:"2.47"}).length),
      rver.headers.get("content-length"),"worker versao content-length");
 }
+
+{
+  // v2.49 limite separado: estado antigo nao apaga semanal/livre
+  const comLimites={atualizadoEm:2000,limiteCentavos:40000,
+    limiteAtualizadoEm:2000,limiteSemanalCentavos:10000,
+    limiteSemanalAtualizadoEm:2000,limiteLivreCentavos:5000,
+    limiteLivreAtualizadoEm:2000,itens:[],faltas:[],estoque:[],
+    historico:[]};
+  const antigo={atualizadoEm:999999,limiteCentavos:30000,
+    limiteAtualizadoEm:1000,itens:[],faltas:[],estoque:[],
+    historico:[]};
+  const f=fundirEstadoServidor(comLimites,antigo);
+  eq(10000,f.limiteSemanalCentavos,"worker merge nao apaga limite semanal");
+  eq(5000,f.limiteLivreCentavos,"worker merge nao apaga limite livre");
+  eq(40000,f.limiteCentavos,"worker merge limite mensal novo vence");
+}
 console.log(`${ok} passaram, ${falhas} falharam`);
 process.exit(falhas ? 1 : 0);

@@ -1675,4 +1675,24 @@ cli._organizar_estado(_dif)
 eq(2, len([i for i in _dif["itens"] if not i.get("excluido")]),
    "cli precos diferentes idempotente")
 
+
+# v2.49 limite separado: estado antigo nao apaga semanal/livre
+_lim_estado = {"atualizadoEm": 999999, "limiteCentavos": 30000,
+               "limiteAtualizadoEm": 1000, "itens": [], "faltas": [],
+               "estoque": [], "historico": []}
+_lim_remoto = {"atualizadoEm": 2000, "limiteCentavos": 40000,
+               "limiteAtualizadoEm": 2000,
+               "limiteSemanalCentavos": 10000,
+               "limiteSemanalAtualizadoEm": 2000,
+               "limiteLivreCentavos": 5000,
+               "limiteLivreAtualizadoEm": 2000,
+               "itens": [], "faltas": [], "estoque": [], "historico": []}
+cli._proteger_completar(_lim_estado, _lim_remoto)
+eq(10000, _lim_estado.get("limiteSemanalCentavos"),
+   "cli merge nao apaga limite semanal")
+eq(5000, _lim_estado.get("limiteLivreCentavos"),
+   "cli merge nao apaga limite livre")
+eq(40000, _lim_estado.get("limiteCentavos"),
+   "cli merge limite mensal novo vence")
+
 print(f"{ok} passaram, {falhas} falharam"); sys.exit(1 if falhas else 0)

@@ -72,7 +72,7 @@ public class MainActivity extends Activity {
   final Object travaEstado=new Object();
   Button btnAtualizar=null; AlertDialog dlgAtualizacao=null; TextView txtProgressoAtualizacao=null;
   File apkPendenteInstalar=null;
-  String busca=""; View barraBusca; java.util.ArrayDeque<String> pilhaDesfazer=new java.util.ArrayDeque<>(); String ultimoJson=null; java.util.Set<String> mesesAbertos=new java.util.HashSet<>(), mesesFechados=new java.util.HashSet<>(), comprasAbertas=new java.util.HashSet<>(), estoqueAberto=new java.util.HashSet<>(); String ultimoResumo=null; String filtroLocal=""; String filtroTipo=""; JSONObject ultimoItem=null; String estadoAntesVoz=null;
+  String busca=""; View barraBusca; java.util.ArrayDeque<String> pilhaDesfazer=new java.util.ArrayDeque<>(); String ultimoJson=null; java.util.Set<String> mesesAbertos=new java.util.HashSet<>(), mesesFechados=new java.util.HashSet<>(), comprasAbertas=new java.util.HashSet<>(), estoqueAberto=new java.util.HashSet<>(); boolean conferenciaAberta=false; String ultimoResumo=null; String ultimoResumoVisto=null; String ultimoResumoTela=null; long ultimoResumoEm=0; String filtroLocal=""; String filtroTipo=""; JSONObject ultimoItem=null; String estadoAntesVoz=null;
   final Handler handler=new Handler(Looper.getMainLooper());
 
   float densidadeCache=0;
@@ -411,15 +411,27 @@ public class MainActivity extends Activity {
     LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(38),dp(38));
     lp.rightMargin=dp(9); f.setLayoutParams(lp);
     return f; }
-  View instrucaoFlag(){
-    LinearLayout c=new LinearLayout(this);
-    c.setOrientation(LinearLayout.VERTICAL);
-    c.setBackgroundColor(Color.WHITE);
-    c.setPadding(0,dp(12),0,dp(2));
-    c.addView(texto("Marque só o que vai subir pro carrinho",
-      16,COR_TEXTO,true));
-    c.addView(textoApoio("Sem marcar o quadradinho, fica fora da lista do mercado."));
-    return c; }
+  View instrucaoFlag(){ return instrucaoFlag(tela); }
+  View instrucaoFlag(String contexto){
+    // instrucao uma vez so, curta, com a contagem (previa aprovada)
+    int[] sel=estado.selecaoCarrinho(contexto);
+    TextView t=texto("Marca o quadradinho do que vai ao carrinho.  "
+      +sel[0]+" de "+sel[1]+" marcados",14.5f,CINZA,false);
+    t.setPadding(0,dp(12),0,dp(2));
+    return t; }
+  /** Selo "comprar X" da lista: sugestao meta - tem (Su 18/12/2026).
+      Meta completa = "já tem o bastante" apagadinho. */
+  TextView seloComprarLista(JSONObject i){
+    boolean completa=estado.metaCompletaLista(i);
+    int comprar=estado.sugestaoCompraLista(i);
+    TextView selo=texto(completa?"já tem o bastante"
+      :"comprar "+comprar+(estado.unidadeSugestaoLista(i).startsWith("pacote")
+        ?" "+estado.unidadeSugestaoLista(i):""),
+      14.5f,completa?CINZA:COR_ESC,true);
+    selo.setSingleLine(true); selo.setGravity(Gravity.END);
+    if(!completa){ selo.setBackground(fundo(COR_SUAVE,99));
+      selo.setPadding(dp(12),dp(5),dp(12),dp(5)); }
+    return selo; }
   Button botaoPequeno(String s){ Button b=new Button(this); b.setText(s); b.setTextSize(14.5f*escalaLetra());
     b.setTextColor(COR_ESC); b.setBackground(fundoBotao(Color.WHITE,99,BORDA_CARD));
     b.setPadding(dp(10),dp(6),dp(10),dp(6)); b.setAllCaps(false);
@@ -568,13 +580,13 @@ public class MainActivity extends Activity {
     linhaMarca.setOrientation(LinearLayout.HORIZONTAL);
     linhaMarca.setGravity(Gravity.CENTER_VERTICAL);
     Space espMarca=new Space(this);
-    linhaMarca.addView(espMarca,new LinearLayout.LayoutParams(dp(42),dp(42)));
+    linhaMarca.addView(espMarca,new LinearLayout.LayoutParams(dp(86),dp(42)));
     TextView nomeApp=textoPrevia("Anota Aí",22,COR_TEXTO,true);
     nomeApp.setGravity(Gravity.CENTER); nomeApp.setSingleLine(true);
     linhaMarca.addView(nomeApp,new LinearLayout.LayoutParams(
       0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
-    Button btnConfig=new Button(this); btnConfig.setText("⚙");
-    btnConfig.setTextSize(22); btnConfig.setTextColor(0xFF39769F);
+    Button btnConfig=new Button(this); btnConfig.setText("⚙ Config.");
+    btnConfig.setTextSize(14); btnConfig.setSingleLine(true); btnConfig.setTextColor(0xFF39769F);
     btnConfig.setBackground(fundoBotao(Color.WHITE,99,BORDA_CARD));
     btnConfig.setAllCaps(false); btnConfig.setMinWidth(0);
     btnConfig.setMinimumWidth(0); btnConfig.setMinHeight(0);
@@ -582,7 +594,7 @@ public class MainActivity extends Activity {
     btnConfig.setGravity(Gravity.CENTER);
     btnConfig.setContentDescription("Configurações");
     btnConfig.setOnClickListener(v->abrirConfiguracoes());
-    linhaMarca.addView(btnConfig,new LinearLayout.LayoutParams(dp(42),dp(42)));
+    linhaMarca.addView(btnConfig,new LinearLayout.LayoutParams(dp(86),dp(42)));
     folha.addView(linhaMarca);
     // topo: titulo grande da tela + seletor + botao + redondo
     LinearLayout cab=new LinearLayout(this); cab.setOrientation(LinearLayout.VERTICAL);
@@ -597,8 +609,8 @@ public class MainActivity extends Activity {
     // UM seletor discreto (Su 17/12/2026: "nao gostei desse monte de
     // emojis na primeira linha"): ordenar/tamanho/ocultar/atualizar/
     // letra/desfazer/maos livres moram dentro dele, topo enxuto.
-    btnSeletor=new Button(this); btnSeletor.setText("⇅");
-    btnSeletor.setTextSize(20); btnSeletor.setTextColor(COR_ESC);
+    btnSeletor=new Button(this); btnSeletor.setText("⇅ Opções");
+    btnSeletor.setTextSize(14); btnSeletor.setSingleLine(true); btnSeletor.setTextColor(COR_ESC);
     btnSeletor.setBackground(fundoBotao(Color.WHITE,99,BORDA_CARD));
     btnSeletor.setAllCaps(false); btnSeletor.setMinWidth(0);
     btnSeletor.setMinimumWidth(0); btnSeletor.setMinHeight(0);
@@ -606,7 +618,7 @@ public class MainActivity extends Activity {
     btnSeletor.setGravity(Gravity.CENTER);
     btnSeletor.setContentDescription("Seletor e opções da tela");
     btnSeletor.setOnClickListener(v->abrirSeletor());
-    LinearLayout.LayoutParams lpSel=new LinearLayout.LayoutParams(dp(58),dp(44));
+    LinearLayout.LayoutParams lpSel=new LinearLayout.LayoutParams(dp(92),dp(44));
     lpSel.rightMargin=dp(10); linhaTitulo.addView(btnSeletor,lpSel);
     btnAdicionar=new Button(this); btnAdicionar.setText("+");
     btnAdicionar.setTextSize(28); btnAdicionar.setTextColor(Color.WHITE);
@@ -766,7 +778,7 @@ public class MainActivity extends Activity {
       itemNav.setContentDescription(navOps[k][1]);
       TextView icNav=textoPrevia(navOps[k][0],20,CINZA,false);
       icNav.setGravity(Gravity.CENTER); icNav.setIncludeFontPadding(false);
-      TextView txNav=textoPrevia(navOps[k][1],12,CINZA,false);
+      TextView txNav=textoPrevia(navOps[k][1],14,CINZA,false);
       txNav.setGravity(Gravity.CENTER); txNav.setIncludeFontPadding(false);
       txNav.setSingleLine(true);
       txNav.setPadding(0,dp(3),0,0);
@@ -911,7 +923,10 @@ public class MainActivity extends Activity {
       opcaoMenu(caixa,"🏷️ Ler etiqueta da gôndola",
         this::pedirCameraEtiqueta,dlg);
       opcaoMenu(caixa,"🛒 Jogar tudo na lista mensal",
-        this::jogarTudoFaltaNaLista,dlg); }
+        this::jogarTudoFaltaNaLista,dlg);
+      opcaoMenu(caixa,"👥 Compartilhar lista",
+        this::abrirCompartilharFamilia,dlg);
+      opcaoMenu(caixa,"🗂 Ver catálogo",()->abrirCatalogo("falta"),dlg); }
     if("lista".equals(tela)){
       grupoMenu(caixa,"Compras");
       opcaoMenu(caixa,"🛒 Carrinho — Cheguei no mercado",()->{
@@ -934,7 +949,10 @@ public class MainActivity extends Activity {
       opcaoMenu(caixa,buscaAberta?"🔎 Fechar busca":"🔎 Buscar item",
         ()->{ buscaAberta=!buscaAberta;
           if(!buscaAberta)busca=""; desenhar(); },dlg);
-      opcaoMenu(caixa,"+ Infiltrado",()->novoItemManual(true),dlg); }
+      opcaoMenu(caixa,"+ Infiltrado",()->novoItemManual(true),dlg);
+      opcaoMenu(caixa,"👥 Compartilhar lista",
+        this::abrirCompartilharFamilia,dlg);
+      opcaoMenu(caixa,"🗂 Ver catálogo",()->abrirCatalogo("lista"),dlg); }
     if("historico".equals(tela)){
       grupoMenu(caixa,"Compras");
       opcaoMenu(caixa,"📷 Ler QR do cupom",this::abrirLeitorQr,dlg);
@@ -970,8 +988,14 @@ public class MainActivity extends Activity {
       ?"🔊 Confirmação falada: ligada"
       :"🔇 Confirmação falada: desligada",this::alternarVoz,dlg);
     grupoMenu(caixa,"Compra");
-    opcaoMenu(caixa,"🎯 Limite da compra: "+Logica.fmt(estado.limite()),
-      this::editarLimite,dlg);
+    opcaoMenu(caixa,"🎯 Limite mensal: "+Logica.fmt(estado.limite("lista")),
+      ()->editarLimite("lista"),dlg);
+    opcaoMenu(caixa,"🎯 Limite semanal: "
+      +(estado.limite("falta")>0?Logica.fmt(estado.limite("falta"))
+        :"sem limite"),()->editarLimite("falta"),dlg);
+    opcaoMenu(caixa,"🎯 Limite compra livre: "
+      +(estado.limite("livre")>0?Logica.fmt(estado.limite("livre"))
+        :"sem limite"),()->editarLimite("livre"),dlg);
     String localCfg=estado.localCompra();
     opcaoMenu(caixa,localCfg.isEmpty()?"📍 Local da compra"
       :"📍 Local: "+nomeTxt(localCfg),this::editarLocal,dlg);
@@ -1185,13 +1209,11 @@ public class MainActivity extends Activity {
   Button botaoCheguei(String contexto){
     boolean comprandoAqui=modoCompras&&contexto.equals(listaComprando);
     int[] sel=estado.selecaoCarrinho(contexto);
-    Button b=botaoPrimario(comprandoAqui?"✓ Terminei"
+    Button b=botaoPrimario(comprandoAqui?"✓ Terminei — conferir no caixa"
       :sel[0]==0
         ?"🛒 Cheguei no mercado\ncompra livre, sem lista — espelho do caixa"
         :"🛒 Cheguei no mercado   "+sel[0]+" de "+sel[1]
-          +"\nsubir os "+sel[0]+" selecionados"
-          +("lista".equals(contexto)
-            ?" · limite "+Logica.fmt(estado.limite()):""));
+          +"\nsubir os "+sel[0]+" selecionados");
     b.setSingleLine(false); b.setEllipsize(null);
     b.setPadding(dp(14),dp(10),dp(14),dp(10));
     b.setTextSize(16*escalaLetra()/Logica.LETRA_MEDIA);
@@ -1246,9 +1268,6 @@ public class MainActivity extends Activity {
         botoesListas[k].setTextColor(ativaLista?Color.WHITE:0xFF3F5F78);
         botoesListas[k].setTypeface(ativaLista
           ?Typeface.DEFAULT_BOLD:Typeface.DEFAULT); } }
-    boolean precisaMensal="lista".equals(tela)||modoCompras;
-    long carrinho=precisaMensal?estado.totalCarrinho("lista"):0,
-      limite=estado.limite(), faltam=Logica.faltamLimite(limite,carrinho);
     atualizarRodapeCarrinho();
     txtTotal.setText("carrinho".equals(tela)?"Carrinho"
       :nasListas?"Listas"
@@ -1257,40 +1276,11 @@ public class MainActivity extends Activity {
       :"qr".equals(tela)?"Conferir cupom"
       :"prelista".equals(tela)?"Pré-lista"
       :"Estoque");
-    barra.setProgress(limite>0?(int)Math.min(1000,carrinho*1000/limite):0);
-    barra.getProgressDrawable().setColorFilter(faltam<0?VERMELHO:COR,PorterDuff.Mode.SRC_IN);
-    int[] prog=precisaMensal?estado.progresso("lista"):new int[]{0,0};
-    String resumoLimite;
-    if(faltam<0) resumoLimite="⚠ Passou "+Logica.fmt(-faltam)+" do limite de "+Logica.fmt(limite);
-    else if(carrinho==0) resumoLimite="Limite "+Logica.fmt(limite)+"  ·  previsto "+Logica.fmt(estado.totalPrevisto());
-    else resumoLimite="Faltam "+Logica.fmt(faltam)+" pro limite de "+Logica.fmt(limite)
-        +"  ·  previsto "+Logica.fmt(estado.totalPrevisto());
-    if(faltam>=0&&limite>0&&carrinho>=limite*0.9&&carrinho>0)resumoLimite="⚠ Encostando no limite! "+resumoLimite;
-    boolean naLista="lista".equals(tela);
+    // lista sem valor (Su 18/12/2026): sem limite/previsto no topo
+    // da Mensal — limite mora no painel do Carrinho
     barra.setVisibility(View.GONE);
-    if(naLista){
-      String localSub=estado.localCompra();
-      // quebra intencional: linha do dinheiro, linha do progresso —
-      // nunca a orfa "pegos ✏️" sozinha no fim (render 412). Valores
-      // com espaco inquebravel pra "previsto R$ 299,02" nao partir
-      // no meio quando a fonte cresce.
-      // ctx igual a tela mostrada: limite · previsto · N itens.
-      // Carrinho/pegos/local so aparecem comprando, sem poluir.
-      String ctxMensal="Limite "+Logica.fmt(limite)
-        +" · previsto "+Logica.fmt(estado.totalPrevisto())
-        +" · "+prog[1]+" itens";
-      if(faltam<0)ctxMensal="⚠ Passou "+Logica.fmt(-faltam)
-        +" do limite de "+Logica.fmt(limite)+" · "+prog[1]+" itens";
-      if(modoCompras||carrinho>0)ctxMensal+="\n🛒 Carrinho "
-        +Logica.fmt(carrinho)+" · "+prog[0]+"/"+prog[1]+" pegos"
-        +(localSub.isEmpty()?"":" · 📍 "+localSub);
-      txtLimite.setText(ctxMensal);
-      txtLimite.setOnClickListener(v->editarLimite());
-      barra.setOnClickListener(v->editarLimite());
-    } else {
-      txtLimite.setOnClickListener(null);
-      txtLimite.setText(contextoCabecalho());
-    }
+    txtLimite.setOnClickListener(null);
+    txtLimite.setText(contextoCabecalho());
     if(Config.ENDPOINT.isEmpty()) mostrarSync("Lista salva neste celular · sincronização aguardando ativação",true);
     if(barraBusca!=null)barraBusca.setVisibility("lista".equals(tela)&&buscaAberta?View.VISIBLE:View.GONE);
     // "+" no topo: rotulo da tela; historico/QR/pre-lista nao tem inclusao aqui
@@ -1344,6 +1334,21 @@ public class MainActivity extends Activity {
       if(trocouTela&&rolagemPrincipal!=null)
         rolagemPrincipal.post(()->rolagemPrincipal.scrollTo(0,0));
       return; }
+    // faixa de aviso temporaria (Su 18/12/2026): some sozinha em
+    // ~6s, nao segue pra outras abas; Desfazer vale enquanto visivel
+    if(ultimoResumo!=null&&!ultimoResumo.equals(ultimoResumoVisto)){
+      ultimoResumoVisto=ultimoResumo; ultimoResumoTela=tela;
+      ultimoResumoEm=System.currentTimeMillis();
+      final String resumoAgendado=ultimoResumo;
+      handler.postDelayed(()->{
+        if(resumoAgendado.equals(ultimoResumo)
+            &&System.currentTimeMillis()-ultimoResumoEm>=5800){
+          ultimoResumo=null; ultimoResumoVisto=null; desenhar(); } },
+        6000); }
+    if(ultimoResumo!=null&&(trocouTela
+        &&!tela.equals(ultimoResumoTela)
+        ||System.currentTimeMillis()-ultimoResumoEm>6500)){
+      ultimoResumo=null; ultimoResumoVisto=null; }
     if(ultimoResumo!=null) conteudo.addView(cartaoVoz());
     if("qr".equals(tela)&&notaQr!=null) desenharConferenciaQr();
     else if("carrinho".equals(tela)) desenharCarrinho();
@@ -1373,6 +1378,9 @@ public class MainActivity extends Activity {
         :"falta".equals(listaComprando)?"Semanal":"Mensal")
         +" · você está no mercado"
       :"Cheguei no mercado: compra livre ou com lista";
+    if("lista".equals(tela)) return modoCompras&&"lista".equals(listaComprando)
+      ?"Comprando a lista mensal · fala item e preço"
+      :"Compra do mês";
     if("falta".equals(tela)) return modoCompras&&"falta".equals(listaComprando)
       ?"Comprando a lista semanal · fala item e preço"
       :"O que falta em casa esta semana";
@@ -1403,8 +1411,14 @@ public class MainActivity extends Activity {
     desfazer.setTextColor(VERMELHO);
     desfazer.setOnClickListener(v->{ if(estadoAntesVoz!=null){
       estado=Estado.deJson(estadoAntesVoz); ultimoResumo=null;
+      ultimoResumoVisto=null;
       mudou(); } });
     c.addView(desfazer);
+    Button fecharAviso=botaoAcaoPrevia("✕",false);
+    fecharAviso.setContentDescription("Fechar aviso");
+    fecharAviso.setOnClickListener(v->{ ultimoResumo=null;
+      ultimoResumoVisto=null; desenhar(); });
+    c.addView(fecharAviso);
     return c; }
   View cartaoLocal(){
     LinearLayout c=new LinearLayout(this); c.setOrientation(LinearLayout.HORIZONTAL);
@@ -1482,34 +1496,43 @@ public class MainActivity extends Activity {
     gigante.setPadding(0,dp(4),0,0); painel.addView(gigante);
     painel.addView(texto(prog[0]+(prog[0]==1?" item":" itens")
       +" no carrinho",15,0xFF52738C,false));
-    long limite=estado.limite();
+    // limite separado por contexto (Su 18/12/2026): painel mostra
+    // o limite DESTA aba; 0 = sem limite, sem barra ate ela definir
+    long limite=estado.limite(contexto);
     long faltam=Logica.faltamLimite(limite,total);
     LinearLayout linhaLimite=new LinearLayout(this);
     linhaLimite.setOrientation(LinearLayout.HORIZONTAL);
+    linhaLimite.setGravity(Gravity.CENTER_VERTICAL);
     linhaLimite.setPadding(0,dp(16),0,0);
-    linhaLimite.addView(texto("Limite de gasto",15,COR_TEXTO,true),
+    String rotuloLimite=limite>0
+      ?"Limite "+Logica.fmt(limite)+" · "
+        +(faltam>=0?"faltam "+Logica.fmt(faltam)
+          :"⚠ passou "+Logica.fmt(-faltam))
+        +" · "+prog[0]+" de "+Math.max(prog[1],prog[0])+" pegos"
+      :"Sem limite definido · "+prog[0]+" de "
+        +Math.max(prog[1],prog[0])+" pegos";
+    linhaLimite.addView(texto(rotuloLimite,14.5f,
+        limite>0&&faltam<0?VERMELHO:CINZA,false),
       new LinearLayout.LayoutParams(0,
         ViewGroup.LayoutParams.WRAP_CONTENT,1));
-    TextView txtFaltam=texto(faltam>=0
-      ?"faltam "+Logica.fmt(faltam)
-      :"⚠ passou "+Logica.fmt(-faltam),15,
-      faltam<0?VERMELHO:COR,true);
-    txtFaltam.setGravity(Gravity.END);
-    linhaLimite.addView(txtFaltam);
-    linhaLimite.setOnClickListener(v->editarLimite());
+    Button btnLimite=botaoAcaoPrevia("✏️ Limite",false);
+    btnLimite.setContentDescription("Editar limite "
+      +("falta".equals(contexto)?"semanal"
+        :"livre".equals(contexto)?"da compra livre":"mensal"));
+    btnLimite.setOnClickListener(v->editarLimite(contexto));
+    linhaLimite.addView(btnLimite);
     painel.addView(linhaLimite);
-    ProgressBar barraLimite=new ProgressBar(this,null,
-      android.R.attr.progressBarStyleHorizontal);
-    barraLimite.setMax(1000);
-    barraLimite.setProgress(limite>0
-      ?(int)Math.min(1000,total*1000/limite):0);
-    barraLimite.getProgressDrawable().setColorFilter(
-      faltam<0?VERMELHO:COR,PorterDuff.Mode.SRC_IN);
-    LinearLayout.LayoutParams lpBarra=new LinearLayout.LayoutParams(
-      ViewGroup.LayoutParams.MATCH_PARENT,dp(7));
-    lpBarra.topMargin=dp(8); lpBarra.bottomMargin=dp(6);
-    painel.addView(barraLimite,lpBarra);
-    painel.addView(texto("limite "+Logica.fmt(limite),13,0xFF52738C,false));
+    if(limite>0){
+      ProgressBar barraLimite=new ProgressBar(this,null,
+        android.R.attr.progressBarStyleHorizontal);
+      barraLimite.setMax(1000);
+      barraLimite.setProgress((int)Math.min(1000,total*1000/limite));
+      barraLimite.getProgressDrawable().setColorFilter(
+        faltam<0?VERMELHO:COR,PorterDuff.Mode.SRC_IN);
+      LinearLayout.LayoutParams lpBarra=new LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,dp(7));
+      lpBarra.topMargin=dp(8); lpBarra.bottomMargin=dp(6);
+      painel.addView(barraLimite,lpBarra); }
     if(Logica.listaCompleta(prog[0],prog[1])){
       LinearLayout completa=new LinearLayout(this);
       completa.setOrientation(LinearLayout.VERTICAL);
@@ -1539,7 +1562,7 @@ public class MainActivity extends Activity {
     check.setContentDescription("Desfazer "+nome(i)+": volta pra lista");
     check.setOnClickListener(v->{ estadoAntesVoz=estado.paraJson();
       String aviso=estado.desfazerComprado(i);
-      ultimoResumo=aviso; ultimoItem=null; mudou(); toast(aviso); });
+      ultimoResumo=aviso; ultimoItem=null; mudou(); });
     c.addView(check,new LinearLayout.LayoutParams(dp(34),dp(34)));
     TextView em=textoEmoji(nome(i),i.optString("categoria","Outros"));
     em.setPadding(dp(10),0,dp(4),0); c.addView(em);
@@ -1552,12 +1575,15 @@ public class MainActivity extends Activity {
     tn.setEllipsize(android.text.TextUtils.TruncateAt.END);
     tn.setPaintFlags(tn.getPaintFlags()|Paint.STRIKE_THRU_TEXT_FLAG);
     meio.addView(tn);
+    long precoGondolaLinha=i.optLong("precoGondolaCentavos")>0
+      ?i.optLong("precoGondolaCentavos"):i.optLong("precoCentavos");
     String sub=i.optBoolean("porPeso")
       ?i.optInt("pesoGramas")+" g"
       :Logica.rotuloQuantidade(i.optInt("qtd",1),
         i.optString("unidade","un"))
+        +(precoGondolaLinha>0?" × "+Logica.fmt(precoGondolaLinha):"")
         +(i.optString("tamanhoEmbalagem","").isEmpty()?""
-          :" × "+i.optString("tamanhoEmbalagem"));
+          :" · "+i.optString("tamanhoEmbalagem"));
     meio.addView(texto(sub,13.5f,CINZA,false));
     c.addView(meio,new LinearLayout.LayoutParams(0,
       ViewGroup.LayoutParams.WRAP_CONTENT,1));
@@ -1573,7 +1599,7 @@ public class MainActivity extends Activity {
     excluirCarrinho.setOnClickListener(v->{
       estadoAntesVoz=estado.paraJson();
       String aviso=estado.excluirDoCarrinho(i);
-      ultimoResumo=aviso; ultimoItem=null; mudou(); toast(aviso); });
+      ultimoResumo=aviso; ultimoItem=null; mudou(); });
     c.addView(excluirCarrinho);
     c.setOnClickListener(v->abrirItem(i));
     return c; }
@@ -1759,13 +1785,15 @@ public class MainActivity extends Activity {
       conteudo.addView(escolha);
       conteudo.addView(botaoCheguei(contexto));
       int[] selCar=estado.selecaoCarrinho(contexto);
-      conteudo.addView(textoApoio(
+      int[] progCar=estado.progressoCarrinho(contexto);
+      if(progCar[0]==0&&selCar[0]==0)conteudo.addView(textoApoio(
         "Compra livre: toca Cheguei e vai anotando o que pegar "
         +"(voz, etiqueta ou manual), espelho do caixa pra conferir "
         +"a nota. Lista é opcional: marcou o quadradinho na lista, "
-        +"o item entra aqui ("+selCar[0]+" de "+selCar[1]+" marcados)."));
+        +"o item entra aqui."));
     }
     conteudo.addView(painelCarrinho(contexto));
+    acoesCarrinho(contexto);
     if("livre".equals(contexto)){
       // compra livre: peguei de qualquer origem + marcados das
       // listas como opcional (subir se ela quiser)
@@ -1819,7 +1847,7 @@ public class MainActivity extends Activity {
         excluirCar.setOnClickListener(v->{
           estadoAntesVoz=estado.paraJson();
           String aviso=estado.excluirDoCarrinho(f);
-          ultimoResumo=aviso; ultimoItem=null; mudou(); toast(aviso); });
+          ultimoResumo=aviso; ultimoItem=null; mudou(); });
         linha.addView(excluirCar);
         linha.setOnClickListener(v->abrirFalta(f));
         c.addView(linha); conteudo.addView(c); }
@@ -1845,10 +1873,9 @@ public class MainActivity extends Activity {
           ?linhaCarrinhoPegou(i):linhaItem(i,true)); }
       if(!algum)conteudo.addView(textoApoio(
         "Nada marcado na Mensal. Marca o quadradinho em Listas → Mensal.")); }
-    acoesCarrinho(contexto);
     if(modoCompras)conteudo.addView(botaoCheguei(contexto));
     if(estado.totalCarrinho(contexto)>0&&!modoCompras){
-      Button fechar=botaoPrimario("Fechar compra no caixa");
+      Button fechar=botaoPrimario("✓ Terminei — conferir no caixa");
       fechar.setOnClickListener(v->fecharCompra(contexto));
       LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT,dp(ALT_BOTAO));
@@ -2133,9 +2160,8 @@ public class MainActivity extends Activity {
     caixa.setLayoutParams(lpCaixa);
     return caixa; }
   void desenharLista(){
-    conteudo.addView(botaoCompartilharLista());
     conteudo.addView(campoRapidoTopo("lista"));
-    conteudo.addView(instrucaoFlag());
+    conteudo.addView(instrucaoFlag("lista"));
     // itens logo em seguida, na ordem do seletor (corredor ou nome);
     // carrinho semanal nao polui a Mensal
     JSONArray itens=estado.itens(); boolean algum=false;
@@ -2171,14 +2197,8 @@ public class MainActivity extends Activity {
         Toast.makeText(this,n+" itens da última compra entraram na lista",Toast.LENGTH_LONG).show(); });
       LinearLayout.LayoutParams lpR=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,dp(40));
       lpR.topMargin=dp(10); conteudo.addView(repetir,lpR); }
-    View estimativaMensal=linhaEstimativa("lista");
-    if(estimativaMensal!=null)conteudo.addView(estimativaMensal);
     if(algum&&!modoCompras){
-      conteudo.addView(botaoCheguei("lista"));
-      int[] selMen=estado.selecaoCarrinho("lista");
-      if(selMen[1]>selMen[0])conteudo.addView(textoApoio(
-        "Os "+(selMen[1]-selMen[0])+" sem marcar ficam fora — "
-        +"continuam anotados aqui.")); }
+      conteudo.addView(botaoCheguei("lista")); }
     if(estado.totalCarrinho("lista")>0&&!modoCompras){ Button fechar=botaoPrimario("Fechar compra no caixa");
       fechar.setOnClickListener(v->fecharCompra("lista"));
       LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,dp(ALT_BOTAO));
@@ -2202,7 +2222,7 @@ public class MainActivity extends Activity {
     listaComprando=contexto; tela="carrinho";
     if(!"livre".equals(contexto))ultimaLista=contexto;
     modoCompras=false; maosLivres=false; pararEscuta(); montarTela();
-    long carrinho=estado.totalCarrinho(contexto), limite=estado.limite();
+    long carrinho=estado.totalCarrinho(contexto), limite=estado.limite(contexto);
     long infiltrados=0, referencia=0; int riscados=0, faltantes=0;
     JSONArray a=estado.itens();
     StringBuilder faltou=new StringBuilder();
@@ -2243,22 +2263,18 @@ public class MainActivity extends Activity {
         .setNegativeButton("Sair sem arquivar",(d,w)->{
           estadoAntesVoz=estado.paraJson();
           String aviso=estado.sairSemArquivar(contextoZero);
-          ultimoResumo=aviso; ultimoItem=null; mudou(); toast(aviso); })
+          ultimoResumo=aviso; ultimoItem=null; mudou(); })
         .show();
       return; }
     StringBuilder resumo=new StringBuilder();
     resumo.append("Valor previsto da nota: ").append(Logica.fmt(carrinho))
-      .append("\n🛒 No carrinho: ").append(Logica.fmt(carrinho))
       .append("  ·  ").append(plural(riscados,"item riscado","itens riscados"));
-    if("lista".equals(contexto)){
+    if(limite>0){
       long faltam=Logica.faltamLimite(limite,carrinho);
       resumo.append(faltam>=0?"\nFaltaram "+Logica.fmt(faltam)+" pro limite de "+Logica.fmt(limite)
-        :"\n⚠ Passou "+Logica.fmt(-faltam)+" do limite de "+Logica.fmt(limite));
-      if(infiltrados>0)resumo.append("\n🧺 Infiltrados na mensal: ").append(Logica.fmt(infiltrados));
-      resumo.append("\n🛒 Mensal: ").append(Logica.fmt(carrinho));
-    } else if("livre".equals(contexto))
-      resumo.append("\n🛒 Compra livre: ").append(Logica.fmt(carrinho));
-    else resumo.append("\n🧺 Semanal: ").append(Logica.fmt(carrinho));
+        :"\n⚠ Passou "+Logica.fmt(-faltam)+" do limite de "+Logica.fmt(limite)); }
+    if("lista".equals(contexto)&&infiltrados>0)
+      resumo.append("\n🧺 Infiltrados na mensal: ").append(Logica.fmt(infiltrados));
     if(referencia!=0)
       resumo.append(referencia>0
         ?"\n📈 Gôndola "+Logica.fmt(referencia)+" a mais que na compra anterior"
@@ -2292,9 +2308,10 @@ public class MainActivity extends Activity {
     boolean comFlag=Estado.flagCarrinho(i);
     if(!pegou)c.setBackground(fundo(comFlag?COR_SUAVE:Color.WHITE,14));
     LinearLayout meio=new LinearLayout(this); meio.setOrientation(LinearLayout.VERTICAL);
-    // Mensal pendente sem marca (Su: marca e na hora da compra);
-    // marca aparece depois que pegou/registrou
-    String marcaLinha=pegou?Estado.marcaDoItem(i):"";
+    // Na lista nao tem marca nem valor (Su 18/12/2026): so o item
+    // e o selo "comprar X". Marca/valor moram no Carrinho, ao pegar.
+    boolean metaCompleta=!noCarrinho&&!pegou&&estado.metaCompletaLista(i);
+    String marcaLinha=pegou&&noCarrinho?Estado.marcaDoItem(i):"";
     TextView tn=textoSpec("",18,pegou||!comFlag?CINZA:COR_TEXTO,false);
     android.text.SpannableString rot=new android.text.SpannableString(
       nome(i)+(marcaLinha.isEmpty()?"":" · "+marcaLinha)
@@ -2307,33 +2324,34 @@ public class MainActivity extends Activity {
     if(pegou)tn.setPaintFlags(tn.getPaintFlags()|Paint.STRIKE_THRU_TEXT_FLAG);
     meio.addView(tn);
     String sub="";
-    if(pegou&&i.optBoolean("porPeso")) sub=i.optInt("pesoGramas")+" g × "+Logica.fmt(i.optLong("precoKgCentavos"))+"/kg";
-    else if(pegou) sub=qtdFmt(i.optInt("qtd",1))
+    if(noCarrinho&&pegou&&i.optBoolean("porPeso")) sub=i.optInt("pesoGramas")+" g × "+Logica.fmt(i.optLong("precoKgCentavos"))+"/kg";
+    else if(noCarrinho&&pegou) sub=qtdFmt(i.optInt("qtd",1))
       +(i.optLong("precoCentavos")>0
       ?"  ·  "+Logica.fmt(i.optLong("precoCentavos"))+" cada (gôndola)"
       :"  ·  falta o preço");
-    else {
-      JSONObject estMeta=estado.acharEstoque(i.optString("nome",""));
-      if(estMeta!=null&&estMeta.optInt("meta")>0){
-        int comprarMeta=estado.quantidadeComprarItem(i);
-        sub="meta "+estMeta.optInt("meta")
-          +" · tem "+Estado.temTotalEstoque(estMeta)
-          +(comprarMeta>0?" · comprar "+comprarMeta
-            :" · já tem o bastante"); } }
     if("faltante".equals(status))sub=(sub.isEmpty()?"":sub+"  ·  ")+"→ vai pra próxima lista";
-    if(!pegou&&!comFlag)sub=(sub.isEmpty()?"":sub+"  ·  ")+"fica fora";
     if(!sub.isEmpty())meio.addView(texto(sub,14,CINZA,false));
-    if(!pegou)topoItem.addView(botaoFlagCarrinho(i));
+    if(!pegou&&!metaCompleta)topoItem.addView(botaoFlagCarrinho(i));
     topoItem.addView(textoEmoji(nome(i),i.optString("categoria","Outros")));
     topoItem.addView(meio,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
-    if(pegou){ TextView valor=textoSpec(Logica.fmt(Estado.subtotalItem(i)),18,COR,true);
+    if(pegou&&!noCarrinho){
+      // pegou na lista: riscado, sem marca/valor (valor no Carrinho)
+      Button tirarLista=botaoAcaoPrevia("🗑 Excluir",false);
+      tirarLista.setTextColor(VERMELHO);
+      tirarLista.setContentDescription("Excluir "+nome(i)+" do carrinho");
+      tirarLista.setOnClickListener(v->{ estadoAntesVoz=estado.paraJson();
+        String aviso=estado.excluirDoCarrinho(i);
+        ultimoResumo=aviso; ultimoItem=null; mudou(); });
+      topoItem.addView(tirarLista); }
+    else if(pegou){ TextView valor=textoSpec(Logica.fmt(Estado.subtotalItem(i)),18,COR,true);
       valor.setSingleLine(true); valor.setPadding(dp(10),0,dp(8),0); topoItem.addView(valor);
       Button tirar=botaoAcaoPrevia("Excluir",false); tirar.setTextColor(VERMELHO);
       tirar.setContentDescription("Excluir "+nome(i)+" do carrinho");
       tirar.setOnClickListener(v->{ estadoAntesVoz=estado.paraJson();
         String aviso=estado.excluirDoCarrinho(i);
-        ultimoResumo=aviso; ultimoItem=null; mudou(); toast(aviso); });
+        ultimoResumo=aviso; ultimoItem=null; mudou(); });
       topoItem.addView(tirar); }
+    else if(!noCarrinho){ topoItem.addView(seloComprarLista(i)); }
     else { int comprarDir=estado.quantidadeComprarItem(i);
       TextView qtdDir=textoSpec(comprarDir<=0?"comprar 0"
         :Logica.rotuloQuantidade(comprarDir,i.optString("unidade","un")),
@@ -2360,7 +2378,7 @@ public class MainActivity extends Activity {
         estadoAntesVoz=estado.paraJson();
         if(noCarrinho){
           String aviso=estado.excluirDoCarrinho(i);
-          ultimoResumo=aviso; ultimoItem=null; mudou(); toast(aviso);
+          ultimoResumo=aviso; ultimoItem=null; mudou();
           return; }
         estado.excluirItemLista(i);
         try{ JSONObject ref=new JSONObject();
@@ -2428,92 +2446,78 @@ public class MainActivity extends Activity {
       nome+marca, preco anterior → atual embaixo, diferenca colorida
       a direita. Tocando abre o mes a mes e o menor preco ja pago. */
   void desenharComparativo(){
-    JSONObject comp=estado.comparativoUltimasMensais();
-    if(comp.optInt("compras")<2){
+    // desenho aprovado 18/12/2026: grupo item+marca+tamanho, linha
+    // mercado/data/gôndola-ou-pago, selo "mais barato", diferenca
+    conteudo.addView(textoApoio(
+      "Mesma marca, mesmo tamanho. Toque num item pra ver a evolução."));
+    JSONArray grupos=estado.comparativoPorItem();
+    if(grupos.length()==0){
       LinearLayout vazio=colunaCard();
       vazio.addView(texto("📈 Ainda não dá pra comparar",19,COR_ESC,true));
-      TextView subV=textoApoio("Quando tiver duas compras mensais "
-        +"fechadas, eu mostro aqui o que caiu e o que subiu de um "
-        +"mês pro outro, pelo preço que você pagou.");
+      TextView subV=textoApoio("Quando o mesmo item, da mesma marca "
+        +"e do mesmo tamanho, aparecer em duas compras, eu mostro "
+        +"aqui onde foi mais barato.");
       subV.setPadding(0,dp(4),0,0); vazio.addView(subV);
       conteudo.addView(vazio); return; }
-    JSONArray arr=comp.optJSONArray("itens");
-    java.util.List<JSONObject> caiu=new ArrayList<>(),
-      subiu=new ArrayList<>(), igual=new ArrayList<>();
-    if(arr!=null)for(int k=0;k<arr.length();k++){
-      JSONObject it=arr.optJSONObject(k); if(it==null)continue;
-      long dif=it.optLong("diferencaCentavos");
-      if(dif<0)caiu.add(it); else if(dif>0)subiu.add(it); else igual.add(it); }
-    boolean porNome="nome".equals(ordenacaoAtual());
-    java.util.Comparator<JSONObject> cmpNomeComp=(a,b)->
-      Logica.semAcento(a.optString("nome"))
-        .compareTo(Logica.semAcento(b.optString("nome")));
-    if(porNome){ caiu.sort(cmpNomeComp); subiu.sort(cmpNomeComp);
-      igual.sort(cmpNomeComp); }
-    else { caiu.sort((a,b)->Long.compare(a.optLong("diferencaCentavos"),
-        b.optLong("diferencaCentavos")));
-      subiu.sort((a,b)->Long.compare(b.optLong("diferencaCentavos"),
-        a.optLong("diferencaCentavos")));
-      igual.sort(cmpNomeComp); }
-    if(caiu.isEmpty()&&subiu.isEmpty()&&igual.isEmpty()){
-      LinearLayout vazio=colunaCard();
-      vazio.addView(textoApoio("Nenhum item repetiu nas duas "
-        +"compras mensais ainda."));
-      conteudo.addView(vazio); }
-    secaoComparativo("▼ Caiu",caiu);
-    secaoComparativo("▲ Subiu",subiu);
-    secaoComparativo("= Mesmo preço",igual);
-    // Su 16/12/2026: sem mesma marca e tamanho pra comparar, nao
-    // aparece na aba (nada de secao "tamanho diferente"); o historico
-    // do item continua no detalhe dele
-
-  }
-  void secaoComparativo(String titulo,java.util.List<JSONObject> itens){
-    if(itens.isEmpty())return;
-    boolean subiuSec=titulo.contains("Subiu");
-    TextView cab=textoSpec(titulo,17,COR_CAT,true);
-    cab.setPadding(0,dp(16),0,dp(4));
-    conteudo.addView(cab);
-    for(final JSONObject it:itens){
-      LinearLayout linha=new LinearLayout(this);
-      linha.setOrientation(LinearLayout.HORIZONTAL);
-      linha.setGravity(Gravity.CENTER_VERTICAL);
-      aplicarCard(linha);
-      linha.setPadding(0,dpCard(13),0,dpCard(13));
-      LinearLayout meio=new LinearLayout(this);
-      meio.setOrientation(LinearLayout.VERTICAL);
-      // regra unica: TIPO e o titulo; marca e tamanho sao detalhe.
-      // Comparou tipo+mesmo tamanho, qualquer marca, sem por litro.
-      meio.addView(textoSpec(nomeTxt(it.optString("nome")),18,COR_TEXTO,false));
-      String marcaAtual=Logica.marcaPadrao(it.optString("marca"));
-      String marcaAntes=Logica.marcaPadrao(it.optString("marcaAnterior"));
-      String marcaDet=marcaAntes.isEmpty()||marcaAntes.equals(marcaAtual)
-        ?marcaAtual:marcaAntes+" → "+marcaAtual;
-      String tam=it.optString("tamanhoAtual","");
-      if(tam.isEmpty())tam=it.optString("tamanhoAnterior","");
-      String sufixo=it.optBoolean("porPeso")?"/kg":"";
-      // tamanho VISIVEL em todos: sem tamanho anotado, diz isso
-      // detalhe igual a tela: tamanho · antes → agora, uma linha
-      String detalhe=(marcaDet.isEmpty()?"":marcaDet+" · ")
-        +(tam.isEmpty()?"tamanho não anotado":tam)
-        +" · "+Logica.fmt(it.optLong("precoAnteriorCentavos"))+sufixo
-        +" → "+Logica.fmt(it.optLong("precoAtualCentavos"))+sufixo;
-      TextView det=textoSpec(detalhe,15,CINZA,false);
-      det.setPadding(0,dp(2),0,0); meio.addView(det);
-      linha.addView(textoEmoji(it.optString("nome"),
-        Logica.categoriaSugerida(it.optString("nome"))));
-      linha.addView(meio,new LinearLayout.LayoutParams(0,
-        ViewGroup.LayoutParams.WRAP_CONTENT,1));
-      long dif=it.optLong("diferencaCentavos");
-      TextView delta=textoSpec(dif<0?"−"+Logica.fmt(-dif)
-          :dif>0?"+"+Logica.fmt(dif):"= "+Logica.fmt(0),
-        18,dif<0?VERDE_CAIU:dif>0?VERMELHO:CINZA,true);
-      delta.setSingleLine(true);
-      delta.setPadding(dp(10),0,0,0);
-      linha.addView(delta);
-      linha.setOnClickListener(v->mostrarEvolucao(
-        it.optString("nome"),it.optString("marca")));
-      conteudo.addView(linha); }
+    SimpleDateFormat dfComp=new SimpleDateFormat("dd/MM/yyyy",
+      new Locale("pt","BR"));
+    for(int k=0;k<grupos.length();k++){
+      final JSONObject grupo=grupos.optJSONObject(k);
+      if(grupo==null)continue;
+      String tituloGrupo=nomeTxt(grupo.optString("nome"))
+        +(grupo.optString("marca","").isEmpty()?""
+          :" · "+grupo.optString("marca"))
+        +(grupo.optString("sabor","").isEmpty()?""
+          :" · "+grupo.optString("sabor"))
+        +(grupo.optString("tamanho","").isEmpty()
+          ?" · tamanho não anotado":" · "+grupo.optString("tamanho"));
+      TextView cab=textoSpec(tituloGrupo.toUpperCase(Locale.ROOT),
+        14,COR_CAT,true);
+      cab.setPadding(0,dp(16),0,dp(4));
+      conteudo.addView(cab);
+      JSONArray linhas=grupo.optJSONArray("linhas");
+      if(linhas==null)continue;
+      long menor=linhas.length()>0
+        ?linhas.optJSONObject(0).optLong("precoCentavos"):0;
+      for(int j=0;j<linhas.length();j++){
+        JSONObject linhaComp=linhas.optJSONObject(j);
+        if(linhaComp==null)continue;
+        LinearLayout linha=new LinearLayout(this);
+        linha.setOrientation(LinearLayout.HORIZONTAL);
+        linha.setGravity(Gravity.CENTER_VERTICAL);
+        aplicarCard(linha);
+        linha.setPadding(0,dpCard(11),0,dpCard(11));
+        LinearLayout meio=new LinearLayout(this);
+        meio.setOrientation(LinearLayout.VERTICAL);
+        String mercadoComp=linhaComp.optString("mercado","");
+        meio.addView(textoSpec(mercadoComp.isEmpty()?"Mercado"
+          :estado.apelidoLocal(mercadoComp),17,COR_TEXTO,false));
+        meio.addView(texto(dfComp.format(new Date(linhaComp.optLong("data")))
+          +" · "+grupo.optString("tipoPreco"),13.5f,CINZA,false));
+        linha.addView(meio,new LinearLayout.LayoutParams(
+          0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
+        long precoComp=linhaComp.optLong("precoCentavos");
+        if(precoComp<=menor){
+          TextView selo=texto("mais barato",13.5f,0xFF1C7A3F,true);
+          selo.setSingleLine(true);
+          selo.setBackground(fundo(0xFFE6F6EC,99));
+          selo.setPadding(dp(10),dp(4),dp(10),dp(4));
+          linha.addView(selo);
+        } else {
+          TextView dif=texto("+"+Logica.fmt(precoComp-menor),
+            14.5f,VERMELHO,true);
+          dif.setSingleLine(true);
+          linha.addView(dif); }
+        TextView valorComp=textoSpec(Logica.fmt(precoComp),18,COR_TEXTO,true);
+        valorComp.setSingleLine(true);
+        valorComp.setPadding(dp(10),0,0,0);
+        linha.addView(valorComp);
+        TextView setaComp=texto("▸",18,COR_ESC,true);
+        setaComp.setPadding(dp(6),0,0,0);
+        linha.addView(setaComp);
+        linha.setOnClickListener(v->mostrarEvolucao(
+          grupo.optString("nome"),grupo.optString("marca")));
+        conteudo.addView(linha); } }
   }
   void desenharHistorico(){
     // filtro Mensal/Extra no TOPO, impossivel de perder (no print nao aparecia)
@@ -2698,19 +2702,20 @@ public class MainActivity extends Activity {
         LinearLayout cabCompra=new LinearLayout(this);
         cabCompra.setOrientation(LinearLayout.HORIZONTAL);
         cabCompra.setGravity(Gravity.CENTER_VERTICAL);
-        SimpleDateFormat dfCurto=new SimpleDateFormat("dd/MM",new Locale("pt","BR"));
+        SimpleDateFormat dfCurto=new SimpleDateFormat("dd/MM/yyyy",new Locale("pt","BR"));
         String tipoRotulo=Estado.TIPO_POR_FORA.equals(Estado.tipoCompra(r))
-          ?"Semanal/Extra":Estado.TIPO_MISTA.equals(Estado.tipoCompra(r))?"Mista":"Mensal";
-        TextView txtData=textoSpec("",18,COR_TEXTO,false);
-        String rotCompra=dfCurto.format(new Date(r.optLong("data")))
-          +(mercado.isEmpty()?"":" · "+estado.apelidoLocal(mercado))
-          +" · "+tipoRotulo;
-        android.text.SpannableString spanCompra=
-          new android.text.SpannableString(rotCompra);
-        spanCompra.setSpan(new android.text.style.ForegroundColorSpan(CINZA),
-          5,rotCompra.length(),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        txtData.setText(spanCompra);
-        cabCompra.addView(txtData,
+          ?"Compra semanal/extra":Estado.TIPO_MISTA.equals(Estado.tipoCompra(r))
+            ?"Compra mista":"Compra mensal";
+        int nItensCompra=r.optJSONArray("itens")==null?0
+          :r.optJSONArray("itens").length();
+        LinearLayout meioCompra=new LinearLayout(this);
+        meioCompra.setOrientation(LinearLayout.VERTICAL);
+        meioCompra.addView(textoSpec(dfCurto.format(new Date(r.optLong("data")))
+          +(mercado.isEmpty()?"":" · "+estado.apelidoLocal(mercado)),
+          17,COR_TEXTO,true));
+        meioCompra.addView(texto(tipoRotulo+" · "
+          +plural(nItensCompra,"item","itens"),14,CINZA,false));
+        cabCompra.addView(meioCompra,
           new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
         String idCompra=r.optString("id");
         boolean compraAberta=comprasAbertas.contains(idCompra);
@@ -2720,11 +2725,12 @@ public class MainActivity extends Activity {
           lapisLocal.setPadding(dp(10),dp(8),dp(2),dp(8));
           lapisLocal.setOnClickListener(v->editarApelidoLocal(mercado));
           cabCompra.addView(lapisLocal); }
-        TextView valorCompra=textoSpec(Logica.fmt(r.optLong("totalCentavos")),18,COR,true);
+        TextView valorCompra=textoSpec(Logica.fmt(r.optLong("totalCentavos")),22,COR_TEXTO,true);
         valorCompra.setSingleLine(true); valorCompra.setGravity(Gravity.END);
         valorCompra.setPadding(dp(10),0,0,0);
         cabCompra.addView(valorCompra);
         c.addView(cabCompra);
+        boolean travadaQr=Estado.compraTravadaQr(r);
         if(Estado.TIPO_MISTA.equals(Estado.tipoCompra(r)))
           c.addView(chipTipoCompra(r));
         // Bloco de informacoes no desenho EXATO da Su: 2 POR LINHA em
@@ -2770,13 +2776,29 @@ public class MainActivity extends Activity {
           int corComp=linhaComparacao[0].startsWith("▼")?0xFF2E7D32:VERMELHO;
           TextView comp=texto(linhaComparacao[0],15,corComp,true);
           comp.setPadding(0,dp(6),0,dp(4)); c.addView(comp); }
-        boolean travadaQr=Estado.compraTravadaQr(r);
         if(compraAberta&&travadaQr)
           c.addView(texto("📷 QR confirmado · compra travada, não editável",
             15,COR_ESC,true));
-        TextView verItens=texto(compraAberta
-          ?"▾ esconder itens":"▸ toque pra abrir os itens",14,COR_ESC,true);
-        verItens.setPadding(0,dp(8),0,dp(2)); c.addView(verItens);
+        LinearLayout linhaVerItens=new LinearLayout(this);
+        linhaVerItens.setOrientation(LinearLayout.HORIZONTAL);
+        linhaVerItens.setPadding(0,dp(10),0,dp(2));
+        Button verItens=botaoAcaoPrevia(compraAberta
+          ?"▾ Esconder itens":"🧾 Ver itens",false);
+        verItens.setOnClickListener(v->{
+          if(comprasAbertas.contains(idCompra))comprasAbertas.remove(idCompra);
+          else comprasAbertas.add(idCompra); desenhar(); });
+        linhaVerItens.addView(verItens);
+        if(travadaQr){
+          Button notaConf=botaoAcaoPrevia("🔒 Nota conferida",false);
+          notaConf.setContentDescription("Nota conferida por QR, compra travada");
+          notaConf.setOnClickListener(v->toast(
+            "Compra confirmada por QR: travada, não editável 🔒"));
+          LinearLayout.LayoutParams lpNota=new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT);
+          lpNota.leftMargin=dp(8);
+          linhaVerItens.addView(notaConf,lpNota); }
+        c.addView(linhaVerItens);
         if(compraAberta&&r.optJSONArray("itens")!=null){
           JSONArray its=r.optJSONArray("itens");
           for(int k=0;k<its.length();k++){ final JSONObject it=its.optJSONObject(k); if(it==null)continue;
@@ -3241,12 +3263,12 @@ public class MainActivity extends Activity {
     linhaFalta.setGravity(Gravity.CENTER_VERTICAL);
     LinearLayout colFalta=new LinearLayout(this);
     colFalta.setOrientation(LinearLayout.VERTICAL);
+    boolean metaCompletaFalta=!receita&&estado.metaCompletaLista(f);
     TextView tnFalta=textoPrevia(nome(f),19,
-      comFlag?COR_TEXTO:CINZA,false);
+      metaCompletaFalta||!comFlag?CINZA:COR_TEXTO,false);
     tnFalta.setTypeface(Typeface.create("sans-serif-medium",
       Typeface.NORMAL));
     colFalta.addView(tnFalta);
-    if(!comFlag)colFalta.addView(texto("fica fora",13.5f,CINZA,false));
     TextView emojiFalta=textoPrevia(
       Logica.emojiItem(nome(f),f.optString("categoria","Outros")),
       21,COR_TEXTO,false);
@@ -3255,14 +3277,17 @@ public class MainActivity extends Activity {
     LinearLayout.LayoutParams lpEmojiF=new LinearLayout.LayoutParams(
       dp(34),ViewGroup.LayoutParams.WRAP_CONTENT);
     lpEmojiF.rightMargin=dp(11); emojiFalta.setLayoutParams(lpEmojiF);
-    linhaFalta.addView(botaoFlagCarrinho(f));
+    if(receita||!estado.metaCompletaLista(f))
+      linhaFalta.addView(botaoFlagCarrinho(f));
     linhaFalta.addView(emojiFalta);
     linhaFalta.addView(colFalta,
       new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
-    TextView qtdFalta=textoPrevia(Logica.rotuloQuantidade(f.optInt("qtd",1),
-      f.optString("unidade","un")),19,COR,true);
-    qtdFalta.setGravity(Gravity.END); qtdFalta.setSingleLine(true);
-    qtdFalta.setMinWidth(dp(28)); linhaFalta.addView(qtdFalta);
+    if(receita){
+      TextView qtdFalta=textoPrevia(Logica.rotuloQuantidade(f.optInt("qtd",1),
+        f.optString("unidade","un")),19,COR,true);
+      qtdFalta.setGravity(Gravity.END); qtdFalta.setSingleLine(true);
+      qtdFalta.setMinWidth(dp(28)); linhaFalta.addView(qtdFalta);
+    } else linhaFalta.addView(seloComprarLista(f));
     linhaFalta.setOnClickListener(v->abrirFalta(f));
     c.addView(linhaFalta);
     LinearLayout acoesFalta=new LinearLayout(this);
@@ -3292,7 +3317,6 @@ public class MainActivity extends Activity {
     c.setLayoutParams(lp);
     return c; }
   void desenharFaltas(){
-    conteudo.addView(botaoCompartilharLista());
     conteudo.addView(campoRapidoTopo("falta"));
     // redesenho NAO organiza estado (travamento v2.4): organizacao
     // roda uma vez na abertura/fusao, com carimbo no estado.
@@ -3404,14 +3428,8 @@ public class MainActivity extends Activity {
           cabecalhoFalta,qtdPorCategoria.getOrDefault(cabecalhoFalta,0))); }
       if(!faltaPorNome&&categoriaRecolhida(cabecalhoFalta))continue;
       conteudo.addView(linhaFaltaCard(f)); }
-    View estimativaSemanal=linhaEstimativa("falta");
-    if(estimativaSemanal!=null)conteudo.addView(estimativaSemanal);
     if(alguma&&!modoCompras){
-      conteudo.addView(botaoCheguei("falta"));
-      int[] selSem=estado.selecaoCarrinho("falta");
-      if(selSem[1]>selSem[0])conteudo.addView(textoApoio(
-        "Os "+(selSem[1]-selSem[0])+" sem marcar ficam fora — "
-        +"continuam anotados aqui.")); }
+      conteudo.addView(botaoCheguei("falta")); }
     if(!alguma&&carrinhoSemanal.isEmpty()){
       // estado vazio com UM caminho so (ideia do concorrente, no
       // padrao visual da previa): desenho, frase e um botao.
@@ -4068,18 +4086,23 @@ public class MainActivity extends Activity {
             i.put("status","peguei");} }catch(Exception e){}
         estado.adicionar(i); mudou(); });
   }
-  void editarLimite(){
+  void editarLimite(){ editarLimite(contextoCompraAtual()); }
+  void editarLimite(final String contexto){
+    String nomeCtx="falta".equals(contexto)?"semanal"
+      :"livre".equals(contexto)?"da compra livre":"mensal";
     LinearLayout form=new LinearLayout(this); form.setOrientation(LinearLayout.VERTICAL); form.setPadding(dp(18),dp(8),dp(18),0);
-    form.addView(rotuloCampo("Limite (R$)"));
-    final EditText e=campoDinheiro("Limite (R$)",estado.limite());
+    form.addView(rotuloCampo("Limite "+nomeCtx+" (R$)"));
+    final EditText e=campoDinheiro("Limite (R$)",estado.limite(contexto));
     e.setTextSize(32); e.setGravity(Gravity.CENTER); form.addView(e);
-    new AlertDialog.Builder(this).setTitle("🎯 Limite da compra").setView(form)
+    form.addView(textoApoio("Deixa vazio ou zero pra ficar sem limite nesta aba."));
+    new AlertDialog.Builder(this).setTitle("🎯 Limite "+nomeCtx).setView(form)
       .setPositiveButton("Salvar limite",(d,w)->{ long v=Logica.parsePrecoDigitado(e.getText().toString());
-        if(v>0){ estado.definirLimite(v); mudou();
-          long faltam=Logica.faltamLimite(v,estado.totalCarrinho("lista"));
-          Toast.makeText(this,faltam>=0?("Limite agora é "+Logica.fmt(v)+" · faltam "+Logica.fmt(faltam))
-            :("⚠ Limite "+Logica.fmt(v)+" ficou abaixo do carrinho: passou "+Logica.fmt(-faltam)),
-            Toast.LENGTH_LONG).show(); } })
+        estado.definirLimite(contexto,v); mudou();
+        if(v>0){ long faltam=Logica.faltamLimite(v,estado.totalCarrinho(contexto));
+          Toast.makeText(this,faltam>=0?("Limite "+nomeCtx+" agora é "+Logica.fmt(v)+" · faltam "+Logica.fmt(faltam))
+            :("⚠ Limite "+nomeCtx+" "+Logica.fmt(v)+" ficou abaixo do carrinho: passou "+Logica.fmt(-faltam)),
+            Toast.LENGTH_LONG).show(); }
+        else Toast.makeText(this,"Sem limite "+nomeCtx,Toast.LENGTH_SHORT).show(); })
       .setNegativeButton("Cancelar",null).show();
   }
   void fecharCompra(){ fecharCompra(contextoCompraAtual()); }
@@ -4179,7 +4202,19 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
     precosEstoqueAtual=estado.mapaUltimosPrecosEstoque();
     LinearLayout aviso=colunaCard();
     int hora=prefs.getInt("horaConferencia",10);
-    aviso.addView(texto("📅 Dia 30 · conferência",16,COR_TEXTO,true));
+    String estadoAvisoTopo=Logica.estadoAvisoDia30(
+      prefs.getString("avisoDia30Escolha",null),
+      android.os.Build.VERSION.SDK_INT<33||checkSelfPermission(
+        Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED,
+      android.os.Build.VERSION.SDK_INT);
+    TextView linhaConf=texto("📅 Conferência dia 30 · aviso "
+      +("ligado".equals(estadoAvisoTopo)?"ligado":"desligado")
+      +(conferenciaAberta?"  ▾":"  ▸"),15.5f,COR_TEXTO,true);
+    linhaConf.setPadding(0,dp(4),0,dp(4));
+    linhaConf.setOnClickListener(v->{ conferenciaAberta=!conferenciaAberta;
+      desenhar(); });
+    aviso.addView(linhaConf);
+    if(conferenciaAberta){
     LinearLayout horas=new LinearLayout(this); horas.setOrientation(LinearLayout.HORIZONTAL);
     horas.setPadding(0,dp(8),0,0);
     for(int h:new int[]{9,10,18}){
@@ -4206,7 +4241,8 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
     Button btnAviso=botaoDetalhe("ligado".equals(estadoAviso)
         ?"Desligar aviso":"🔔 Ligar aviso");
     btnAviso.setOnClickListener(v->alternarAvisoDia30());
-    aviso.addView(btnAviso,lpBotaoDetalhe(true));
+    aviso.addView(btnAviso,lpBotaoDetalhe(true)); }
+    conteudo.addView(aviso);
     java.util.List<JSONObject> itensEst=new java.util.ArrayList<>();
     for(int k=0;k<estado.estoque().length();k++){
       JSONObject i=estado.estoque().optJSONObject(k);
@@ -4233,10 +4269,10 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
     for(JSONObject i:itensEst)
       (Estado.abaixoMinimo(i)?acabandoEst:certoEst).add(i);
     if(!acabandoEst.isEmpty()){
-      conteudo.addView(tituloCategoria("Acabando"));
+      conteudo.addView(tituloCategoria("⚠️ ACABANDO"));
       for(JSONObject i:acabandoEst)conteudo.addView(cardEstoque(i)); }
     if(!certoEst.isEmpty()){
-      conteudo.addView(tituloCategoria("Tudo certo"));
+      conteudo.addView(tituloCategoria("TUDO CERTO"));
       for(JSONObject i:certoEst)conteudo.addView(cardEstoque(i)); }
     if(itensEst.isEmpty()){
       LinearLayout vazio=colunaCard();
@@ -4245,7 +4281,6 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
       subVazio.setPadding(0,dp(4),0,dp(4)); vazio.addView(subVazio);
       conteudo.addView(vazio);
     }
-    conteudo.addView(aviso); // itens primeiro; aviso compacto no fim
     Button gerar=botaoPrimario("📋 Conferi! Gerar pré-lista");
     gerar.setOnClickListener(v->{
       java.util.Calendar cal=java.util.Calendar.getInstance();
@@ -4279,13 +4314,26 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
     LinearLayout l1=new LinearLayout(this); l1.setOrientation(LinearLayout.HORIZONTAL);
     l1.setGravity(Gravity.CENTER_VERTICAL);
     l1.addView(textoEmoji(nome(i),i.optString("categoria","Outros")));
-    l1.addView(textoSpec(nome(i),18,COR_TEXTO,false),
-      new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
-    TextView qtdDir=textoSpec(acabando?"tem "+tem+(rolos?roloMin:"")
-        :""+tem+(rolos?(tem==1?" rolo":" rolos"):""),
-      18,acabando?LARANJA:COR,true);
-    qtdDir.setSingleLine(true); qtdDir.setPadding(dp(10),0,0,0);
-    l1.addView(qtdDir);
+    LinearLayout meioEst=new LinearLayout(this);
+    meioEst.setOrientation(LinearLayout.VERTICAL);
+    meioEst.addView(textoSpec(nome(i),18,COR_TEXTO,false));
+    String subEst="tem "+tem+(rolos?(tem==1?" rolo":" rolos"):"")
+      +(meta>0?" · meta "+meta+roloMeta+" · mínimo "+minimo+roloMin:"");
+    meioEst.addView(texto(subEst,13.5f,CINZA,false));
+    l1.addView(meioEst,new LinearLayout.LayoutParams(
+      0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
+    int comprarEst=meta>0?Estado.comprarParaMeta(i):0;
+    if(comprarEst>0){
+      TextView seloEst=texto("comprar "+comprarEst
+        +(rolos?(comprarEst==1?" pacote":" pacotes"):""),
+        14.5f,acabando?VERMELHO:COR_ESC,true);
+      seloEst.setSingleLine(true);
+      seloEst.setBackground(fundo(acabando?0xFFFDECEA:COR_SUAVE,99));
+      seloEst.setPadding(dp(12),dp(5),dp(12),dp(5));
+      l1.addView(seloEst); }
+    TextView setaEst=texto(aberto?"▾":"▸",18,COR_ESC,true);
+    setaEst.setPadding(dp(8),0,0,0);
+    l1.addView(setaEst);
     c.addView(l1);
     if(aberto){
       // marcas DENTRO do tipo, indentadas (previa); meta/minimo/preco/
@@ -4294,12 +4342,8 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
       detalhe.setOrientation(LinearLayout.VERTICAL);
       detalhe.setPadding(dp(16),dp(6),0,dp(2));
       java.util.Set<String> eansMostrados=new java.util.HashSet<>();
-      if(meta>0){
-        TextView notaMeta=texto("Meta "+meta+roloMeta
-          +"  ·  mínimo "+minimo+roloMin
-          +(acabando?"  ·  comprar "+Estado.comprarParaMeta(i)
-              +(rolos?" pacote(s)":"")+" pra meta":"")
-          +(variantes.size()>1?"  ·  soma das marcas":""),
+      if(meta>0&&variantes.size()>1){
+        TextView notaMeta=texto("tem é a soma das marcas",
           14.5f,CINZA,false);
         notaMeta.setPadding(0,0,0,dp(4)); detalhe.addView(notaMeta);
       }
@@ -4366,8 +4410,8 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
           if(variantes.size()>1){
             Button menos=botaoAcaoEstoque(rolos?"− 1 rolo":"− Usou");
             Button mais=botaoAcaoEstoque(rolos?"+ 1 rolo":"+ Repôs");
-            Button editar=botaoAcaoEstoque("✏️ Editar");
-            Button excluirVar=botaoAcaoEstoque("🗑");
+            Button editar=botaoAcaoEstoque("✏️ Editar marca");
+            Button excluirVar=botaoAcaoEstoque("🗑 Excluir marca");
             excluirVar.setTextColor(VERMELHO);
             excluirVar.setContentDescription("Excluir marca "+rotMarca);
             // baixa/reposicao na variante CERTA (marca+sabor do tipo):
@@ -4411,10 +4455,10 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
       }
       Button addMarca=botaoAcaoEstoque("+ Marca");
       addMarca.setOnClickListener(v->dialogoVarianteEstoque(i,null));
-      Button editarMeta=botaoAcaoEstoque("Editar");
+      Button editarMeta=botaoAcaoEstoque("🎯 Editar meta e mínimo");
       editarMeta.setOnClickListener(v->dialogoEstoque(i));
       botoesGerais.add(addMarca); botoesGerais.add(editarMeta);
-      Button excluirItem=botaoAcaoEstoque("🗑");
+      Button excluirItem=botaoAcaoEstoque("🗑 Excluir item");
       excluirItem.setTextColor(VERMELHO);
       excluirItem.setContentDescription("Excluir item do armário");
       excluirItem.setOnClickListener(v->confirmarExcluirItemEstoque(i));
@@ -5451,7 +5495,7 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
         Toast.makeText(this,n==0?"Nada faltando pra essa receita 🎉"
           :"👩‍🍳 Lista da receita · "+nome(rec)+" · "
             +plural(n,"faltante","faltantes")+" na Semanal",Toast.LENGTH_LONG).show(); });
-      Button editar=botaoAcaoEstoque("✏️ Editar");
+      Button editar=botaoAcaoEstoque("✏️ Editar marca");
       editar.setOnClickListener(v->editarReceita(rec));
       Button excluir=botaoAcaoEstoque("🗑 Excluir"); excluir.setTextColor(VERMELHO);
       excluir.setOnClickListener(v->new AlertDialog.Builder(this)
@@ -8633,8 +8677,8 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
       long totalResumo=estado.totalCarrinho(contextoResumo);
       int[] prog=estado.progresso(contextoResumo);
       ultimoResumo+="\n🛒 No carrinho "+Logica.fmt(totalResumo);
-      if("lista".equals(contextoResumo)){
-        long faltam=Logica.faltamLimite(estado.limite(),totalResumo);
+      if(estado.limite(contextoResumo)>0){
+        long faltam=Logica.faltamLimite(estado.limite(contextoResumo),totalResumo);
         ultimoResumo+=faltam>=0?" · faltam "+Logica.fmt(faltam)
           +" pro limite":" · ⚠ passou "+Logica.fmt(-faltam)+" do limite"; }
       ultimoResumo+=" · "+prog[0]+" de "+Math.max(prog[1],prog[0])+" riscados"; }
@@ -8642,7 +8686,7 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
     if(vib!=null)vib.vibrate(VibrationEffect.createOneShot(80,VibrationEffect.DEFAULT_AMPLITUDE));
     mudou();
     if(prefs.getBoolean("tts",false)&&tts!=null)
-      tts.speak("Anotado. Carrinho em "+Logica.fmt(estado.totalCarrinho(contextoCompraAtual())).replace("R$","")+" reais.",
+      tts.speak("Anotado.",
         TextToSpeech.QUEUE_FLUSH,null,"anotado");
   }
 

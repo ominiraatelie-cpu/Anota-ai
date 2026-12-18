@@ -3117,5 +3117,63 @@ public class TesteEstado{ static int ok=0,falhas=0;
     eq(3695L,difFalta.totalCarrinho("falta"),"comprei precos diferentes total");
   }catch(Exception e){ eq("sem excecao",e.toString(),"auditoria excecao"); }
 
+
+  // v2.49: recusar promocao some o card (chave tipo|sabor x tipo)
+  try{
+    Estado promoNao=Estado.listaBase();
+    for(int k=0;k<2;k++){ JSONObject r=new JSONObject();
+      r.put("id","extra-nao-"+k); r.put("data",1797349640000L+k*86400000L);
+      r.put("totalCentavos",1398); r.put("subtotalCentavos",1398);
+      r.put("descontoCentavos",0); r.put("local","Assaí");
+      JSONArray its=new JSONArray(); JSONObject it=new JSONObject();
+      it.put("nome","Biscoito"); it.put("marca","Marilan");
+      it.put("sabor","chocolate"); it.put("qtd",2);
+      it.put("precoCentavos",699); it.put("totalCentavos",1398);
+      it.put("classe","por-fora"); it.put("origem","desconhecido");
+      it.put("infiltrado",false); its.put(it); r.put("itens",its);
+      Estado.aplicarTipoCompra(r); promoNao.historico().put(r); }
+    eq(1,promoNao.candidatosPromocao().size(),"candidato promocao biscoito sabor");
+    promoNao.definirDestinoItem(promoNao.candidatosPromocao().get(0).optString("nome"),"nao");
+    eq(0,promoNao.candidatosPromocao().size(),"agora nao some o card promocao");
+    // limite separado por contexto + migracao do antigo
+    Estado lim=Estado.deJson("{\"limiteCentavos\":30000,\"atualizadoEm\":1000,\"itens\":[],\"faltas\":[],\"estoque\":[]}");
+    eq(30000L,lim.limite("lista"),"limite antigo vira mensal");
+    eq(0L,lim.limite("falta"),"limite semanal comeca sem limite");
+    eq(0L,lim.limite("livre"),"limite livre comeca sem limite");
+    lim.definirLimite("falta",10000);
+    lim.definirLimite("livre",5000);
+    eq(10000L,lim.limite("falta"),"limite semanal definido");
+    eq(5000L,lim.limite("livre"),"limite livre definido");
+    eq(30000L,lim.limite("lista"),"limite mensal intacto");
+    lim.definirLimite("lista",40000);
+    eq(40000L,lim.limite(),"limite mensal editado");
+    eq(10000L,lim.limite("falta"),"semanal nao muda com mensal");
+    // merge: estado antigo sem os campos nao apaga limite novo
+    Estado limVelho=Estado.deJson("{\"limiteCentavos\":30000,\"limiteAtualizadoEm\":1000,\"atualizadoEm\":999999,\"itens\":[],\"faltas\":[],\"estoque\":[]}");
+    Estado limFundido=Estado.fundir(limVelho,lim);
+    eq(10000L,limFundido.limite("falta"),"merge nao apaga limite semanal");
+    eq(5000L,limFundido.limite("livre"),"merge nao apaga limite livre");
+    eq(40000L,limFundido.limite("lista"),"merge limite mensal novo vence");
+    // sugestao da lista: meta - tem; meta completa; sem meta usa qtd
+    Estado sug=Estado.deJson("{\"atualizadoEm\":1000,\"itens\":[{\"id\":\"s1\",\"nome\":\"Leite\",\"status\":\"pendente\",\"qtd\":6,\"atualizadoEm\":1000},{\"id\":\"s2\",\"nome\":\"Arroz\",\"status\":\"pendente\",\"qtd\":1,\"atualizadoEm\":1000},{\"id\":\"s3\",\"nome\":\"Café\",\"status\":\"pendente\",\"qtd\":3,\"atualizadoEm\":1000}],\"faltas\":[],\"estoque\":[{\"nome\":\"Leite\",\"meta\":6,\"variantes\":[{\"marca\":\"\",\"tem\":4}]},{\"nome\":\"Arroz\",\"meta\":1,\"variantes\":[{\"marca\":\"\",\"tem\":1}]}]}");
+    eq(2,sug.sugestaoCompraLista(sug.acharPorNome("Leite")),"sugestao meta menos tem");
+    eq(false,sug.metaCompletaLista(sug.acharPorNome("Leite")),"meta incompleta nao completa");
+    eq(0,sug.sugestaoCompraLista(sug.acharPorNome("Arroz")),"sugestao meta completa zero");
+    eq(true,sug.metaCompletaLista(sug.acharPorNome("Arroz")),"meta completa ja tem bastante");
+    eq(3,sug.sugestaoCompraLista(sug.acharPorNome("Café")),"sem meta usa qtd anotada");
+    eq(false,sug.metaCompletaLista(sug.acharPorNome("Café")),"sem meta nunca completa");
+    // comparativo por item: mesma marca+tamanho, gondola separado
+    Estado compItem=Estado.deJson("{\"atualizadoEm\":1000,\"itens\":[],\"faltas\":[],\"estoque\":[],\"historico\":[{\"id\":\"c1\",\"data\":1000,\"local\":\"Assaí\",\"totalCentavos\":699,\"itens\":[{\"nome\":\"Maionese\",\"marca\":\"Heinz\",\"tamanhoEmbalagem\":\"500 g\",\"qtd\":1,\"precoCentavos\":699,\"precoGondolaCentavos\":699,\"totalCentavos\":699}]},{\"id\":\"c2\",\"data\":2000,\"local\":\"Extra\",\"totalCentavos\":804,\"itens\":[{\"nome\":\"Maionese\",\"marca\":\"Heinz\",\"tamanhoEmbalagem\":\"500 g\",\"qtd\":1,\"precoCentavos\":804,\"precoGondolaCentavos\":804,\"totalCentavos\":804}]}]}");
+    JSONArray gruposComp=compItem.comparativoPorItem();
+    boolean achouGondola=false,achouPago=false;
+    for(int k=0;k<gruposComp.length();k++){ JSONObject g=gruposComp.optJSONObject(k);
+      if("gôndola".equals(g.optString("tipoPreco"))){
+        achouGondola=g.optJSONArray("linhas").length()==2
+          &&g.optJSONArray("linhas").optJSONObject(0).optLong("precoCentavos")==699; }
+      if("pago".equals(g.optString("tipoPreco")))achouPago=true; }
+    eq(true,achouGondola,"comparativo gondola grupo ordenado");
+    eq(true,achouPago,"comparativo pago grupo separado");
+  }catch(Exception e){ eq("sem excecao",e.toString(),"v2.49 excecao"); }
+
 System.out.println(ok+" passaram, "+falhas+" falharam"); if(falhas>0)System.exit(1);
  } }

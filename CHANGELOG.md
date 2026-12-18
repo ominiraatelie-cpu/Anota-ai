@@ -6,6 +6,34 @@ em 18/12/2026) e a numeração fora de ordem são histórico, não o estado atua
 O estado atual está no [README](README.md).
 
 ## Versões
+- **v2.49 (18/12/2026)**: pacote aprovado pela Su nas prévias
+  (Listas Semanal/Mensal, Carrinho, Estoque, Histórico e
+  Comparativo aprovados um a um; Receitas intocada).
+  Correções: (1) resposta falada só "Anotado."; (2) card
+  "já entrou 2× como extra" some no "Agora não" (busca
+  alternativa da decisão pela chave do tipo); (3) faixa de
+  aviso temporária (~6s, ✕ pra fechar, não segue pra outras
+  abas, sem toast duplicado ao excluir/desfazer do carrinho).
+  Limite separado por contexto — mensal, semanal e livre, cada
+  um com seu valor editável no botão "✏️ Limite" do painel do
+  Carrinho; limite antigo vira o da mensal, semanal/livre
+  começam sem limite; merge app/CLI/Worker por carimbo, estado
+  antigo não apaga limite novo.
+  Layout: lista só item + selo "comprar X" (meta do estoque
+  menos o que tem; meta completa = "já tem o bastante"
+  apagadinho sem quadradinho), sem marca/valor/tamanho/
+  estimativa/limite na lista, Compartilhar/Catálogo no menu
+  Opções, Mensal agrupada por categoria; Carrinho com painel
+  único de dinheiro, ações acima da lista e um botão final
+  "✓ Terminei — conferir no caixa"; Estoque com conferência
+  do dia 30 recolhida numa linha, ACABANDO primeiro e botões
+  nomeados; Histórico com card enxuto e botões nomeados;
+  Comparativo por item+marca+tamanho com selo "mais barato" e
+  diferença, gôndola e pago separados; botões do topo com nome
+  ("⚙ Config.", "⇅ Opções") e navegação inferior em 14.
+  Testes: Logica 863, Estado 879, Worker 233, CLI 444, todos
+  passando; app inteiro compilou. Veredito final é o teste da
+  Su no Moto G52.
 - **v2.48 (18/12/2026)**: dois erros abertos da v2.47 corrigidos
   (pedido da Su: "quero corrigir os erros desse app").
   (1) Clicar em Listas nao abria: compra livre gravava

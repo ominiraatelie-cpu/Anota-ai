@@ -1546,6 +1546,17 @@ export function fundirEstadoServidor(guardado, novo) {
   out.limiteAtualizadoEm = Math.max(
     carimboEscalar(novo, "limiteAtualizadoEm"),
     carimboEscalar(guardado, "limiteAtualizadoEm"));
+  // limite separado semanal/livre (Su 18/12/2026): cada um pelo
+  // seu carimbo; estado antigo sem o campo nao apaga o novo
+  for (const [campo, campoEm] of [
+      ["limiteSemanalCentavos", "limiteSemanalAtualizadoEm"],
+      ["limiteLivreCentavos", "limiteLivreAtualizadoEm"]]) {
+    const dono = (novo[campoEm] || 0) >= (guardado[campoEm] || 0)
+      ? novo : guardado;
+    if (dono[campo] !== undefined) out[campo] = dono[campo];
+    else delete out[campo];
+    out[campoEm] = Math.max(novo[campoEm] || 0, guardado[campoEm] || 0);
+  }
   const donoLocal = carimboEscalar(novo, "localCompraEm")
       >= carimboEscalar(guardado, "localCompraEm") ? novo : guardado;
   if (donoLocal.localCompra !== undefined)

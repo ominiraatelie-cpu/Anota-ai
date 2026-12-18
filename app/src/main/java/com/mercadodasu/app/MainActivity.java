@@ -68,6 +68,7 @@ public class MainActivity extends Activity {
   // preparo (se a sincronizacao trocar o estado, aplicar recalcula fora
   // da UI). travaEstado serializa preparo/aplicar/fusao entre threads.
   Estado.ConferenciaQr conferenciaQr=null; Estado estadoConferencia=null;
+  String telaAntesNota="historico";
   boolean aplicandoQr=false;
   final Object travaEstado=new Object();
   Button btnAtualizar=null; AlertDialog dlgAtualizacao=null; TextView txtProgressoAtualizacao=null;
@@ -3948,6 +3949,8 @@ public class MainActivity extends Activity {
           String comp=Logica.textoComparacao(rotulo(i)+" (gôndola)",p,refAnterior);
           if(!comp.isEmpty())Toast.makeText(this,comp,Toast.LENGTH_LONG).show();}
         i.put("status","peguei"); i.put("atualizadoEm",System.currentTimeMillis());
+        if("livre".equals(i.optString("origem","")))
+          estado.vincularSemanalDaFalta(i);
         JSONObject falta=estado.acharFalta(i.optString("nome")
           +(i.optString("sabor","").isEmpty()?"":" "+i.optString("sabor","")));
         if(falta!=null)estado.resolverFalta(falta);
@@ -4072,7 +4075,8 @@ public class MainActivity extends Activity {
         try{ boolean livreManual=infiltrado&&modoCompras
             &&"livre".equals(listaComprando);
           i.put("infiltrado",infiltrado&&!livreManual);
-          if(livreManual){ i.put("origem","livre");
+          if(livreManual&&!estado.vincularSemanalDaFalta(i)){
+            i.put("origem","livre");
             i.put("classe",Estado.TIPO_POR_FORA); }
           i.put("unidade",Logica.unidadeValida(
             String.valueOf(unidadeNovo.getSelectedItem())));
@@ -4084,7 +4088,12 @@ public class MainActivity extends Activity {
           if(p>0||infiltrado){i.put("precoCentavos",p);
             if(p>0)i.put("precoGondolaCentavos",p);
             i.put("status","peguei");} }catch(Exception e){}
-        estado.adicionar(i); mudou(); });
+        estado.adicionar(i);
+        if(Estado.itemSemanal(i)&&"peguei".equals(i.optString("status"))){
+          JSONObject faltaManual=estado.acharFalta(i.optString("nome")
+            +(i.optString("sabor","").isEmpty()?"":" "+i.optString("sabor","")));
+          if(faltaManual!=null)estado.resolverFalta(faltaManual); }
+        mudou(); });
   }
   void editarLimite(){ editarLimite(contextoCompraAtual()); }
   void editarLimite(final String contexto){
@@ -5590,6 +5599,7 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
   void abrirLeitorQr(){
     // Su: teve que clicar em "ler codigo" — tocar Ler QR ja abre a
     // camera lendo sozinha; Galeria/Chave sao reserva DENTRO da camera
+    if(!"qr".equals(tela))telaAntesNota=tela;
     pedirCamera();
   }
   void pedirCamera(){
@@ -5884,8 +5894,9 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
           item.put("origem","semanal"); item.put("classe","por-fora");
           item.put("infiltrado",false); }
         else if("livre".equals(contexto)){
-          item.put("origem","livre"); item.put("classe","por-fora");
-          item.put("infiltrado",false); }
+          if(!estado.vincularSemanalDaFalta(item)){
+            item.put("origem","livre"); item.put("classe","por-fora");
+            item.put("infiltrado",false); } }
         else if(estado.acharItemExato(nome)==null)
           item.put("infiltrado",true);
       }catch(Exception e){}
@@ -5905,6 +5916,7 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
         item.put("infiltrado",false); }
       item.put("atualizadoEm",System.currentTimeMillis());
     }catch(Exception e){}
+    if("livre".equals(contexto))estado.vincularSemanalDaFalta(item);
     JSONObject falta=estado.acharFalta(nome
       +(sabor.isEmpty()?"":" "+sabor));
     if(falta!=null)estado.resolverFalta(falta);
@@ -6174,6 +6186,7 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
     String html=null,erro="sem resposta",urlFinal=""; int http=0;
     final Map<String,String> cookies=new LinkedHashMap<>(); }
   void consultarQr(final String conteudo){
+    if(!"qr".equals(tela))telaAntesNota=tela;
     final String chave=Logica.extrairChave(conteudo);
     if(chave.length()!=44){
       Toast.makeText(this,"Não achei a chave de 44 dígitos aí. Confere o cupom e tenta de novo.",
@@ -7885,8 +7898,8 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
       boolean aguardandoEscolhaArq=nota.optBoolean("classeIncerta")
         &&!nota.optBoolean("classeEscolhida");
       Button arquivar=botaoPrimario(aguardandoEscolhaArq
-        ?"Escolha Mensal ou Extra pra arquivar"
-        :"✓ Arquivar no histórico");
+        ?"Escolha Mensal ou Extra pra subir a nota"
+        :"✓ Subir nota");
       arquivar.setEnabled(!aguardandoEscolhaArq);
       if(aguardandoEscolhaArq)arquivar.setAlpha(0.55f);
       arquivar.setOnClickListener(v->aplicarQrEmBackground(false));
@@ -7929,10 +7942,8 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
         ViewGroup.LayoutParams.WRAP_CONTENT,dp(40));
       lpF.topMargin=dp(10); conteudo.addView(fotoCupom,lpF);
     }
-    Button voltar=botaoDetalhe(jaArquivada==null
-      ?"← Voltar sem arquivar":"← Voltar sem completar");
-    voltar.setOnClickListener(v->{ notaQr=null; conferenciaQr=null;
-      estadoConferencia=null; tela="lista"; desenhar(); });
+    Button voltar=botaoDetalhe("✕ Cancelar nota");
+    voltar.setOnClickListener(v->cancelarNota());
     LinearLayout.LayoutParams lpV=new LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.WRAP_CONTENT,dp(40));
     lpV.topMargin=dp(10); conteudo.addView(voltar,lpV);
@@ -8418,6 +8429,25 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
     avisoVoz("Mãos livres desligado por silêncio, sem apito."); }
   void vibrar(){ Vibrator vib=(Vibrator)getSystemService(VIBRATOR_SERVICE);
     if(vib!=null)vib.vibrate(VibrationEffect.createOneShot(80,VibrationEffect.DEFAULT_AMPLITUDE)); }
+  /** "Anotado." falado em TODO falar item que registra item/falta
+      (Su 18/12/2026: "anotado tem que funcionar sempre em falar
+      item" — carrinho livre/semanal/mensal, lista semanal/mensal,
+      qualquer aba). Aquecimento de 300ms da v2.50 incluido. */
+  void falarAnotado(){
+    if(prefs.getBoolean("tts",false)&&tts!=null){
+      tts.playSilentUtterance(300,TextToSpeech.QUEUE_FLUSH,"aquecer");
+      tts.speak("Anotado.",TextToSpeech.QUEUE_ADD,null,"anotado"); } }
+  /** Cancelar nota (Su 18/12/2026): descarta a conferencia sem
+      arquivar nada e volta pra tela de onde abriu (Historico),
+      nunca cair em Listas. */
+  void cancelarNota(){
+    notaQr=null; conferenciaQr=null; estadoConferencia=null;
+    tela=telaAntesNota==null||telaAntesNota.isEmpty()
+      ||"qr".equals(telaAntesNota)?"historico":telaAntesNota;
+    desenhar(); }
+  @Override public void onBackPressed(){
+    if("qr".equals(tela)&&notaQr!=null){ cancelarNota(); return; }
+    super.onBackPressed(); }
   void processarFala(String frase){
     String limpa=Logica.semAcento(frase).trim();
     boolean chamouMuse=limpa.startsWith("muse")||limpa.startsWith("muze");
@@ -8473,7 +8503,8 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
       }catch(Exception e){}
       ultimoItem=null; ultimoResumo=c.resumo(); tela="falta"; ultimaLista="falta"; mudou();
       Toast.makeText(this,"Anotado na lista semanal 🏠: "
-        +Logica.nomeComMarca(c.nome,c.marca),Toast.LENGTH_LONG).show(); return; }
+        +Logica.nomeComMarca(c.nome,c.marca),Toast.LENGTH_LONG).show();
+      falarAnotado(); return; }
     if("BAIXA_ESTOQUE".equals(c.tipo)){
       JSONObject r=estado.baixarEstoque(c.nome,c.marca,c.qtd,
         !c.fragrancia.isEmpty()?c.fragrancia:c.sabor);
@@ -8607,8 +8638,11 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
           item.put("origem","semanal"); item.put("classe",Estado.TIPO_POR_FORA);
           item.put("infiltrado",false); }
         else if("livre".equals(contextoVoz)){
-          item.put("origem","livre"); item.put("classe",Estado.TIPO_POR_FORA);
-          item.put("infiltrado",false); }
+          // mostarda (Su 18/12/2026): item da Semanal falado na
+          // livre vincula a Semanal, nao vira livre que some
+          if(!estado.vincularSemanalDaFalta(item)){
+            item.put("origem","livre"); item.put("classe",Estado.TIPO_POR_FORA);
+            item.put("infiltrado",false); } }
         else if("PEGUEI".equals(c.tipo)&&!c.infiltrado
             &&estado.acharItemExato(c.nome)==null){
           item.put("infiltrado",true); c.infiltrado=true; }
@@ -8630,9 +8664,14 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
         if("falta".equals(contextoVoz)){
           item.put("origem","semanal"); item.put("classe",Estado.TIPO_POR_FORA);
           item.put("infiltrado",false); }
-        if("livre".equals(contextoVoz)&&novo){
+        if("livre".equals(contextoVoz)&&novo
+            &&!Estado.itemSemanal(item)){
           item.put("origem","livre"); item.put("classe",Estado.TIPO_POR_FORA);
           item.put("infiltrado",false); }
+        // item que ja existia como livre e casa com falta da
+        // Semanal: vincula antes de resolver a falta
+        if("livre".equals(contextoVoz)&&"PEGUEI".equals(c.tipo))
+          estado.vincularSemanalDaFalta(item);
         if(c.porPeso){ item.put("porPeso",true); item.put("pesoGramas",c.pesoGramas); item.put("precoKgCentavos",c.precoKg); }
         if(c.total!=null){ long totalFinal=c.total;
           if(jaPeguei&&!item.isNull("totalCentavos"))
@@ -8685,12 +8724,7 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
     Vibrator vib=(Vibrator)getSystemService(VIBRATOR_SERVICE);
     if(vib!=null)vib.vibrate(VibrationEffect.createOneShot(80,VibrationEffect.DEFAULT_AMPLITUDE));
     mudou();
-    if(prefs.getBoolean("tts",false)&&tts!=null){
-      // Aquece a saida de audio com silencio curto antes de falar:
-      // sem isso o inicio de "Anotado." saia comido ("tado") no
-      // Moto G52, logo apos o reconhecedor liberar o microfone.
-      tts.playSilentUtterance(300,TextToSpeech.QUEUE_FLUSH,"aquecer");
-      tts.speak("Anotado.",TextToSpeech.QUEUE_ADD,null,"anotado"); }
+    falarAnotado();
   }
 
   // ---------- atualizacao direta pelo app (UM toque so) ----------

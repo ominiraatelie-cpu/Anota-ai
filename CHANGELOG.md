@@ -6,6 +6,20 @@ em 18/12/2026) e a numeração fora de ordem são histórico, não o estado atua
 O estado atual está no [README](README.md).
 
 ## Versões
+- **v2.52 (18/12/2026)**: 3 itens anotados na conferência da Su
+  (8/8 aprovados nas v2.49-v2.51). (1) Item da Semanal falado na
+  compra livre sumia (caso mostarda): nascia origem "livre" e a
+  falta era resolvida; apagar/cancelar não voltava pra Semanal.
+  Agora voz/etiqueta/manual na livre vinculam à Semanal quando
+  casa com falta ativa (`vincularSemanalDaFalta`), e
+  excluir/cancelar devolve a falta desmarcada; livre sem falta
+  continua sumindo. (2) Nota do QR: botões nomeados "✓ Subir
+  nota" e "✕ Cancelar nota" na conferência; cancelar (botão ou
+  voltar do Android) descarta sem arquivar e volta pra tela de
+  onde abriu (Histórico), nunca Listas. (3) "Anotado." falado em
+  todo falar item que registra item/falta, qualquer tela/contexto
+  (helper `falarAnotado()`, aquecimento de 300 ms); comandos que
+  não são falar item continuam sem fala. Receitas intocada.
 - **v2.51 (18/12/2026)**: leitor de QR com a mão balançando
   (relato da Su: "se a mao balancar ele tem dificuldade").
   O leitor agora mede a nitidez do centro de cada quadro e não

@@ -7,7 +7,7 @@ A ideia central: o preço da **gôndola** (ditado no mercado ou lido da
 etiqueta) fica separado do preço da **nota**. Se no caixa pagou a mais, o app
 avisa item a item, pra voltar e reclamar.
 
-Versão do código: **v2.51** (versionCode 128). Cor: azul céu.
+Versão do código: **v2.52** (versionCode 129). Cor: azul céu.
 Histórico completo das versões: [CHANGELOG.md](CHANGELOG.md).
 
 ## Princípios

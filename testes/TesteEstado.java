@@ -3175,5 +3175,40 @@ public class TesteEstado{ static int ok=0,falhas=0;
     eq(true,achouPago,"comparativo pago grupo separado");
   }catch(Exception e){ eq("sem excecao",e.toString(),"v2.49 excecao"); }
 
+  // v2.52 caso mostarda: falta da Semanal falada na compra livre
+  // vincula a Semanal; excluir/cancelar devolve a falta desmarcada
+  try{
+    for(int vez=0;vez<2;vez++){
+      Estado most=Estado.deJson("{\"atualizadoEm\":1000,\"itens\":[],\"faltas\":[{\"id\":\"fm\",\"nome\":\"Mostarda\",\"qtd\":1,\"flagCarrinho\":true,\"atualizadoEm\":1000}],\"estoque\":[],\"historico\":[]}");
+      JSONObject itemMost=Estado.novoItem("Mostarda","Mercearia",1,0,"");
+      itemMost.put("origem","livre"); itemMost.put("status","peguei");
+      itemMost.put("precoCentavos",599); itemMost.put("precoGondolaCentavos",599);
+      eq(true,most.vincularSemanalDaFalta(itemMost),"mostarda livre vincula semanal "+vez);
+      eq("semanal",itemMost.optString("origem"),"mostarda origem semanal "+vez);
+      most.adicionar(itemMost);
+      JSONObject faltaMost=most.acharFalta("Mostarda");
+      if(faltaMost!=null)most.resolverFalta(faltaMost);
+      eq(null,most.acharFalta("Mostarda"),"mostarda falta resolvida ao pegar "+vez);
+      if(vez==0)most.excluirDoCarrinho(itemMost);
+      else most.sairSemArquivar("livre");
+      JSONObject volta=most.acharFalta("Mostarda");
+      eq(true,volta!=null,"mostarda volta pra semanal "+vez);
+      eq(false,volta!=null&&volta.optBoolean("flagCarrinho"),"mostarda volta desmarcada "+vez);
+      int faltasMost=0;
+      for(int k=0;k<most.faltas().length();k++){ JSONObject f=most.faltas().optJSONObject(k);
+        if(f!=null&&!f.optBoolean("excluido"))faltasMost++; }
+      eq(1,faltasMost,"mostarda sem duplicar falta "+vez);
+    }
+    // livre de verdade, sem falta: nao vincula e some ao excluir
+    Estado livrePura=Estado.deJson("{\"atualizadoEm\":1000,\"itens\":[],\"faltas\":[],\"estoque\":[],\"historico\":[]}");
+    JSONObject itemLivre=Estado.novoItem("Chocolate","Mercearia",1,0,"");
+    itemLivre.put("origem","livre"); itemLivre.put("status","peguei");
+    eq(false,livrePura.vincularSemanalDaFalta(itemLivre),"livre sem falta nao vincula");
+    livrePura.adicionar(itemLivre);
+    livrePura.excluirDoCarrinho(itemLivre);
+    eq(true,itemLivre.optBoolean("excluido"),"livre sem falta some ao excluir");
+    eq(null,livrePura.acharFalta("Chocolate"),"livre sem falta nao cria lista");
+  }catch(Exception e){ eq("sem excecao",e.toString(),"v2.52 excecao"); }
+
 System.out.println(ok+" passaram, "+falhas+" falharam"); if(falhas>0)System.exit(1);
  } }

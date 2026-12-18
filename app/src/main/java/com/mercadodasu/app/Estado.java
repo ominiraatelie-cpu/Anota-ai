@@ -545,6 +545,21 @@ public final class Estado {
     return mudados; }
   public void resolverFalta(JSONObject f){ try{f.put("excluido",true);
     f.put("atualizadoEm",System.currentTimeMillis());}catch(Exception e){} tocar(); }
+  /** Item peguei fora do contexto Semanal (ex.: falado na compra
+      livre) que casa com falta ativa da Semanal: vincula a Semanal
+      (origem semanal), pra excluir do carrinho/cancelar devolver a
+      falta desmarcada em vez de sumir como compra livre (caso
+      mostarda, Su 18/12/2026). Sem falta correspondente nao mexe:
+      livre de verdade continua sumindo ao excluir. */
+  public boolean vincularSemanalDaFalta(JSONObject item){
+    if(item==null||itemSemanal(item))return false;
+    String sabor=saborItem(item);
+    JSONObject falta=acharFalta(item.optString("nome","")
+      +(sabor.isEmpty()?"":" "+sabor));
+    if(falta==null)return false;
+    try{ item.put("origem","semanal"); item.put("classe",TIPO_POR_FORA);
+      item.put("infiltrado",false); }catch(Exception e){ return false; }
+    return true; }
   /** Excluir manual da Falta/Listas/Carrinho (video v2.33): age na
       copia ATUAL do estado (modal pode segurar objeto velho apos
       sincronizar/redesenhar — toast dizia saiu e item ficava),

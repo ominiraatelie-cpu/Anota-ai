@@ -4,21 +4,14 @@
 //   GET/PUT /estado  -> estado JSON (lista, falta em casa, historico, limite)
 //   GET/PUT /versao  -> manifesto {versionCode, versionName} da release atual
 //   GET/PUT /apk     -> APK da release atual (atualizacao direta pelo app)
-//   GET/PUT /pc-versao -> manifesto da versao de PC
-//   GET/PUT /pc      -> modelo HTML do PC (com __ENDPOINT__/__TOKEN__;
-//                       o arquivo da Su injeta o acesso dele ao baixar)
 //   GET /produto?ean= -> nome/marca/tamanho por codigo de barras
 //   GET /receita?q=   -> receita online (schema.org) c/ fonte do site
 //                       (Open Food/Beauty/Products Facts, cache KV)
-//   GET /pc/<chave>  -> PC hospedado (Su, 16/12/2026: "era isso que eu
-//                       queria"): link secreto derivado do TOKEN, pagina
-//                       sempre nova (no-store) — atualizar a pagina =
-//                       versao nova, sem baixar arquivo. Link = chave
-//                       dela, nao compartilhar.
 //   POST    /qr      -> {chave} consulta NFC-e na SEFAZ-SP e devolve JSON
 //                       limpo (emitente, data, itens agrupados, totais).
 //                       NAO guarda chave nem CPF: devolve so o hash da chave
 //                       (para o app nao arquivar o mesmo cupom duas vezes).
+// (O PC hospedado foi removido em 18/12/2026: so o app Android grava.)
 // Armazenamento: KV dedicado (binding MERCADO_KV).
 
 const ENTIDADES = { aacute:"á",agrave:"à",acirc:"â",atilde:"ã",eacute:"é",egrave:"è",
@@ -707,8 +700,15 @@ const SUBTIPOS_PADRAO = new Set(["refinado","refinada","mimoso","mimosa",
   "multiuso"]);
 const UNIDADES_TAMANHO = new Set(["kg","g","gr","ml","l","lt","litro",
   "litros","un","unidade","unidades","rolo","rolos","folha","folhas","m","r"]);
+const RESIDUO_VOZ = new Set(["a","o","as","os","um","uma","de","da","do","das","dos","e","r"]);
+function saborValido(sabor) {
+  const x = semAcento(sabor || "").trim();
+  if (!x) return "";
+  return x.split(/\s+/).some((t) => !RESIDUO_VOZ.has(t) && t.length > 1)
+    ? String(sabor).trim() : "";
+}
 function saborExibicao(sabor) {
-  let s = semAcento(sabor || "").trim();
+  let s = semAcento(saborValido(sabor)).trim();
   s = ({guanana:"guarana", baun:"baunilha e limao",
         baunilha:"baunilha e limao",
         "baunilha limao":"baunilha e limao"})[s] || s;
@@ -743,7 +743,7 @@ function fragranciaProduto(nome, marca) {
   const mf = n.trim().match(/\bfragrancia\s+(.+?)\s*$/);
   if (mf) {
     const f = mf[1].replace(/\b\d+(?:[.,]\d+)?\s*(g|gr|ml|l|kg)\b/g, "").trim();
-    if (f) return fragranciaExibicao(f);
+    if (saborValido(f)) return fragranciaExibicao(f);
   }
   for (const [chave, rotulo] of FRAGRANCIAS_CONHECIDAS)
     if (n.includes(" " + chave + " ")) return rotulo;
@@ -763,7 +763,8 @@ function fragranciaProduto(nome, marca) {
   }
   while (resto.length && ["e","de"].includes(resto[0])) resto.shift();
   while (resto.length && ["e","de"].includes(resto[resto.length-1])) resto.pop();
-  return resto.length ? fragranciaExibicao(resto.join(" ")) : "";
+  return resto.length && saborValido(resto.join(" "))
+    ? fragranciaExibicao(resto.join(" ")) : "";
 }
 const cacheTipoProduto = new Map();
 export function tipoProduto(nome, marca, sabor, tamanho) {
@@ -778,7 +779,7 @@ export function tipoProduto(nome, marca, sabor, tamanho) {
   return achado;
 }
 function tipoProdutoSemCache(nome, marca, sabor, tamanho) {
-  marca = marca || ""; sabor = sabor || ""; tamanho = tamanho || "";
+  marca = marca || ""; sabor = saborValido(sabor); tamanho = tamanho || "";
   const bruto = String(nome || "").replace(/\s+/g, " ").trim();
   const display = bruto ? bruto.split(" ") : [];
   const fluxo = []; // [token normalizado, indice no display]
@@ -819,6 +820,12 @@ function tipoProdutoSemCache(nome, marca, sabor, tamanho) {
   const marcaParam = semAcento(marcaPadrao(marca)).trim();
   if (marcaParam) marcas.unshift(marcaParam.split(" "));
   let marcaDetectada = "";
+  // fonetica contextual: maionese + heineken/raiz = Heinz
+  // (Su 18/12/2026); fora de maionese nao mexe
+  if (norms.includes("maionese") || norms.includes("maione"))
+    norms.forEach((tok, j) => {
+      if (tok === "heineken" || tok === "raiz") {
+        fora.add(j); marcaDetectada = "Heinz"; } });
   i = 0;
   while (i < norms.length) {
     const achou = marcas.find((seq) => seq.length
@@ -879,8 +886,9 @@ function tipoProdutoSemCache(nome, marca, sabor, tamanho) {
   let tipoToks = norms.filter((tok, j) => !fora.has(j) && !foraTipo.has(j));
   while (tipoToks.length && ["de","da","do","a","com","e"].includes(tipoToks[0]))
     tipoToks.shift();
-  while (tipoToks.length
-      && ["de","da","do","a","com","e"].includes(tipoToks[tipoToks.length-1]))
+  while (tipoToks.length > 1
+      && (["de","da","do","a","com","e"].includes(tipoToks[tipoToks.length-1])
+        || RESIDUO_VOZ.has(tipoToks[tipoToks.length-1])))
     tipoToks.pop();
   if (emPo) tipoToks = ["suco","em","po"];
   else if (tipoToks.join(" ") === "molho") tipoToks = ["molho","de","tomate"];
@@ -908,8 +916,9 @@ function tipoProdutoSemCache(nome, marca, sabor, tamanho) {
   });
   while (nomeToks.length && ["de","da","do","a"].includes(semAcento(nomeToks[0])))
     nomeToks.shift();
-  while (nomeToks.length
-      && ["de","da","do","a","e"].includes(semAcento(nomeToks[nomeToks.length-1])))
+  while (nomeToks.length > 1
+      && (["de","da","do","a","e"].includes(semAcento(nomeToks[nomeToks.length-1]))
+        || RESIDUO_VOZ.has(semAcento(nomeToks[nomeToks.length-1]))))
     nomeToks.pop();
   let nomeLimpo;
   if (emPo) nomeLimpo = "Suco em pó";
@@ -1128,7 +1137,7 @@ async function consultarProduto(url, env) {
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "Authorization, Content-Type, X-PC-Updater",
+  "Access-Control-Allow-Headers": "Authorization, Content-Type",
   "Access-Control-Allow-Methods": "GET, PUT, POST, OPTIONS",
 };
 function comCors(resp) {
@@ -1305,24 +1314,6 @@ export default {
   }
 };
 
-async function chavePcHospedado(env) {
-  const dados = new TextEncoder().encode(env.TOKEN + ":anota-ai-pc");
-  const hash = await crypto.subtle.digest("SHA-256", dados);
-  return [...new Uint8Array(hash)]
-    .map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 40);
-}
-async function pcFinal(env, url) {
-  const pc = await env.MERCADO_KV.get("pc");
-  if (!pc) return null;
-  const manifesto = JSON.parse(
-    (await env.MERCADO_KV.get("pc-versao")) || "{}");
-  return pc
-    .replace("__ENDPOINT__", url.origin)
-    .replace("__TOKEN__", env.TOKEN)
-    .replace("__PC_VERSION_CODE__", String(manifesto.versionCode || 0))
-    .replace("__PC_VERSION_NAME__", String(manifesto.versionName || ""));
-}
-
 // Trava definitiva (Su 16/12/2026, suco em po colapsou 3x): PUT
 // /estado NUNCA sobrescreve cru. Cliente antigo com copia colapsada
 // nao apaga variante/sabor que ja esta no servidor. Regra unica
@@ -1334,6 +1325,14 @@ async function pcFinal(env, url) {
 // por id, mais novo vence — nada some porque uma copia velha nao tinha.
 function canonizarItemServidor(i) {
   if (!i || !i.nome) return i;
+  // compra livre so existe peguei: pendente livre e vazamento do
+  // excluir do carrinho, some sem criar lista (Su 18/12/2026)
+  if (i.origem === "livre" && i.status !== "peguei" && !i.excluido) {
+    i.excluido = true; i.excluidaManual = true;
+    i.flagCarrinho = false; delete i.readicionadoEm;
+  }
+  if (i.sabor && !saborValido(i.sabor)) delete i.sabor;
+  if (i.fragrancia && !saborValido(i.fragrancia)) delete i.fragrancia;
   const marca = i.marca || i.marcaPreferida || "";
   const t = tipoProduto(i.nome, marca, i.sabor || i.fragrancia || "",
     i.tamanhoEmbalagem || "");
@@ -1502,6 +1501,16 @@ export function carimboCompraServidor(r) {
   for (const it of r.itens || []) c = Math.max(c, it?.atualizadoEm || 0);
   return c;
 }
+function lapideMandaServidor(lap, i) {
+  if (!lap || !i || !lap.excluido || i.excluido || !mesmoProduto(lap, i))
+    return false;
+  if (lap.excluidaManual)
+    return (i.readicionadoEm || 0) <= (lap.atualizadoEm || 0);
+  if (lap.excluidoPorCompra && i.status === "peguei")
+    return (i.pegueiEm || 0) <= Math.max(lap.arquivadoCompraEm || 0,
+      lap.atualizadoEm || 0);
+  return false;
+}
 export function fundirEstadoServidor(guardado, novo) {
   if (!guardado || typeof guardado !== "object") return novo;
   if (!novo || typeof novo !== "object") return guardado;
@@ -1558,9 +1567,11 @@ export function fundirEstadoServidor(guardado, novo) {
           ativa.arquivadoEm = carimboCompraServidor(ativa);
           ativa.atualizadoEm = ativa.arquivadoEm;
           mapa.set(i.id, ativa);
-        } else if (!atual || (i.atualizadoEm || 0) > (atual.atualizadoEm || 0)
-            || ((i.atualizadoEm || 0) === (atual.atualizadoEm || 0)
-                && i.excluido && !atual.excluido)) {
+        } else if (!atual || lapideMandaServidor(i, atual)
+            || (!lapideMandaServidor(atual, i)
+              && ((i.atualizadoEm || 0) > (atual.atualizadoEm || 0)
+                || ((i.atualizadoEm || 0) === (atual.atualizadoEm || 0)
+                    && i.excluido && !atual.excluido)))) {
           const vencedora = copia(i);
           if (chave !== "receitas") canonizarItemServidor(vencedora);
           if (atual) for (const campo of ["codigoBarras",
@@ -1629,7 +1640,9 @@ export function fundirEstadoServidor(guardado, novo) {
         if (idx < 0) { vencedores.push(i); continue; }
         const w = vencedores[idx];
         const empate = (i.atualizadoEm || 0) === (w.atualizadoEm || 0);
-        const vencedor = empate && i.excluido && !w.excluido ? i
+        const vencedor = lapideMandaServidor(i, w) ? i
+          : lapideMandaServidor(w, i) ? w
+          : empate && i.excluido && !w.excluido ? i
           : empate && w.excluido && !i.excluido ? w
           : (i.atualizadoEm || 0) > (w.atualizadoEm || 0) ? i : w;
         const perdedor = vencedor === i ? w : i;
@@ -1647,10 +1660,21 @@ export function fundirEstadoServidor(guardado, novo) {
           if (perdedor.flagCarrinho) vencedor.flagCarrinho = true;
           if (!perdedor.automatica || !vencedor.automatica)
             vencedor.automatica = false;
-        } else if (!vencedor.excluido && !perdedor.excluido
-            && (vencedor.atualizadoEm || 0)
-               === (perdedor.atualizadoEm || 0))
-          vencedor.qtd = Math.max(vencedor.qtd || 1, perdedor.qtd || 1);
+        } else if (!vencedor.excluido && !perdedor.excluido) {
+          const copiaExata = (vencedor.qtd || 1) === (perdedor.qtd || 1)
+            && Math.abs((vencedor.atualizadoEm || 0)
+              - (perdedor.atualizadoEm || 0)) <= 1000;
+          const somaPeguei = chave === "itens"
+            && vencedor.status === "peguei" && perdedor.status === "peguei"
+            && (vencedor.origem === "semanal") === (perdedor.origem === "semanal");
+          vencedor.qtd = !copiaExata && somaPeguei
+            ? (vencedor.qtd || 1) + (perdedor.qtd || 1)
+            : Math.max(vencedor.qtd || 1, perdedor.qtd || 1);
+          vencedor.pegueiEm = Math.max(vencedor.pegueiEm || 0,
+            perdedor.pegueiEm || 0);
+          vencedor.readicionadoEm = Math.max(vencedor.readicionadoEm || 0,
+            perdedor.readicionadoEm || 0);
+        }
         perdedor.excluido = true;
         // lapide de dedupe 1ms atras do vencedor: empate fazia a
         // lapide vencer a fusao seguinte e o item ativo sumia da
@@ -1845,42 +1869,57 @@ function jsonCanonicoKv(v) {
   return JSON.stringify(v);
 }
 
+// comparacao em tempo constante (nao vaza por timing quantos
+// caracteres do token estao certos)
+function igualConstante(a, b) {
+  const x = new TextEncoder().encode(String(a));
+  const y = new TextEncoder().encode(String(b));
+  let dif = x.length ^ y.length;
+  const n = Math.max(x.length, y.length);
+  for (let i = 0; i < n; i++) dif |= (x[i] || 0) ^ (y[i] || 0);
+  return dif === 0;
+}
+const LIMITE_PUT_BYTES = 3 * 1024 * 1024;     // estado hoje ~75 KB
+const FOLGA_RESET_MS = 24 * 60 * 60 * 1000;   // reset no futuro = relogio errado
+
 async function tratar(req, env) {
     const url = new URL(req.url);
-    // PC hospedado: o link secreto e a chave dela (derivado do TOKEN,
-    // nunca o TOKEN cru na URL). Pagina sempre nova: no-store.
-    if (req.method === "GET" && url.pathname.startsWith("/pc/")
-        && env.TOKEN) {
-      const chave = url.pathname.slice(4);
-      if (chave && chave === await chavePcHospedado(env)) {
-        const final = await pcFinal(env, url);
-        if (!final) return new Response("sem pc publicado", { status: 404 });
-        return new Response(final, { headers: {
-          "Content-Type": "text/html; charset=utf-8",
-          "Cache-Control": "no-store",
-          "X-Robots-Tag": "noindex, nofollow" } });
-      }
-      return new Response("nao encontrado", { status: 404 });
-    }
     const auth = req.headers.get("Authorization") || "";
-    if (!env.TOKEN || auth !== "Bearer " + env.TOKEN)
+    if (!env.TOKEN || !igualConstante(auth, "Bearer " + env.TOKEN))
       return new Response("nao autorizado", { status: 401 });
     if (url.pathname === "/produto" && req.method === "GET")
       return consultarProduto(url, env);
     if (url.pathname === "/receita" && req.method === "GET")
       return consultarReceita(url);
-    if (url.pathname === "/qr" && (req.method === "POST" || req.method === "GET"))
+    if (url.pathname === "/qr" && req.method === "POST")
       return consultarQr(req);
-    if (url.pathname === "/estado" || url.pathname === "/versao"
-        || url.pathname === "/pc-versao") {
+    if (url.pathname === "/estado" || url.pathname === "/versao") {
       const chave = url.pathname.slice(1);
       if (req.method === "GET") {
         const dados = await env.MERCADO_KV.get(chave);
-        return new Response(dados || "{}", { headers: { "Content-Type": "application/json" } });
+        const corpo = dados || "{}";
+        return new Response(corpo, { headers: {
+          "Content-Type": "application/json",
+          "Content-Length": String(new TextEncoder().encode(corpo).length),
+          "Cache-Control": "no-store" } });
       }
       if (req.method === "PUT") {
         let corpo = await req.text();
-        const parsed = JSON.parse(corpo);
+        const erro400 = (m) => new Response(JSON.stringify({ erro: m }),
+          { status: 400, headers: { "Content-Type": "application/json" } });
+        if (corpo.length > LIMITE_PUT_BYTES)
+          return new Response(JSON.stringify({ erro: "corpo grande demais" }),
+            { status: 413, headers: { "Content-Type": "application/json" } });
+        let parsed;
+        try { parsed = JSON.parse(corpo); }
+        catch (e) { return erro400("json invalido"); }
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+          return erro400("esperava um objeto json");
+        // resetEm manda no estado inteiro: um valor no futuro (relogio
+        // do aparelho errado) venceria todo reset legitimo depois
+        if (chave === "estado" && Number(parsed.resetEm || 0)
+            > Date.now() + FOLGA_RESET_MS)
+          return erro400("resetEm no futuro (confere o relogio do aparelho)");
         const guardado = await env.MERCADO_KV.get(chave);
         if (chave === "estado" && guardado) corpo = JSON.stringify(
           fundirEstadoServidor(JSON.parse(guardado), parsed));
@@ -1907,6 +1946,8 @@ async function tratar(req, env) {
         if (!apk) return new Response("sem apk publicado", { status: 404 });
         return new Response(apk, { headers: {
           "Content-Type": "application/vnd.android.package-archive",
+          "Content-Length": String(apk.byteLength),
+          "Cache-Control": "no-store",
           "Content-Disposition": "attachment; filename=anota-ai-claude.apk" } });
       }
       if (req.method === "PUT") {
@@ -1914,61 +1955,6 @@ async function tratar(req, env) {
         if (corpo.byteLength < 10000) return new Response("apk pequeno demais", { status: 400 });
         await env.MERCADO_KV.put("apk", corpo);
         return new Response('{"ok":true,"bytes":' + corpo.byteLength + "}",
-          { headers: { "Content-Type": "application/json" } });
-      }
-    }
-    if (url.pathname === "/pc") {
-      if (req.method === "GET") {
-        const pc = await env.MERCADO_KV.get("pc");
-        if (!pc) return new Response("sem pc publicado", { status: 404 });
-        // Atualizador novo pede o modelo cru e injeta o acesso.
-        if (req.headers.get("X-PC-Updater") === "novo")
-          return new Response(pc, { headers: {
-            "Content-Type": "text/html; charset=utf-8" } });
-        // Resgate do arquivo v1.1 da Su: na geracao dele, os textos
-        // dos placeholders dentro do atualizador foram trocados pelos
-        // valores, entao ele procura o acesso no modelo e quebra.
-        // Sem o cabecalho novo, devolvemos um arquivo de transicao
-        // (dados so em letras, sem digito que a troca dele corrompa)
-        // que abre a versao nova ja com acesso; o proximo Atualizar
-        // ja usa o caminho novo. KV continua so com o modelo.
-        const manifesto = JSON.parse(
-          (await env.MERCADO_KV.get("pc-versao")) || "{}");
-        if (!manifesto.versionCode) return new Response(pc, { headers: {
-          "Content-Type": "text/html; charset=utf-8" } });
-        const final = pc
-          .replace("__ENDPOINT__", url.origin)
-          .replace("__TOKEN__", env.TOKEN)
-          .replace("__PC_VERSION_CODE__", String(manifesto.versionCode))
-          .replace("__PC_VERSION_NAME__", String(manifesto.versionName));
-        const alfabeto = "abcdefghijklmnop";
-        let dados = "";
-        for (const b of new TextEncoder().encode(final))
-          dados += alfabeto[b >> 4] + alfabeto[b & 15];
-        const transicao = "<!doctype html><html><head>"
-          + "<title>Anota Aí, Muse — PC</title></head><body><script>"
-          + "var acesso=" + JSON.stringify(env.TOKEN) + ";"
-          + "var endereco=" + JSON.stringify(url.origin) + ";"
-          + "var dados=" + JSON.stringify(dados) + ";"
-          + "var alfabeto=\"abcdefghijklmnop\";var bytes=[];"
-          + "for(var i=0;i<dados.length;i++){"
-          + "var alto=alfabeto.indexOf(dados[i]);i++;"
-          + "var baixo=alfabeto.indexOf(dados[i]);"
-          + "bytes.push(alto*alfabeto.length+baixo);}"
-          + "var texto=new TextDecoder().decode(new Uint8Array(bytes));"
-          + "document.open();document.write(texto);document.close();"
-          + "<\/script></body></html>";
-        return new Response(transicao, { headers: {
-          "Content-Type": "text/html; charset=utf-8" } });
-      }
-      if (req.method === "PUT") {
-        const corpo = await req.text();
-        // so o MODELO sobe: arquivo com acesso embutido nunca vai pro KV
-        if (corpo.length < 1000 || !corpo.includes("__ENDPOINT__")
-            || !corpo.includes("__TOKEN__"))
-          return new Response("modelo do pc invalido", { status: 400 });
-        await env.MERCADO_KV.put("pc", corpo);
-        return new Response('{"ok":true,"bytes":' + corpo.length + "}",
           { headers: { "Content-Type": "application/json" } });
       }
     }

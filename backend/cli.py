@@ -16,10 +16,6 @@ Uso:
   cli.py gasto-local [local] [AAAA-MM|tudo]  gasto por local (padrao: mes atual)
                                      ex.: gasto-local "Assaí"  -> quanto gastou no Assai esse mes
   cli.py publicar <apk> <code> <nome>  publica APK+versao p/ atualizacao pelo app
-  cli.py publicar-pc <code> <nome>   publica PC+versao p/ botao Atualizar do PC
-                                     e gera o arquivo final da Su em your_files
-  cli.py pc-link                     link secreto do PC hospedado (so dela:
-                                     atualizar a pagina = versao nova)
   cli.py historico [AAAA-MM] [mensal|extra]  compras fechadas c/ flag 🛒/🧺
   cli.py historico-meses             mensal x extra por mes + comparacao
   cli.py compra-tipo <id> mensal|extra  reclassifica SO Mensal x Extra
@@ -288,8 +284,16 @@ def ean_valido(codigo):
     soma = sum(int(d) * (3 if (len(c) - i) % 2 == 0 else 1)
                for i, d in enumerate(c[:-1]))
     return (10 - soma % 10) % 10 == int(c[-1])
+_RESIDUO_VOZ = {"a", "o", "as", "os", "um", "uma", "de", "da", "do",
+                "das", "dos", "e", "r"}
+def sabor_valido(sabor):
+    x = sem_acento(sabor or "").strip()
+    if not x:
+        return ""
+    return str(sabor).strip() if any(
+        t not in _RESIDUO_VOZ and len(t) > 1 for t in x.split()) else ""
 def _sabor_exibicao(sabor):
-    s = sem_acento(sabor or "").strip()
+    s = sem_acento(sabor_valido(sabor)).strip()
     s = {"guanana": "guarana", "baun": "baunilha e limao",
          "baunilha": "baunilha e limao",
          "baunilha limao": "baunilha e limao"}.get(s, s)
@@ -323,7 +327,7 @@ def fragrancia_produto(nome, marca=""):
     if m:
         f = re.sub(r"\b\d+(?:[.,]\d+)?\s*(g|gr|ml|l|kg)\b", "",
                    m.group(1)).strip()
-        if f: return _fragrancia_exibicao(f)
+        if sabor_valido(f): return _fragrancia_exibicao(f)
     for chave, rotulo in FRAGRANCIAS_CONHECIDAS:
         if f" {chave} " in n: return rotulo
     toks = re.findall(r"[a-z]+|[0-9]+(?:[.,][0-9]+)?[a-z]*",
@@ -342,7 +346,8 @@ def fragrancia_produto(nome, marca=""):
         resto.append(t)
     while resto and resto[0] in ("e", "de"): resto.pop(0)
     while resto and resto[-1] in ("e", "de"): resto.pop()
-    return _fragrancia_exibicao(" ".join(resto)) if resto else ""
+    return _fragrancia_exibicao(" ".join(resto)) \
+        if resto and sabor_valido(" ".join(resto)) else ""
 def tipo_produto(nome, marca="", sabor="", tamanho=""):
     """{tipo, sabor, nome, tamanho, tamanho_chave, tamanho_rotulo}:
     tipo = chave sem marca conhecida/da parametro, sem tamanho, sem
@@ -387,6 +392,12 @@ def tipo_produto(nome, marca="", sabor="", tamanho=""):
     if marca_param:
         marcas.insert(0, marca_param.split(" "))
     marca_detectada = ""
+    # fonetica contextual: maionese + heineken/raiz = Heinz
+    # (Su 18/12/2026); fora de maionese nao mexe
+    if "maionese" in norms or "maione" in norms:
+        for j, tok in enumerate(norms):
+            if tok in ("heineken", "raiz"):
+                fora.add(j); marca_detectada = "Heinz"
     i = 0
     while i < len(norms):
         achou = None
@@ -422,6 +433,7 @@ def tipo_produto(nome, marca="", sabor="", tamanho=""):
          ("tang" in norms or "mid" in norms or
           marca_norm in ("tang", "mid"))))
     em_po = em_po or legado
+    sabor = sabor_valido(sabor)
     sabor_final = _sabor_exibicao(sabor)
     if em_po:
         resto = []
@@ -452,7 +464,9 @@ def tipo_produto(nome, marca="", sabor="", tamanho=""):
                  if j not in fora and j not in fora_tipo]
     while tipo_toks and tipo_toks[0] in ("de", "da", "do", "a", "com", "e"):
         tipo_toks.pop(0)
-    while tipo_toks and tipo_toks[-1] in ("de", "da", "do", "a", "com", "e"):
+    while len(tipo_toks) > 1 and (tipo_toks[-1] in
+            ("de", "da", "do", "a", "com", "e")
+            or tipo_toks[-1] in _RESIDUO_VOZ):
         tipo_toks.pop()
     if em_po:
         tipo_toks = ["suco", "em", "po"]
@@ -484,7 +498,9 @@ def tipo_produto(nome, marca="", sabor="", tamanho=""):
         nome_toks.append(limpo)
     while nome_toks and sem_acento(nome_toks[0]) in ("de", "da", "do", "a"):
         nome_toks.pop(0)
-    while nome_toks and sem_acento(nome_toks[-1]) in ("de", "da", "do", "a", "e"):
+    while len(nome_toks) > 1 and (sem_acento(nome_toks[-1]) in
+            ("de", "da", "do", "a", "e")
+            or sem_acento(nome_toks[-1]) in _RESIDUO_VOZ):
         nome_toks.pop()
     if em_po:
         nome_limpo = "Suco em pó"
@@ -692,7 +708,13 @@ def extrair_marca(nome_falado):
     n = re.sub(r"^(o|a|os|as)\s+", "", n)
     if not n: return "", ""
     m = re.match(r"^(.+?)\s+(?:da\s+)?marca\s+(.+)$", n)
-    if m: return _alias_item(m.group(1)), marca_padrao(m.group(2))
+    if m:
+        if m.group(1) in ("maionese", "maione") and \
+                m.group(2) in ("heineken", "raiz"):
+            return "Maionese", "Heinz"
+        return _alias_item(m.group(1)), marca_padrao(m.group(2))
+    if re.fullmatch(r"(maionese|maione) (heineken|raiz)", n):
+        return "Maionese", "Heinz"
     toks = n.split(" ")
     for tam in range(min(3, len(toks) - 1), 0, -1):
         cand = " ".join(toks[-tam:])
@@ -924,6 +946,21 @@ def _nome_display_preferido(a, b):
     nb = tipo_produto(b.get("nome", ""), marca_do_item(b) or marca_preferida(b),
                       b.get("sabor", ""))["nome"] if isinstance(b, dict) else str(b)
     return nb if len(sem_acento(nb).split(" ")) > len(sem_acento(na).split(" ")) else na
+def _lapide_manda(lap, i):
+    """Exclusao manual/compra arquivada manda na copia ativa mesmo
+    com carimbo novo de organizacao; so readicao/peguei posterior
+    explicito revive. Espelha Estado.lapideManda."""
+    if not lap or not i or not lap.get("excluido") or i.get("excluido") \
+            or not mesmo_produto(lap, i):
+        return False
+    if lap.get("excluidaManual"):
+        return (i.get("readicionadoEm", 0) or 0) <= \
+            (lap.get("atualizadoEm", 0) or 0)
+    if lap.get("excluidoPorCompra") and i.get("status") == "peguei":
+        return (i.get("pegueiEm", 0) or 0) <= max(
+            lap.get("arquivadoCompraEm", 0) or 0,
+            lap.get("atualizadoEm", 0) or 0)
+    return False
 def _dedup_lista_falta(e, chave, agora):
     """Duplicado do mesmo produto (tipo+sabor+tamanho, qualquer
     marca) junta sem dobrar: vence a copia mais nova (empate: maior
@@ -959,13 +996,19 @@ def _dedup_lista_falta(e, chave, agora):
     for i in e.get(chave, []):
         if i.get("excluido"):
             continue
-        if any((lap.get("atualizadoEm", 0) > i.get("atualizadoEm", 0)
-                or (lap.get("atualizadoEm", 0) == i.get("atualizadoEm", 0)
-                    and lap.get("excluidaManual")))
-               and mesmo_produto(lap, i)
-               and (not lap.get("automatica") or lap.get("excluidaManual"))
-               for lap in lapides):
-            i["excluido"] = True; mudados += 1
+        lap_manda = next((lap for lap in lapides
+                          if _lapide_manda(lap, i)), None)
+        if lap_manda is not None or any(
+                (lap.get("atualizadoEm", 0) > i.get("atualizadoEm", 0)
+                 or (lap.get("atualizadoEm", 0) == i.get("atualizadoEm", 0)
+                     and lap.get("excluidaManual")))
+                and mesmo_produto(lap, i)
+                and (not lap.get("automatica") or lap.get("excluidaManual"))
+                for lap in lapides):
+            i["excluido"] = True
+            if lap_manda is not None and lap_manda.get("excluidaManual"):
+                i["excluidaManual"] = True
+            mudados += 1
     for i in e.get(chave, []):
         if i.get("excluido"):
             continue
@@ -994,6 +1037,21 @@ def _dedup_lista_falta(e, chave, agora):
                 vencedora["flagCarrinho"] = True
             if not perdedora.get("automatica") or not vencedora.get("automatica"):
                 vencedora["automatica"] = False
+        elif chave == "itens" and vencedora.get("status") == "peguei" \
+                and perdedora.get("status") == "peguei" and \
+                bool(vencedora.get("origem") == "semanal") == \
+                bool(perdedora.get("origem") == "semanal"):
+            copia_exata = vencedora.get("qtd", 1) == perdedora.get("qtd", 1) \
+                and abs(vencedora.get("atualizadoEm", 0)
+                        - perdedora.get("atualizadoEm", 0)) <= 1000
+            vencedora["qtd"] = max(vencedora.get("qtd", 1),
+                                   perdedora.get("qtd", 1)) if copia_exata \
+                else vencedora.get("qtd", 1) + perdedora.get("qtd", 1)
+            vencedora["pegueiEm"] = max(vencedora.get("pegueiEm", 0),
+                                        perdedora.get("pegueiEm", 0))
+            vencedora["readicionadoEm"] = max(
+                vencedora.get("readicionadoEm", 0),
+                perdedora.get("readicionadoEm", 0))
         elif vencedora.get("atualizadoEm", 0) == perdedora.get("atualizadoEm", 0):
             vencedora["qtd"] = max(vencedora.get("qtd", 1),
                                    perdedora.get("qtd", 1))
@@ -1080,7 +1138,18 @@ def _organizar_estado(e):
     qualquer fusao/sync, antes de gravar ou exibir: fusao com copia
     antiga do servidor ressuscitava duplicado exato e lapide
     (17/12/2026, estoque imprimia Acucar/Fuba/Macarrao/Oleo 2x)."""
-    mudados = deduplicar(e)
+    # compra livre so existe peguei: pendente livre e vazamento
+    # do excluir do carrinho, some sem criar lista (Su 18/12/2026)
+    import time as _time
+    _agora = int(_time.time() * 1000); mudados = 0
+    for _i in e.get("itens", []):
+        if not _i.get("excluido") and _i.get("origem") == "livre" \
+                and _i.get("status") != "peguei":
+            _i["excluido"] = True; _i["excluidaManual"] = True
+            _i["flagCarrinho"] = False; _i["excluidoEm"] = _agora
+            _i.pop("readicionadoEm", None)
+            _i["atualizadoEm"] = _agora; mudados = 1
+    mudados = deduplicar(e) or mudados
     mudados = garantir_marcas_base(e) or mudados
     mudados = garantir_tipos(e) or mudados
     mudados = garantir_descontos(e) or mudados
@@ -1193,8 +1262,13 @@ def _proteger_completar(estado, remoto):
             if il is None:
                 estado.setdefault(chave_lista, []).append(ir)
             else:
-                # empate de carimbo: a lapide vence, nao o lado local
-                if il.get("atualizadoEm", 0) == ir.get("atualizadoEm", 0) \
+                # lapide manual/arquivada manda mesmo com carimbo
+                # novo de organizacao na copia ativa
+                if _lapide_manda(il, ir):
+                    vencedora, perdedora = il, ir
+                elif _lapide_manda(ir, il):
+                    vencedora, perdedora = ir, il
+                elif il.get("atualizadoEm", 0) == ir.get("atualizadoEm", 0) \
                         and bool(il.get("excluido")) != bool(ir.get("excluido")):
                     vencedora, perdedora = (il, ir) if il.get("excluido") \
                         else (ir, il)
@@ -2254,6 +2328,18 @@ NUM = {"um":1,"uma":1,"dois":2,"duas":2,"tres":3,"quatro":4,"cinco":5,"seis":6,"
 def interpretar(texto):
     s = sem_acento(texto).strip().strip(",.;")
     s = re.sub(r"^(muse|muze)[,\s]+", "", s)
+    # quantidade em ordem livre (Su 18/12/2026): "maionese heinz uma
+    # unidade" / "maionese heinz 3 unidades" = qtd + nome limpo
+    mq = re.search(r"\b(\d{1,2}|um|uma|dois|duas|tres|quatro|cinco|seis|"
+                   r"sete|oito|nove|dez)\s+(?:pacotes?|caixas?|unidades?|"
+                   r"latas?|garrafas?|sacos?|potes?|vidros?|bandejas?|"
+                   r"duzias?)\b(?:\s+de)?", s)
+    if mq and mq.start() > 0:
+        resto = (s[:mq.start()] + " " + s[mq.end():]).strip()
+        resto = re.sub(r"\s+", " ", resto)
+        if resto:
+            q = mq.group(1)
+            return (int(q) if q.isdigit() else NUM[q]), resto
     m = re.match(r"^(\d+)\s+(?:pacotes?|caixas?|unidades?|latas?|garrafas?|sacos?)?\s*(?:de\s+)?(.+)$", s)
     if m: return int(m.group(1)), m.group(2).strip()
     partes = s.split(" ", 1)
@@ -2431,7 +2517,9 @@ def excluir_copias_compativeis(arr, alvo):
         if x.get("id") and x.get("id") == alvo.get("id") or \
                 _compativel_exclusao(x, alvo, tams):
             x["excluido"] = True; x["excluidaManual"] = True
-            x["flagCarrinho"] = False; x["atualizadoEm"] = agora; n += 1
+            x["flagCarrinho"] = False; x["excluidoEm"] = agora
+            x.pop("readicionadoEm", None)
+            x["atualizadoEm"] = agora; n += 1
     return n
 def excluir_falta_manual(e, nome, marca=""):
     """Excluir falta manual: todas as copias tipo+sabor/tamanho
@@ -4318,55 +4406,15 @@ def cmd_produto(ean_bruto):
 def cmd_publicar(apk, code, nome):
     c = config(); assert c, "sem backend/.config.json"
     dados = open(apk,"rb").read()
+    manifesto = {"versionCode": int(code), "versionName": nome,
+                 "bytes": len(dados),
+                 "sha256": hashlib.sha256(dados).hexdigest()}
     for rota, corpo, tipo in [("/apk", dados, "application/vnd.android.package-archive"),
-                              ("/versao", json.dumps({"versionCode":int(code),"versionName":nome}).encode(), "application/json")]:
+                              ("/versao", json.dumps(manifesto).encode(), "application/json")]:
         req = urllib.request.Request(c["endpoint"]+rota, method="PUT", data=corpo,
             headers={"Authorization":"Bearer "+c["token"],"Content-Type":tipo,"User-Agent":"AnotaAiMuse/1.4 (Muse CLI)"})
         with urllib.request.urlopen(req, timeout=60) as r: print(rota, r.status, r.read().decode())
     print(f"publicado: v{nome} (code {code}), {len(dados)} bytes")
-
-def cmd_publicar_pc(code, nome):
-    """Botao Atualizar do PC (Su, 16/12/2026): sobe o MODELO pc/pc.html
-    (placeholders, sem acesso embutido) + manifesto /pc-versao pro
-    backend isolado; o arquivo dela baixa o novo sozinho e injeta o
-    proprio acesso. Tambem gera o arquivo final em your_files."""
-    c = config(); assert c, "sem backend/.config.json"
-    modelo = open(os.path.join(AQUI, "..", "pc", "pc.html"),
-                  encoding="utf-8").read()
-    for ph in ("__ENDPOINT__", "__TOKEN__", "__PC_VERSION_CODE__",
-               "__PC_VERSION_NAME__"):
-        # exatamente 1: se o placeholder aparecer tambem no codigo do
-        # atualizador, a substituicao quebra o arquivo final (v1.1)
-        assert modelo.count(ph) == 1, \
-            f"modelo do PC com {modelo.count(ph)}x {ph} (esperado 1)"
-    for rota, corpo, tipo in [
-            ("/pc", modelo.encode(), "text/html; charset=utf-8"),
-            ("/pc-versao", json.dumps({"versionCode": int(code),
-             "versionName": nome}).encode(), "application/json")]:
-        req = urllib.request.Request(c["endpoint"]+rota, method="PUT",
-            data=corpo, headers={"Authorization": "Bearer "+c["token"],
-            "Content-Type": tipo, "User-Agent": "AnotaAiMuse/1.4 (Muse CLI)"})
-        with urllib.request.urlopen(req, timeout=60) as r:
-            print(rota, r.status, r.read().decode())
-    final = (modelo.replace("__ENDPOINT__", c["endpoint"])
-             .replace("__TOKEN__", c["token"])
-             .replace("__PC_VERSION_CODE__", str(int(code)))
-             .replace("__PC_VERSION_NAME__", nome))
-    destino = os.path.expanduser(
-        "~/workspace/your_files/anota-ai-claude-pc.html")
-    with open(destino, "w", encoding="utf-8") as f: f.write(final)
-    print(f"publicado PC: v{nome} (code {code}), modelo "
-          f"{len(modelo.encode())} bytes; arquivo final em {destino}")
-    print("PC hospedado (link so dela): " + link_pc_hospedado(c))
-
-def link_pc_hospedado(c):
-    chave = hashlib.sha256(
-        (c["token"] + ":anota-ai-pc").encode()).hexdigest()[:40]
-    return "https://anota-ai-muse-su.pages.dev/pc/" + chave
-
-def cmd_pc_link():
-    c = config(); assert c, "sem backend/.config.json"
-    print(link_pc_hospedado(c))
 
 MESES = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"]
 def agrupar_meses(e):
@@ -4768,7 +4816,20 @@ def cmd_peguei(textos):
     e = ler()
     for texto in textos:
         s = sem_acento(texto)
-        m = re.search(r"(\d+(?:[,.]\d{2})?)\s*(?:reais)?\s*(cada|no total)?\s*$", s)
+        # "maionese heinz por 6,99 peguei 3 unidades": qtd depois do preco
+        mq = re.search(r"\b(\d{1,2}|um|uma|dois|duas|tres|quatro|cinco|seis|"
+                       r"sete|oito|nove|dez)\s+(?:pacotes?|caixas?|unidades?|"
+                       r"latas?|garrafas?|sacos?|potes?|vidros?|bandejas?|"
+                       r"duzias?)\b", s)
+        qtd_forcada = None
+        if mq:
+            q = mq.group(1)
+            qtd_forcada = int(q) if q.isdigit() else NUM[q]
+        m = re.search(r"(\d+(?:[,.]\d{2})?)\s*(?:reais)?\s*(cada|no total)?"
+                      r"(?:\s+(?:peguei|comprei)?\s*(?:\d{1,2}|um|uma|dois|duas|"
+                      r"tres|quatro|cinco|seis|sete|oito|nove|dez)\s+"
+                      r"(?:pacotes?|caixas?|unidades?|latas?|garrafas?|sacos?|"
+                      r"potes?|vidros?|bandejas?|duzias?))?\s*$", s)
         preco = total = None; resto = texto
         if m and ("por" in s or "cada" in s or "total" in s or "," in m.group(1)):
             valor = round(float(m.group(1).replace(".", "").replace(",", ".")) * 100)
@@ -4778,6 +4839,7 @@ def cmd_peguei(textos):
             resto = re.sub(r"[,\s]+[\d.,]+\s*(reais)?\s*(cada|no total)?\s*$", "", resto, flags=re.I)
         resto = re.sub(r"^(muse[,\s]+)?(comprei|peguei|anota)\s+", "", resto, flags=re.I)
         qtd, nome_bruto = interpretar(resto)
+        if qtd_forcada: qtd = qtd_forcada
         nome, marca = extrair_marca(nome_bruto)
         t = tipo_produto(nome, marca)
         nome, sabor = t["nome"], t["sabor"]
@@ -4796,12 +4858,21 @@ def cmd_peguei(textos):
                     "infiltrado": True, "excluido": False,
                     "atualizadoEm": int(time.time()*1000)}
             e["itens"].append(item)
+        # peguei repetido soma (3+3+1=7); pendente define a qtd real
+        if item.get("status") == "peguei":
+            qtd = max(1, item.get("qtd", 1)) + max(1, qtd)
         item["qtd"] = qtd; item["status"] = "peguei"
+        item["pegueiEm"] = int(time.time()*1000)
+        item["readicionadoEm"] = item["pegueiEm"]
+        item["excluidaManual"] = False
         if marca_compra: item["marca"] = marca_compra
         if marca:
             item["marcaPreferida"] = marca
             definir_marca_preferida(e, nome, marca)
         if total is not None:
+            if item.get("totalCentavos") is not None and \
+                    item.get("pegueiEm"):
+                total = total + item["totalCentavos"]
             item["totalCentavos"] = total
             item["precoCentavos"] = round(total / max(1, qtd))
         elif preco:
@@ -4928,8 +4999,6 @@ if __name__ == "__main__":
     elif cmd == "gasto-local": cmd_gasto_local(sys.argv[2:])
     elif cmd == "produto": cmd_produto(sys.argv[2])
     elif cmd == "publicar": cmd_publicar(sys.argv[2], sys.argv[3], sys.argv[4])
-    elif cmd == "publicar-pc": cmd_publicar_pc(sys.argv[2], sys.argv[3])
-    elif cmd == "pc-link": cmd_pc_link()
     elif cmd == "historico": cmd_historico(sys.argv[2:])
     elif cmd == "compra-tipo": cmd_compra_tipo(sys.argv[2:])
     elif cmd == "destino": cmd_destino(sys.argv[2:])

@@ -8,7 +8,11 @@ import java.io.File; import java.io.FileNotFoundException;
 public class InstaladorProvider extends ContentProvider {
   public boolean onCreate(){ return true; }
   public ParcelFileDescriptor openFile(Uri uri,String modo) throws FileNotFoundException{
-    File f=new File(getContext().getCacheDir(),uri.getLastPathSegment());
+    String nome=uri.getLastPathSegment();
+    // so nome simples dentro do cache (sem "/", "..", nada fora dele)
+    if(nome==null||!nome.matches("[A-Za-z0-9._-]{1,80}")||nome.contains(".."))
+      throw new FileNotFoundException("nome invalido");
+    File f=new File(getContext().getCacheDir(),nome);
     if(modo!=null&&modo.contains("w"))
       return ParcelFileDescriptor.open(f,
         ParcelFileDescriptor.MODE_WRITE_ONLY

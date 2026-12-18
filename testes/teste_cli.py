@@ -1577,4 +1577,72 @@ _lap_base = [i for i in _base_dup["itens"] if i.get("excluido")]
 eq(True, all(i["atualizadoEm"] < _ativas_base[0]["atualizadoEm"]
              for i in _lap_base), "cli dedupe lapide vencedor-1")
 
+# voz ordem livre (Su 18/12/2026): qtd depois da marca/preco
+eq((1, "maionese heinz"), cli.interpretar("maionese heinz uma unidade"),
+   "cli voz uma unidade depois da marca")
+eq((3, "maionese heinz"), cli.interpretar("maionese heinz 3 unidades"),
+   "cli voz 3 unidades depois da marca")
+eq((3, "maionese heinz"), cli.interpretar("3 unidades de maionese heinz"),
+   "cli voz ordem classica")
+
+# v2.45 lapide manual x copia carimbo novo; maionese soma 7
+_volta = {"atualizadoEm": 9999, "itens": [], "estoque": [], "historico": [],
+          "faltas": [
+              {"id": "am1", "nome": "Amaciante", "sabor": "A r",
+               "fragrancia": "A r", "qtd": 1, "excluido": True,
+               "excluidaManual": True, "atualizadoEm": 1000},
+              {"id": "am2", "nome": "Amaciante", "qtd": 1,
+               "atualizadoEm": 9999}]}
+cli._organizar_estado(_volta)
+eq(0, len([f for f in _volta["faltas"] if not f.get("excluido")]),
+   "cli lapide manual nao volta")
+eq("Maionese", cli.tipo_produto("Maionese as")["nome"], "cli tipo residuo")
+eq("", cli.sabor_valido("A r"), "cli sabor espurio")
+_maio = {"atualizadoEm": 9000, "faltas": [], "estoque": [], "historico": [],
+         "itens": [
+             {"id": "m1", "nome": "Maionese", "marca": "Heinz",
+              "origem": "semanal", "status": "peguei", "qtd": 3,
+              "precoCentavos": 699, "atualizadoEm": 1000},
+             {"id": "m2", "nome": "Maionese as", "origem": "semanal",
+              "status": "peguei", "qtd": 3, "precoCentavos": 699,
+              "atualizadoEm": 5000},
+             {"id": "m3", "nome": "Maionese uma", "origem": "semanal",
+              "status": "peguei", "qtd": 1, "precoCentavos": 699,
+              "atualizadoEm": 9000}]}
+cli._dedup_lista_falta(_maio, "itens", 10000)
+_maio_ativas = [i for i in _maio["itens"] if not i.get("excluido")]
+eq(1, len(_maio_ativas), "cli maionese uma linha")
+eq(7, _maio_ativas[0]["qtd"], "cli maionese 3 mais 3 mais 1 igual 7")
+# v2.46 fonetica contextual + pendente livre vazado some
+eq("Maionese", cli.tipo_produto("Maionese heineken")["nome"], "cli tipo heineken contextual")
+eq("Heinz", cli.tipo_produto("Maionese raiz")["marca"], "cli marca raiz contextual")
+eq(("Maionese", "Heinz"), cli.extrair_marca("maionese heineken"), "cli extrair heineken")
+eq("", cli.tipo_produto("Cerveja heineken")["marca"], "cli cerveja heineken nao Heinz")
+_livre46 = {"atualizadoEm": 9000, "faltas": [], "historico": [],
+            "estoque": [{"nome": "Maionese", "marcaPreferida": "Heinz",
+                         "tem": 7, "meta": 1,
+                         "variantes": [{"marca": "Heinz", "tem": 7}]}],
+            "itens": [
+                {"id": "h1", "nome": "Maionese heineken", "origem": "livre",
+                 "status": "peguei", "qtd": 3, "precoCentavos": 699,
+                 "atualizadoEm": 1000},
+                {"id": "h2", "nome": "Maionese", "marca": "Heinz",
+                 "origem": "livre", "status": "peguei", "qtd": 2,
+                 "precoCentavos": 699, "atualizadoEm": 5000},
+                {"id": "h3", "nome": "Maionese raiz", "origem": "livre",
+                 "status": "peguei", "qtd": 2, "precoCentavos": 699,
+                 "atualizadoEm": 9000}]}
+cli._organizar_estado(_livre46)
+_ativas46 = [i for i in _livre46["itens"] if not i.get("excluido")]
+eq(1, len(_ativas46), "cli livre heineken heinz raiz uma linha")
+eq(7, _ativas46[0]["qtd"], "cli livre soma 7")
+_vaz46 = {"atualizadoEm": 1000, "faltas": [], "historico": [],
+          "estoque": [{"nome": "Maionese", "tem": 7, "meta": 1}],
+          "itens": [{"id": "v1", "nome": "Maionese heineken",
+                     "origem": "livre", "status": "pendente", "qtd": 3,
+                     "atualizadoEm": 1000}]}
+cli._organizar_estado(_vaz46)
+eq(0, len([i for i in _vaz46["itens"] if not i.get("excluido")]),
+   "cli pendente livre vazado some")
+
 print(f"{ok} passaram, {falhas} falharam"); sys.exit(1 if falhas else 0)

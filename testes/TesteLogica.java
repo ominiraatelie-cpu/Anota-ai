@@ -6,6 +6,22 @@ public class TesteLogica{ static int ok=0,falhas=0;
   c=Logica.interpretar("Muse, 3 pacotes de café por 15 reais cada");
   eq("PEGUEI",c.tipo,"exemplo tipo"); eq("Café",c.nome,"exemplo nome"); eq(3,c.qtd,"exemplo qtd");
   eq(1500L,c.precoUnit,"exemplo unit"); eq(4500L,c.subtotal(),"exemplo subtotal"); eq("pacote",c.unidade,"exemplo unidade");
+  // ordem livre (teste de voz da Su 18/12/2026): quantidade depois do
+  // preco e "uma unidade" depois da marca valem igual a ordem classica
+  c=Logica.interpretar("maionese heinz por 6,99 peguei 3 unidades");
+  eq("PEGUEI",c.tipo,"voz ordem1 tipo"); eq("Maionese",c.nome,"voz ordem1 nome");
+  eq("Heinz",c.marca,"voz ordem1 marca"); eq(3,c.qtd,"voz ordem1 qtd");
+  eq(699L,c.precoUnit,"voz ordem1 preco"); eq(2097L,c.subtotal(),"voz ordem1 subtotal");
+  c=Logica.interpretar("3 unidades de maionese heinz por 6,99 cada");
+  eq("Maionese",c.nome,"voz ordem2 nome"); eq("Heinz",c.marca,"voz ordem2 marca");
+  eq(3,c.qtd,"voz ordem2 qtd"); eq(699L,c.precoUnit,"voz ordem2 preco");
+  c=Logica.interpretar("maionese heinz uma unidade por 6,99");
+  eq("Maionese",c.nome,"voz ordem3 nome"); eq("Heinz",c.marca,"voz ordem3 marca");
+  eq(1,c.qtd,"voz ordem3 qtd"); eq(699L,c.precoUnit,"voz ordem3 preco");
+  c=Logica.interpretar("maionese heinz tres unidades por 6,99 cada");
+  eq(3,c.qtd,"voz ordem4 qtd extenso"); eq("Heinz",c.marca,"voz ordem4 marca");
+  c=Logica.interpretar("peguei maionese heinz por 6,99, 3 unidades");
+  eq(3,c.qtd,"voz ordem5 qtd cauda"); eq("Heinz",c.marca,"voz ordem5 marca");
   c=Logica.interpretar("Muse, peguei 2 arroz por 21 e 29");
   eq("Arroz",c.nome,"arroz nome"); eq(2,c.qtd,"arroz qtd"); eq(2129L,c.precoUnit,"arroz unit"); eq(4258L,c.subtotal(),"arroz subtotal");
   c=Logica.interpretar("Muse, um sabão em pó, 20,99");
@@ -1353,5 +1369,39 @@ public class TesteLogica{ static int ok=0,falhas=0;
   eq("Mercearia",Logica.categoriaSugerida("Biscoito de manteiga"),"biscoito manteiga mercearia nao frios");
   eq("Mercearia",Logica.categoriaSugerida("Bolacha de leite"),"bolacha mercearia");
   eq("Frios",Logica.categoriaSugerida("Manteiga"),"manteiga sozinha frios");
+  // v2.45: residuo ASR nao vira produto novo; fragrancia espuria sai
+  eq("Maionese",Logica.tipoProduto("Maionese as"),"tipo maionese as residuo");
+  eq("Maionese",Logica.tipoProduto("Maionese uma"),"tipo maionese uma residuo");
+  eq("Maionese",Logica.tipoProduto("Maionese das"),"tipo maionese das residuo");
+  eq("",Logica.saborValido("A r"),"sabor a r espurio");
+  eq("Lavanda",Logica.saborValido("Lavanda"),"sabor lavanda valido");
+  c=Logica.interpretar("maionese heinz por 6,99 peguei 3 unidades");
+  eq(3,c.qtd,"voz maionese 3 qtd"); eq("Maionese",c.nome,"voz maionese nome");
+  eq("Heinz",c.marca,"voz maionese marca"); eq(699L,c.precoUnit,"voz maionese preco");
+  c=Logica.interpretar("3 unidades de maionese heinz por 6,99 cada");
+  eq(3,c.qtd,"voz maionese ordem classica qtd");
+  c=Logica.interpretar("maionese heinz uma unidade por 6,99");
+  eq(1,c.qtd,"voz maionese uma qtd"); eq("Maionese",c.nome,"voz maionese uma nome");
+  // v2.46 fonetica contextual: maionese heineken/raiz = Heinz
+  c=Logica.interpretar("maionese heineken por 6,99 peguei 3 unidades");
+  eq("Maionese",c.nome,"voz maionese heineken nome");
+  eq("Heinz",c.marca,"voz maionese heineken marca Heinz");
+  eq(3,c.qtd,"voz maionese heineken qtd");
+  c=Logica.interpretar("2 unidades de maionese raiz por 6,99 cada");
+  eq("Maionese",c.nome,"voz maionese raiz nome");
+  eq("Heinz",c.marca,"voz maionese raiz marca Heinz");
+  eq("Maionese",Logica.tipoProduto("Maionese heineken"),"tipo maionese heineken");
+  eq("Maionese",Logica.tipoProduto("Maionese raiz"),"tipo maionese raiz");
+  eq("Heinz",Logica.marcaNoNome("Maionese heineken"),"marca nome heineken contextual");
+  eq("Heinz",Logica.extrairMarca("maionese raiz")[1],"extrair marca raiz contextual");
+  eq("",Logica.marcaNoNome("Cerveja heineken"),"cerveja heineken nao vira Heinz");
+  eq("Raiz",Logica.tipoProduto("Raiz"),"raiz sozinha nao vira Heinz");
+  // v2.47 atualizar um toque: ponte provada primeiro, direto reserva
+  eq("ponte,direto",String.join(",",
+    Logica.ordemEndpoints("ponte","direto")),"atualizar ponte primeiro");
+  eq("ponte",String.join(",",
+    Logica.ordemEndpoints("ponte","ponte")),"atualizar sem duplicar caminho");
+  eq("direto",String.join(",",
+    Logica.ordemEndpoints("","direto")),"atualizar so direto se sem ponte");
 System.out.println(ok+" passaram, "+falhas+" falharam"); if(falhas>0)System.exit(1);
  } }

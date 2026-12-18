@@ -164,69 +164,17 @@ eq(598, notaDanfe.itens[1].totalCentavos, "worker danfe macarrao total");
 eq(50, notaDanfe.itens[1].descontoCentavos, "worker danfe desconto rotulado");
 eq(100, notaDanfe.descontoCentavos, "worker danfe desconto rodape");
 eq(50, notaDanfe.descontoSemDonoCentavos, "worker danfe restante sem dono");
-// botao Atualizar do PC: /pc (modelo) + /pc-versao (manifesto), com token
+// PC hospedado removido (18/12/2026): rotas nao existem mais
 {
-  const kv = new Map();
   const env = { TOKEN: "tok-teste", MERCADO_KV: {
-    get: async (k) => kv.has(k) ? kv.get(k) : null,
-    put: async (k, v) => { kv.set(k, v); } } };
-  const req = (rota, metodo, corpo, token = "tok-teste", extra = {}) =>
-    worker.fetch(new Request("https://x" + rota, { method: metodo,
-      headers: { Authorization: "Bearer " + token, ...extra },
-      body: corpo }), env);
-  const modelo = "<html>" + "x".repeat(1200)
-    + "__ENDPOINT__ __TOKEN__ __PC_VERSION_CODE__ __PC_VERSION_NAME__</html>";
-  eq(401, (await req("/pc", "GET", undefined, "errado")).status,
-     "worker /pc sem token 401");
-  eq(404, (await req("/pc", "GET")).status, "worker /pc vazio 404");
-  eq(400, (await req("/pc", "PUT", "<html>sem placeholder</html>")).status,
-     "worker /pc recusa arquivo sem placeholder (acesso embutido)");
-  eq(200, (await req("/pc", "PUT", modelo)).status, "worker /pc PUT modelo");
-  eq(modelo, await (await req("/pc", "GET", undefined, "tok-teste",
-     { "X-PC-Updater": "novo" })).text(), "worker /pc GET modelo (novo)");
-  eq(200, (await req("/pc-versao", "PUT",
-     JSON.stringify({ versionCode: 4, versionName: "1.3" }))).status,
-     "worker /pc-versao PUT");
-  eq(4, (await (await req("/pc-versao", "GET")).json()).versionCode,
-     "worker /pc-versao GET code");
-  // resgate v1.1: sem cabecalho novo, vem arquivo de transicao que
-  // sobrevive a troca quebrada dela (2->code, 1.1->nome) e abre o final
-  const transicao = await (await req("/pc", "GET")).text();
-  eq(true, transicao.includes("tok-teste"),
-     "worker /pc resgate passa no includes do acesso da v1.1");
-  const baixado = transicao.replaceAll("https://x", "https://x")
-    .replaceAll("tok-teste", "tok-teste")
-    .replaceAll("2", "4").replaceAll("1.1", "1.3");
-  const dados = baixado.match(/var dados="([a-p]+)"/)[1];
-  const alfabeto = "abcdefghijklmnop", bytes = [];
-  for (let i = 0; i < dados.length; i += 2)
-    bytes.push(alfabeto.indexOf(dados[i]) * 16
-      + alfabeto.indexOf(dados[i + 1]));
-  eq(modelo.replace("__ENDPOINT__", "https://x")
-      .replace("__TOKEN__", "tok-teste")
-      .replace("__PC_VERSION_CODE__", "4")
-      .replace("__PC_VERSION_NAME__", "1.3"),
-    new TextDecoder().decode(new Uint8Array(bytes)),
-    "worker /pc resgate abre o arquivo final integro");
-  // PC hospedado: link secreto derivado do TOKEN, pagina sempre nova
-  const { createHash } = await import("node:crypto");
-  const chavePc = createHash("sha256").update("tok-teste:anota-ai-pc")
-    .digest("hex").slice(0, 40);
-  const hospedado = await worker.fetch(
-    new Request("https://x/pc/" + chavePc), env);
-  eq(200, hospedado.status, "worker /pc/<chave> hospedado 200 sem header");
-  eq("no-store", hospedado.headers.get("Cache-Control"),
-     "worker /pc/<chave> no-store (atualizar pagina = versao nova)");
-  eq(modelo.replace("__ENDPOINT__", "https://x")
-      .replace("__TOKEN__", "tok-teste")
-      .replace("__PC_VERSION_CODE__", "4")
-      .replace("__PC_VERSION_NAME__", "1.3"),
-    await hospedado.text(), "worker /pc/<chave> serve final com versao");
-  eq(404, (await worker.fetch(
-    new Request("https://x/pc/" + "0".repeat(40)), env)).status,
-    "worker /pc/<chave errada> 404");
-  eq(404, (await worker.fetch(new Request("https://x/pc/"), env)).status,
-    "worker /pc/ sem chave 404");
+    get: async () => null, put: async () => {} } };
+  const H = { Authorization: "Bearer tok-teste" };
+  for (const rota of ["/pc", "/pc-versao", "/pc/" + "0".repeat(40)])
+    for (const metodo of ["GET", "PUT"])
+      eq(true, [401, 404].includes((await worker.fetch(new Request(
+        "https://x" + rota, { method: metodo, headers: H,
+          body: metodo === "PUT" ? "{}" : undefined }), env)).status),
+        "worker " + metodo + " " + rota + " removido");
 }
 // codigo de barras do produto: valida EAN e le a base publica
 eq(true, eanValido("7896369163981"), "worker ean13 valido");
@@ -801,5 +749,90 @@ eq(false, mesmoProduto({nome:"Sabonete",marca:"Ypê",sabor:"Frésia e Pêssego",
   eq(putsAntes,puts,"worker put sem alteracao nao grava");
 }
 
+// ---- endurecimento (revisao 18/12/2026) ----
+{
+  const kv=new Map();
+  const env={TOKEN:"token-teste",MERCADO_KV:{
+    get:async(k)=>kv.get(k)??null, put:async(k,v)=>{kv.set(k,v);}}};
+  const H={Authorization:"Bearer token-teste","Content-Type":"application/json"};
+  const put=(corpo,hdr=H)=>worker.fetch(new Request("https://x/estado",
+    {method:"PUT",headers:hdr,body:corpo}),env);
+  eq(401,(await put("{}",{Authorization:"Bearer errado"})).status,"token errado 401");
+  eq(401,(await put("{}",{Authorization:"Bearer token-test"})).status,"token curto 401");
+  eq(400,(await put("nao e json")).status,"json invalido 400 (nao 500)");
+  eq(400,(await put("[1,2]")).status,"array rejeitado");
+  eq(400,(await put("null")).status,"null rejeitado");
+  eq(400,(await put(JSON.stringify({resetEm:Date.now()+3*86400000}))).status,
+    "resetEm no futuro rejeitado");
+  eq(413,(await put(JSON.stringify({x:"a".repeat(3*1024*1024+10)}))).status,
+    "corpo gigante 413");
+  eq(200,(await put(JSON.stringify({resetEm:Date.now()-1000,itens:[]}))).status,
+    "estado normal aceito");
+  eq(404,(await worker.fetch(new Request("https://x/qr?chave=1",
+    {headers:H}),env)).status,"GET /qr nao existe mais");
+}
+
+{
+  // v2.45: lapide manual vence copia ativa carimbo novo; maionese soma 7
+  const local={atualizadoEm:1000,itens:[],estoque:[],historico:[],faltas:[
+    {id:"am1",nome:"Amaciante",sabor:"A r",fragrancia:"A r",qtd:1,
+     excluido:true,excluidaManual:true,atualizadoEm:1000}]};
+  const remoto={atualizadoEm:9999,itens:[],estoque:[],historico:[],faltas:[
+    {id:"am2",nome:"Amaciante",qtd:1,atualizadoEm:9999}]};
+  eq(0,fundirEstadoServidor(local,remoto).faltas
+    .filter(i=>!i.excluido).length,"worker lapide manual nao volta");
+  eq(0,fundirEstadoServidor(remoto,local).faltas
+    .filter(i=>!i.excluido).length,"worker lapide manual ordem inversa");
+  const maio={atualizadoEm:9000,faltas:[],estoque:[],historico:[],itens:[
+    {id:"m1",nome:"Maionese",marca:"Heinz",origem:"semanal",
+     status:"peguei",qtd:3,precoCentavos:699,atualizadoEm:1000},
+    {id:"m2",nome:"Maionese as",origem:"semanal",status:"peguei",
+     qtd:3,precoCentavos:699,atualizadoEm:5000},
+    {id:"m3",nome:"Maionese uma",origem:"semanal",status:"peguei",
+     qtd:1,precoCentavos:699,atualizadoEm:9000}]};
+  const maioF=fundirEstadoServidor(maio,maio).itens.filter(i=>!i.excluido);
+  eq(1,maioF.length,"worker maionese uma linha");
+  eq(7,maioF[0].qtd,"worker maionese 3 mais 3 mais 1 igual 7");
+  eq("Maionese",tipoProduto("Maionese as").nome,"worker tipo residuo");
+  // v2.46 fonetica contextual + pendente livre vazado some
+  eq("Maionese",tipoProduto("Maionese heineken").nome,"worker tipo heineken contextual");
+  eq("Heinz",tipoProduto("Maionese raiz").marca,"worker marca raiz contextual");
+  eq("",tipoProduto("Cerveja heineken").marca,"worker cerveja heineken nao Heinz");
+  const livre46={atualizadoEm:9000,faltas:[],historico:[],
+    estoque:[{nome:"Maionese",marcaPreferida:"Heinz",tem:7,meta:1,
+      variantes:[{marca:"Heinz",tem:7}]}],
+    itens:[
+      {id:"h1",nome:"Maionese heineken",origem:"livre",status:"peguei",
+       qtd:3,precoCentavos:699,atualizadoEm:1000},
+      {id:"h2",nome:"Maionese",marca:"Heinz",origem:"livre",
+       status:"peguei",qtd:2,precoCentavos:699,atualizadoEm:5000},
+      {id:"h3",nome:"Maionese raiz",origem:"livre",status:"peguei",
+       qtd:2,precoCentavos:699,atualizadoEm:9000}]};
+  const livre46F=fundirEstadoServidor(livre46,livre46);
+  const ativas46=livre46F.itens.filter(i=>!i.excluido);
+  eq(1,ativas46.length,"worker livre heineken heinz raiz uma linha");
+  eq(7,ativas46[0].qtd,"worker livre soma 7");
+  const vaz46={atualizadoEm:1000,faltas:[],historico:[],estoque:[],
+    itens:[{id:"v1",nome:"Maionese heineken",origem:"livre",
+      status:"pendente",qtd:3,atualizadoEm:1000}]};
+  eq(0,fundirEstadoServidor(vaz46,vaz46).itens
+    .filter(i=>!i.excluido).length,"worker pendente livre vazado some");
+}
+{
+  // v2.47 atualizar: /apk e /versao com tamanho declarado e sem cache
+  const kv=new Map([["apk",new Uint8Array(12345).buffer],
+    ["versao",JSON.stringify({versionCode:124,versionName:"2.47"})]]);
+  const env={TOKEN:"token-teste",MERCADO_KV:{
+    get:async(k)=>kv.get(k)??null, put:async(k,v)=>{kv.set(k,v);}}};
+  const H={Authorization:"Bearer "+"token-"+"teste"};
+  const rapk=await worker.fetch(new Request("https://x/apk",{headers:H}),env);
+  eq(200,rapk.status,"worker apk 200");
+  eq("12345",rapk.headers.get("content-length"),"worker apk content-length");
+  eq("no-store",rapk.headers.get("cache-control"),"worker apk sem cache");
+  eq(12345,(await rapk.arrayBuffer()).byteLength,"worker apk inteiro");
+  const rver=await worker.fetch(new Request("https://x/versao",{headers:H}),env);
+  eq(String(JSON.stringify({versionCode:124,versionName:"2.47"}).length),
+     rver.headers.get("content-length"),"worker versao content-length");
+}
 console.log(`${ok} passaram, ${falhas} falharam`);
 process.exit(falhas ? 1 : 0);

@@ -346,6 +346,8 @@ public final class Estado {
         if(!Logica.marcaPadrao(marca).isEmpty()
             &&marcaPreferida(f).isEmpty())
           f.put("marcaPreferida",Logica.marcaPadrao(marca));
+        f.put("readicionadoEm",System.currentTimeMillis());
+        f.put("excluidaManual",false);
         f.put("atualizadoEm",System.currentTimeMillis()); }
       else { f=new JSONObject(); f.put("id",UUID.randomUUID().toString());
         f.put("nome",Logica.tipoProduto(nome,marca));
@@ -358,7 +360,9 @@ public final class Estado {
         f.put("data",System.currentTimeMillis()); f.put("excluido",false);
         // pedido novo vence lapide manual mesmo no mesmo milissegundo
         f.put("atualizadoEm",Math.max(System.currentTimeMillis(),
-          maiorLapideManual+1)); faltas().put(f); } }catch(Exception e){}
+          maiorLapideManual+1));
+        f.put("readicionadoEm",f.optLong("atualizadoEm"));
+        faltas().put(f); } }catch(Exception e){}
     tocar(); return f; }
   /** Catalogo -> Semanal: adiciona TIPO+TAMANHO (Margarina 500 g
       nao soma na linha de 1 kg; linha sem tamanho adota o tamanho
@@ -386,6 +390,8 @@ public final class Estado {
         f.put("qtd",Math.max(1,f.optInt("qtd",1))+Math.max(1,qtd));
         f.put("automatica",false);
         if(!tam.isEmpty())f.put("tamanhoEmbalagem",tam);
+        f.put("readicionadoEm",System.currentTimeMillis());
+        f.put("excluidaManual",false);
         f.put("atualizadoEm",System.currentTimeMillis());
       } else {
         JSONObject est=acharEstoque(nome);
@@ -402,6 +408,7 @@ public final class Estado {
         f.put("data",System.currentTimeMillis()); f.put("excluido",false);
         f.put("atualizadoEm",Math.max(System.currentTimeMillis(),
           maiorLapideManual+1));
+        f.put("readicionadoEm",f.optLong("atualizadoEm"));
         faltas().put(f); }
     }catch(Exception e){}
     tocar(); return f; }
@@ -559,6 +566,7 @@ public final class Estado {
       if(!compativelExclusao(x,f,tamanhos))continue;
       try{ x.put("excluido",true); x.put("excluidaManual",true);
         x.put("automatica",false); x.put("assinaturaEstoque",assinatura);
+        x.put("excluidoEm",agora); x.remove("readicionadoEm");
         x.put("atualizadoEm",agora); }catch(Exception e){}
       achou=true; n++; }
     if(!achou){
@@ -567,6 +575,7 @@ public final class Estado {
           lap.put("id",UUID.randomUUID().toString());
         lap.put("excluido",true); lap.put("excluidaManual",true);
         lap.put("automatica",false); lap.put("assinaturaEstoque",assinatura);
+        lap.put("excluidoEm",agora); lap.remove("readicionadoEm");
         lap.put("atualizadoEm",agora); a.put(lap); n=1;
       }catch(Exception e){} }
     tocar(); return n; }
@@ -585,14 +594,16 @@ public final class Estado {
       if((!id.isEmpty()&&id.equals(x.optString("id","")))
           ||compativelExclusao(x,i,tamanhos)){
         try{ x.put("excluido",true); x.put("excluidaManual",true);
-          x.put("flagCarrinho",false);
+          x.put("flagCarrinho",false); x.put("excluidoEm",agora);
+          x.remove("readicionadoEm");
           x.put("atualizadoEm",agora); }
         catch(Exception e){} n++; } }
     if(n==0){ try{ JSONObject lap=new JSONObject(i.toString());
         if(lap.optString("id","").isEmpty())
           lap.put("id",UUID.randomUUID().toString());
         lap.put("excluido",true); lap.put("excluidaManual",true);
-        lap.put("flagCarrinho",false);
+        lap.put("flagCarrinho",false); lap.put("excluidoEm",agora);
+        lap.remove("readicionadoEm");
         lap.put("atualizadoEm",agora);
         a.put(lap); n=1; }catch(Exception e){} }
     tocar(); return n; }
@@ -669,6 +680,9 @@ public final class Estado {
           item.put("precoGondolaCentavos",precoGondolaCentavos);
           item.put("totalCentavos",JSONObject.NULL); } }
       item.put("status","peguei");
+      item.put("pegueiEm",System.currentTimeMillis());
+      item.put("readicionadoEm",System.currentTimeMillis());
+      item.put("excluidaManual",false);
       item.put("guardadoArmario",false);
       item.put("atualizadoEm",System.currentTimeMillis());
       f.put("excluido",true);
@@ -987,19 +1001,19 @@ public final class Estado {
   /** Sabor do item: campo sabor, ou o sabor no nome do suco em po. */
   public static String saborItem(JSONObject i){
     if(i==null)return "";
-    String sabor=i.optString("sabor","");
+    String sabor=Logica.saborValido(i.optString("sabor",""));
     if(!sabor.isEmpty())return sabor;
-    String frag=i.optString("fragrancia","");
+    String frag=Logica.saborValido(i.optString("fragrancia",""));
     if(!frag.isEmpty())return frag;
     return Logica.saborProduto(i.optString("nome",""),marcaDoItem(i)); }
   /** Fragrancia da variante (perfumado): campo fragrancia, ou o
       discriminador guardado em sabor, ou a do nome. "" fora disso. */
   public static String fragranciaItem(JSONObject i){
     if(i==null)return "";
-    String frag=i.optString("fragrancia","");
+    String frag=Logica.saborValido(i.optString("fragrancia",""));
     if(!frag.isEmpty())return frag;
     if(Logica.ehPerfumado(i.optString("nome",""),marcaDoItem(i))){
-      String sabor=i.optString("sabor","");
+      String sabor=Logica.saborValido(i.optString("sabor",""));
       if(!sabor.isEmpty())return sabor;
       return Logica.fragranciaProduto(i.optString("nome",""),
         marcaDoItem(i)); }
@@ -1101,6 +1115,29 @@ public final class Estado {
     return Logica.mesmoProduto(a.optString("nome",""),marcaDoItem(a),
       tamanhoItem(a)[3],eanValidoItem(a),b.optString("nome",""),
       marcaDoItem(b),tamanhoItem(b)[3],eanValidoItem(b)); }
+  /** Lapide que MANDA na copia ativa do mesmo produto, mesmo se a
+      copia ganhou carimbo novo so por organizacao/sincronizacao
+      (Su 18/12/2026, v2.44: item apagado voltou). Exclusao manual
+      so perde pra readicao explicita posterior (readicionadoEm);
+      lapide de compra arquivada so perde pra peguei novo posterior
+      (pegueiEm). Copia antiga sem esses carimbos nao ressuscita. */
+  static boolean lapideManda(JSONObject lap,JSONObject i){
+    if(lap==null||i==null||!lap.optBoolean("excluido")
+        ||i.optBoolean("excluido")||!mesmoProdutoLista(lap,i))return false;
+    if(lap.optBoolean("excluidaManual"))
+      return i.optLong("readicionadoEm")<=lap.optLong("atualizadoEm");
+    if(lap.optBoolean("excluidoPorCompra")
+        &&"peguei".equals(i.optString("status")))
+      return i.optLong("pegueiEm")<=Math.max(
+        lap.optLong("arquivadoCompraEm"),lap.optLong("atualizadoEm"));
+    return false; }
+  static JSONObject escolherVersaoLista(JSONObject a,JSONObject b){
+    if(a==null)return b; if(b==null)return a;
+    if(lapideManda(a,b))return a;
+    if(lapideManda(b,a))return b;
+    if(a.optLong("atualizadoEm")!=b.optLong("atualizadoEm"))
+      return a.optLong("atualizadoEm")>b.optLong("atualizadoEm")?a:b;
+    return a.optBoolean("excluido")&&!b.optBoolean("excluido")?a:b; }
   /** Nome do tipo resolvido pelo armario dela: "Oleo" com estoque
       "Oleo de soja" unico vira Oleo de soja; "Macarrao" vira
       Macarrao parafuso. Sem estoque que resolva, o tipo generico. */
@@ -1771,6 +1808,19 @@ public final class Estado {
           if(v!=null&&v.optInt("tem")!=0){ v.put("tem",0);
             v.put("atualizadoEm",agora); mudados++; } }
         if(i.optInt("tem")!=0){ i.put("tem",0); mudados++; } }
+      // compra livre so existe peguei: pendente de origem livre e
+      // vazamento do excluir do carrinho (Su 18/12/2026, maionese
+      // voltou pra lista vazia) — lapide, sem criar lista/estoque
+      JSONArray itensLivre=raiz.optJSONArray("itens");
+      if(itensLivre!=null)for(int k=0;k<itensLivre.length();k++){
+        JSONObject i=itensLivre.optJSONObject(k);
+        if(i!=null&&!i.optBoolean("excluido")
+            &&"livre".equals(i.optString("origem",""))
+            &&!"peguei".equals(i.optString("status",""))){
+          i.put("excluido",true); i.put("excluidaManual",true);
+          i.put("flagCarrinho",false); i.put("excluidoEm",agora);
+          i.remove("readicionadoEm"); i.put("atualizadoEm",agora);
+          mudados++; } }
       // nome -> tipo; sabor e marca que estavam no nome vao pros
       // campos deles; tamanho no nome vai pro campo tamanho
       for(String chave:new String[]{"itens","faltas","estoque"}){
@@ -1784,6 +1834,12 @@ public final class Estado {
           boolean mudou=false;
           if(!Logica.semAcento(tipo).equals(Logica.semAcento(nome))){
             i.put("nome",tipo); mudou=true; }
+          if(!i.optString("sabor","").isEmpty()
+              &&Logica.saborValido(i.optString("sabor","")).isEmpty()){
+            i.remove("sabor"); mudou=true; }
+          if(!i.optString("fragrancia","").isEmpty()
+              &&Logica.saborValido(i.optString("fragrancia","")).isEmpty()){
+            i.remove("fragrancia"); mudou=true; }
           String sabor=Logica.saborProduto(nome,marca);
           if(!sabor.isEmpty()&&i.optString("sabor","").isEmpty()){
             i.put("sabor",sabor); mudou=true; }
@@ -1796,7 +1852,10 @@ public final class Estado {
               &&i.optString("tamanhoEmbalagem","").isEmpty()
               &&!estoqueEmRolos(i)){
             i.put("tamanhoEmbalagem",tamNome[2]); mudou=true; }
-          if(mudou){ i.put("atualizadoEm",agora); mudados++; } } }
+          // canonizar nome/sabor/marca/tamanho NAO e edicao dela:
+          // carimbar agora fazia copia antiga vencer lapide manual
+          // e o item apagado voltava (Su 18/12/2026)
+          if(mudou)mudados++; } }
       JSONArray est=estoque();
       for(int k=0;k<est.length();k++){ JSONObject i=est.optJSONObject(k);
         if(i==null||i.optBoolean("excluido"))continue;
@@ -1941,7 +2000,7 @@ public final class Estado {
             +"|"+Logica.semAcento(marcaPreferida(i))
             +"|"+Logica.semAcento(saborItem(i)));
           if(certo!=null&&!certo.equals(i.optString("codigoBarras",""))){
-            i.put("codigoBarras",certo); i.put("atualizadoEm",agora); mudados++; } } }
+            i.put("codigoBarras",certo); mudados++; } } }
       // duplicado de lista/falta: mesmo tipo+sabor+tamanho (marca
       // preferida nao separa), qtd maior, sem dobrar; lapide mais
       // nova nao ressuscita copia ativa antiga
@@ -1952,13 +2011,17 @@ public final class Estado {
           for(int j=0;j<arr.length();j++){
             JSONObject lap=arr.optJSONObject(j);
             if(lap!=null&&lap.optBoolean("excluido")
-                &&(lap.optLong("atualizadoEm")>i.optLong("atualizadoEm")
-                  ||(lap.optLong("atualizadoEm")==i.optLong("atualizadoEm")
-                    &&lap.optBoolean("excluidaManual")))
-                &&mesmoProdutoLista(lap,i)
-                &&(!lap.optBoolean("automatica")
-                  ||lap.optBoolean("excluidaManual"))){
-              i.put("excluido",true); mudados++; break; } } }
+                &&(lapideManda(lap,i)
+                  ||((lap.optLong("atualizadoEm")>i.optLong("atualizadoEm")
+                    ||(lap.optLong("atualizadoEm")==i.optLong("atualizadoEm")
+                      &&lap.optBoolean("excluidaManual")))
+                    &&mesmoProdutoLista(lap,i)
+                    &&(!lap.optBoolean("automatica")
+                      ||lap.optBoolean("excluidaManual"))))){
+              i.put("excluido",true);
+              if(lap.optBoolean("excluidaManual"))
+                i.put("excluidaManual",true);
+              mudados++; break; } } }
         List<JSONObject> alvos=new ArrayList<>();
         for(int k=0;k<arr.length();k++){ JSONObject i=arr.optJSONObject(k);
           if(i==null||i.optBoolean("excluido"))continue;
@@ -1971,7 +2034,21 @@ public final class Estado {
               >=alvo.optLong("atualizadoEm")?i:alvo;
           JSONObject sai=fica==i?alvo:i;
           if(fica==i)alvos.set(alvos.indexOf(alvo),i);
-          fica.put("qtd",Math.max(fica.optInt("qtd",1),sai.optInt("qtd",1)));
+          boolean copiaExata=fica.optInt("qtd",1)==sai.optInt("qtd",1)
+            &&Math.abs(fica.optLong("atualizadoEm")
+              -sai.optLong("atualizadoEm"))<=1000;
+          boolean somaPeguei="itens".equals(chaveArr)
+            &&"peguei".equals(fica.optString("status"))
+            &&"peguei".equals(sai.optString("status"))
+            &&itemSemanal(fica)==itemSemanal(sai);
+          // voz repetida soma (3+3+1=7); copia exata de fusao nao dobra
+          fica.put("qtd",!copiaExata&&("faltas".equals(chaveArr)||somaPeguei)
+            ?fica.optInt("qtd",1)+sai.optInt("qtd",1)
+            :Math.max(fica.optInt("qtd",1),sai.optInt("qtd",1)));
+          fica.put("pegueiEm",Math.max(fica.optLong("pegueiEm"),
+            sai.optLong("pegueiEm")));
+          fica.put("readicionadoEm",Math.max(
+            fica.optLong("readicionadoEm"),sai.optLong("readicionadoEm")));
           if(fica.optString("codigoBarras","").isEmpty()
             &&!sai.optString("codigoBarras","").isEmpty())
             fica.put("codigoBarras",sai.optString("codigoBarras",""));
@@ -3613,8 +3690,11 @@ public final class Estado {
         // nao pode nascer excluido); sumir do array ressuscitava
         // o peguei na fusao com copia antiga
         try{ JSONObject lap=new JSONObject(i.toString());
+          long agoraLap=System.currentTimeMillis();
           lap.put("excluido",true);
-          lap.put("atualizadoEm",System.currentTimeMillis());
+          lap.put("excluidoPorCompra",true);
+          lap.put("arquivadoCompraEm",agoraLap);
+          lap.put("atualizadoEm",agoraLap);
           proxima.put(lap); }catch(Exception e){}
         try{ if(!i.has("origem"))i.put("origem",
               i.optBoolean("infiltrado")?"desconhecido":"mensal");
@@ -4881,12 +4961,11 @@ public final class Estado {
   public int aceitarReceita(String nome,JSONArray ingredientes,
       String preparo,String fonte,String url){
     return cozinharReceita(nome,ingredientes,preparo,fonte,url); }
-  /** Excluir DO CARRINHO sem fazer a compra (regra da Su
-      17/12/2026): volta pra lista de compras com o quadradinho
-      DESMARCADO — nao some, nao vai pro estoque. Diferente de
-      excluir DA LISTA (excluirFaltaManual/excluirItemLista),
-      que apaga de vez. Vale item peguei e item ainda falta
-      pegar, Semanal e Mensal. */
+  /** Excluir DO CARRINHO sem fazer a compra: item que veio de
+      lista SELECIONADA (Semanal/Mensal) volta pra lista com o
+      quadradinho DESMARCADO. Compra LIVRE nao veio de lista
+      nenhuma: some do carrinho sem criar lista (Su 18/12/2026).
+      Nunca vai pro estoque. */
   public String excluirDoCarrinho(JSONObject i0){
     if(i0==null)return "";
     long agora=System.currentTimeMillis();
@@ -4915,6 +4994,12 @@ public final class Estado {
           &&mesmoProdutoLista(x,i0)){ i=x; noEstado=true; break; } }
     String nome=i.optString("nome");
     try{
+      if("livre".equals(i.optString("origem",""))){
+        i.put("excluido",true); i.put("excluidaManual",true);
+        i.put("flagCarrinho",false); i.put("excluidoEm",agora);
+        i.remove("readicionadoEm"); i.put("atualizadoEm",agora);
+        tocar();
+        return nome+" saiu do carrinho 🗑"; }
       if(!"peguei".equals(i.optString("status"))){
         // Mensal ainda falta pegar: desmarca, continua na lista
         i.put("status","pendente");
@@ -4939,6 +5024,7 @@ public final class Estado {
           existente.put("flagCarrinho",false);
           existente.put("automatica",false);
           existente.put("excluidaManual",false);
+          existente.put("readicionadoEm",agora);
           existente.put("atualizadoEm",agora);
         } else {
           JSONObject f=new JSONObject();
@@ -4963,6 +5049,7 @@ public final class Estado {
           f.put("porPeso",i.optBoolean("porPeso"));
           f.put("flagCarrinho",false);
           f.put("automatica",false); f.put("excluido",false);
+          f.put("readicionadoEm",agora);
           f.put("data",agora); f.put("atualizadoEm",agora);
           fs.put(f); }
         i.put("excluido",true);
@@ -5002,6 +5089,7 @@ public final class Estado {
           f.put("marcaPreferida",marcaDoItem(i));
         f.put("flagCarrinho",true);
         f.put("automatica",false); f.put("excluido",false);
+        f.put("readicionadoEm",agora);
         f.put("data",agora); f.put("atualizadoEm",agora);
         faltas().put(f);
         i.put("excluido",true);
@@ -5017,6 +5105,35 @@ public final class Estado {
   /** Compatibilidade: nome antigo do Excluir do carrinho. */
   public String tirarDoCarrinho(JSONObject i){
     return excluirDoCarrinho(i); }
+  /** Sair sem arquivar (Su 18/12/2026): carrinho zerado, NAO
+      repoe estoque, NAO cria/volta lista da compra livre e nao
+      grava historico. Item de lista selecionada riscado volta
+      desmarcado (excluirDoCarrinho); livre some de vez. */
+  public String sairSemArquivar(String contexto){
+    long agora=System.currentTimeMillis(); int n=0;
+    JSONArray a=itens();
+    java.util.List<JSONObject> alvos=new ArrayList<>();
+    for(int k=0;k<a.length();k++){ JSONObject i=a.optJSONObject(k);
+      if(i==null||i.optBoolean("excluido"))continue;
+      boolean livre="livre".equals(i.optString("origem",""));
+      boolean peguei="peguei".equals(i.optString("status",""));
+      boolean noContexto=contexto==null||contexto.isEmpty()
+        ||"livre".equals(contexto)
+        ||("falta".equals(contexto)&&itemSemanal(i))
+        ||("lista".equals(contexto)&&!itemSemanal(i));
+      if(livre)alvos.add(i);
+      else if(peguei&&noContexto)alvos.add(i); }
+    for(JSONObject i:alvos){
+      if("livre".equals(i.optString("origem",""))){
+        try{ i.put("excluido",true); i.put("excluidaManual",true);
+          i.put("flagCarrinho",false); i.put("excluidoEm",agora);
+          i.remove("readicionadoEm"); i.put("atualizadoEm",agora);
+        }catch(Exception e){}
+        n++; }
+      else { excluirDoCarrinho(i); n++; } }
+    tocar();
+    return "Saiu sem arquivar: carrinho zerado, estoque e lista "
+      +"sem mexer ✓"; }
   /** Manda so os ingredientes marcados como falta pra Falta em casa. */
   public int jogarFaltasReceita(JSONObject rec){
     int n=0; JSONArray ings=rec.optJSONArray("ingredientes");
@@ -6155,9 +6272,7 @@ public final class Estado {
       for(Estado e:new Estado[]{remoto,local}){ JSONArray a=e.itens(); if(a==null)continue;
         for(int k=0;k<a.length();k++){JSONObject i=a.optJSONObject(k); if(i==null)continue; String id=i.optString("id");
           JSONObject atual=mapa.get(id);
-          if(atual==null||i.optLong("atualizadoEm")>atual.optLong("atualizadoEm")
-              ||(i.optLong("atualizadoEm")==atual.optLong("atualizadoEm")
-                &&i.optBoolean("excluido")&&!atual.optBoolean("excluido"))){
+          if(atual==null||escolherVersaoLista(atual,i)==i){
             JSONObject vencedora=new JSONObject(i.toString());
             if(atual!=null)for(String campo:new String[]{
                 "codigoBarras","tamanhoEmbalagem"})
@@ -6202,9 +6317,7 @@ public final class Estado {
       for(Estado e:new Estado[]{remoto,local}){ JSONArray a=e.faltas(); if(a==null)continue;
         for(int k=0;k<a.length();k++){JSONObject i=a.optJSONObject(k); if(i==null)continue; String id=i.optString("id");
           JSONObject atual=faltasMap.get(id);
-          if(atual==null||i.optLong("atualizadoEm")>atual.optLong("atualizadoEm")
-              ||(i.optLong("atualizadoEm")==atual.optLong("atualizadoEm")
-                &&i.optBoolean("excluido")&&!atual.optBoolean("excluido"))){
+          if(atual==null||escolherVersaoLista(atual,i)==i){
             JSONObject vencedora=new JSONObject(i.toString());
             if(atual!=null)for(String campo:new String[]{
                 "codigoBarras","tamanhoEmbalagem"})

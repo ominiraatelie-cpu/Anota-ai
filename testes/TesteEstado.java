@@ -2981,6 +2981,92 @@ public class TesteEstado{ static int ok=0,falhas=0;
       if(f!=null&&!f.optBoolean("excluido"))leiteFicou=true; }
     eq(true,arrozFicou,"compra livre nao mexe mensal");
     eq(true,leiteFicou,"compra livre nao mexe semanal");
+    // v2.45 apaga-e-volta: copia ativa com carimbo NOVO de
+    // organizacao nao vence lapide manual (excluir->sync->abrir)
+    Estado voltaLocal=Estado.deJson("{\"atualizadoEm\":1000,\"faltas\":[{\"id\":\"am1\",\"nome\":\"Amaciante\",\"sabor\":\"A r\",\"fragrancia\":\"A r\",\"qtd\":1,\"atualizadoEm\":1000}],\"itens\":[],\"estoque\":[]}");
+    voltaLocal.excluirFaltaManual(voltaLocal.faltas().optJSONObject(0));
+    Estado voltaRemoto=Estado.deJson("{\"atualizadoEm\":9999,\"faltas\":[{\"id\":\"am2\",\"nome\":\"Amaciante\",\"qtd\":1,\"atualizadoEm\":9999}],\"itens\":[],\"estoque\":[]}");
+    Estado voltaFundido=Estado.fundir(voltaLocal,voltaRemoto);
+    int voltaVis=0;
+    for(int k=0;k<voltaFundido.faltas().length();k++){
+      JSONObject f=voltaFundido.faltas().optJSONObject(k);
+      if(f!=null&&!f.optBoolean("excluido"))voltaVis++; }
+    eq(0,voltaVis,"lapide manual vence copia carimbo novo organizacao");
+    Estado voltaFundido2=Estado.fundir(voltaFundido,voltaRemoto);
+    int voltaVis2=0;
+    for(int k=0;k<voltaFundido2.faltas().length();k++){
+      JSONObject f=voltaFundido2.faltas().optJSONObject(k);
+      if(f!=null&&!f.optBoolean("excluido"))voltaVis2++; }
+    eq(0,voltaVis2,"segunda sync lapide manual nao volta");
+    // readicao explicita posterior revive
+    voltaFundido.adicionarFalta("Amaciante",1);
+    int voltaVis3=0;
+    for(int k=0;k<voltaFundido.faltas().length();k++){
+      JSONObject f=voltaFundido.faltas().optJSONObject(k);
+      if(f!=null&&!f.optBoolean("excluido"))voltaVis3++; }
+    eq(1,voltaVis3,"readicionar explicito revive falta");
+    // maionese 3+3+1: dedupe peguei soma, residuo casa, total 7
+    Estado maio=Estado.deJson("{\"atualizadoEm\":1000,\"itens\":[{\"id\":\"m1\",\"nome\":\"Maionese\",\"marca\":\"Heinz\",\"origem\":\"semanal\",\"status\":\"peguei\",\"qtd\":3,\"precoCentavos\":699,\"atualizadoEm\":1000},{\"id\":\"m2\",\"nome\":\"Maionese as\",\"origem\":\"semanal\",\"status\":\"peguei\",\"qtd\":3,\"precoCentavos\":699,\"atualizadoEm\":5000},{\"id\":\"m3\",\"nome\":\"Maionese uma\",\"origem\":\"semanal\",\"status\":\"peguei\",\"qtd\":1,\"precoCentavos\":699,\"atualizadoEm\":9000}],\"faltas\":[],\"estoque\":[]}");
+    maio.garantirOrganizacao();
+    int maioLinhas=0,maioQtd=0;
+    for(int k=0;k<maio.itens().length();k++){
+      JSONObject i=maio.itens().optJSONObject(k);
+      if(i!=null&&!i.optBoolean("excluido")){maioLinhas++;maioQtd+=i.optInt("qtd");} }
+    eq(1,maioLinhas,"maionese residuo uma linha");
+    eq(7,maioQtd,"maionese 3 mais 3 mais 1 igual 7");
+    eq(4893L,maio.totalCarrinho("falta"),"maionese total 7 vezes 699");
+    // compra arquivada: copia peguei antiga nao volta pro carrinho
+    Estado arqLocal=Estado.deJson("{\"atualizadoEm\":1000,\"itens\":[{\"id\":\"a1\",\"nome\":\"Amaciante\",\"origem\":\"semanal\",\"status\":\"peguei\",\"qtd\":1,\"precoCentavos\":3600,\"pegueiEm\":1000,\"atualizadoEm\":1000}],\"faltas\":[],\"estoque\":[]}");
+    arqLocal.fecharCompra(0,"Mercado","falta");
+    Estado arqRemoto=Estado.deJson("{\"atualizadoEm\":9999,\"itens\":[{\"id\":\"a2\",\"nome\":\"Amaciante\",\"origem\":\"semanal\",\"status\":\"peguei\",\"qtd\":1,\"precoCentavos\":3600,\"atualizadoEm\":9999}],\"faltas\":[],\"estoque\":[]}");
+    Estado arqFundido=Estado.fundir(arqLocal,arqRemoto);
+    int arqVis=0;
+    for(int k=0;k<arqFundido.itens().length();k++){
+      JSONObject i=arqFundido.itens().optJSONObject(k);
+      if(i!=null&&!i.optBoolean("excluido"))arqVis++; }
+    eq(0,arqVis,"arquivado nao volta copia peguei antiga");
+    eq(1,arqFundido.historicoVisivel().length(),"arquivado historico preservado");
+    // v2.46 fluxo Su: carrinho livre heineken3+Heinz2+raiz2 vira
+    // uma linha 7; excluir/sair sem arquivar some sem lista e
+    // sem repor estoque (tem 7 continua 7, nunca 11)
+    String jsonLivre="{\"atualizadoEm\":1000,\"itens\":[{\"id\":\"h1\",\"nome\":\"Maionese heineken\",\"origem\":\"livre\",\"status\":\"peguei\",\"qtd\":3,\"precoCentavos\":699,\"atualizadoEm\":1000},{\"id\":\"h2\",\"nome\":\"Maionese\",\"marca\":\"Heinz\",\"marcaPreferida\":\"Heinz\",\"origem\":\"livre\",\"status\":\"peguei\",\"qtd\":2,\"precoCentavos\":699,\"atualizadoEm\":5000},{\"id\":\"h3\",\"nome\":\"Maionese raiz\",\"origem\":\"livre\",\"status\":\"peguei\",\"qtd\":2,\"precoCentavos\":699,\"atualizadoEm\":9000}],\"faltas\":[],\"estoque\":[{\"id\":\"estoque-maionese\",\"nome\":\"Maionese\",\"marcaPreferida\":\"Heinz\",\"tem\":7,\"meta\":1,\"variantes\":[{\"marca\":\"Heinz\",\"tem\":7}]}],\"historico\":[]}";
+    Estado livre46=Estado.deJson(jsonLivre);
+    livre46.garantirOrganizacao();
+    int linhas46=0,qtd46=0; JSONObject linha46=null;
+    for(int k=0;k<livre46.itens().length();k++){
+      JSONObject i=livre46.itens().optJSONObject(k);
+      if(i!=null&&!i.optBoolean("excluido")){linhas46++;qtd46+=i.optInt("qtd");linha46=i;} }
+    eq(1,linhas46,"livre heineken heinz raiz uma linha");
+    eq(7,qtd46,"livre heineken heinz raiz soma 7");
+    eq("Maionese",linha46.optString("nome"),"livre linha nome Maionese");
+    eq("Heinz",Estado.marcaDoItem(linha46),"livre linha marca Heinz");
+    eq(4893L,livre46.totalCarrinho("livre"),"livre total 48 93");
+    eq(7,Estado.temTotalEstoque(livre46.estoque().optJSONObject(0)),"estoque tem 7 antes excluir");
+    String aviso46=livre46.excluirDoCarrinho(linha46);
+    eq(true,aviso46.contains("saiu do carrinho"),"excluir livre aviso some");
+    int ativos46=0;
+    for(int k=0;k<livre46.itens().length();k++){
+      JSONObject i=livre46.itens().optJSONObject(k);
+      if(i!=null&&!i.optBoolean("excluido"))ativos46++; }
+    eq(0,ativos46,"excluir livre nao volta lista");
+    eq(0L,livre46.totalCarrinho("livre"),"excluir livre carrinho zerado");
+    eq(7,Estado.temTotalEstoque(livre46.estoque().optJSONObject(0)),"excluir livre estoque nao duplica");
+    // sair sem arquivar com carrinho cheio: zera, sem estoque/lista
+    Estado sair46=Estado.deJson(jsonLivre);
+    sair46.garantirOrganizacao();
+    sair46.sairSemArquivar("livre");
+    int ativosSair=0;
+    for(int k=0;k<sair46.itens().length();k++){
+      JSONObject i=sair46.itens().optJSONObject(k);
+      if(i!=null&&!i.optBoolean("excluido"))ativosSair++; }
+    eq(0,ativosSair,"sair sem arquivar carrinho zerado sem lista");
+    eq(0,sair46.historicoVisivel().length(),"sair sem arquivar sem historico");
+    eq(7,Estado.temTotalEstoque(sair46.estoque().optJSONObject(0)),"sair sem arquivar estoque tem 7 nao 11");
+    // vazamento antigo: pendente livre na lista some na organizacao
+    Estado vaz46=Estado.deJson("{\"atualizadoEm\":1000,\"itens\":[{\"id\":\"v1\",\"nome\":\"Maionese heineken\",\"origem\":\"livre\",\"status\":\"pendente\",\"qtd\":3,\"atualizadoEm\":1000}],\"faltas\":[],\"estoque\":[{\"nome\":\"Maionese\",\"marcaPreferida\":\"Heinz\",\"tem\":7,\"meta\":1,\"variantes\":[{\"marca\":\"Heinz\",\"tem\":7}]}]}");
+    vaz46.garantirOrganizacao();
+    eq(true,vaz46.itens().optJSONObject(0).optBoolean("excluido"),"pendente livre vazado some");
+    eq(7,Estado.temTotalEstoque(vaz46.estoque().optJSONObject(0)),"vazado estoque intacto");
   }catch(Exception e){ eq("sem excecao",e.toString(),"auditoria excecao"); }
 
 System.out.println(ok+" passaram, "+falhas+" falharam"); if(falhas>0)System.exit(1);

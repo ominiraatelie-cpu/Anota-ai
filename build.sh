@@ -10,12 +10,12 @@ SRC="app/src/main"; WORK="build"; OUT="anota-ai-claude.apk"; KEYSTORE="anota-ai-
 rm -rf "$WORK"; mkdir -p "$WORK/classes" "$WORK/dex-out" "$WORK/gen/com/mercadodasu/app"
 python3 - <<'PY'
 import json,os
-endpoint=token=""
+endpoint=token=direto=""
 if os.path.exists("backend/.config.json"):
-    c=json.load(open("backend/.config.json")); endpoint=c.get("endpoint",""); token=c.get("token","")
+    c=json.load(open("backend/.config.json")); endpoint=c.get("endpoint",""); token=c.get("token",""); direto=c.get("endpointDireto","")
 open("build/gen/com/mercadodasu/app/Config.java","w").write(
  'package com.mercadodasu.app;\nfinal class Config{\n'
- f' static final String ENDPOINT="{endpoint}";\n static final String TOKEN="{token}";\n'
+ f' static final String ENDPOINT="{endpoint}";\n static final String ENDPOINT_DIRETO="{direto}";\n static final String TOKEN="{token}";\n'
  ' private Config(){}\n}\n')
 print("endpoint configurado" if endpoint else "SEM endpoint: build local/offline (sincronizacao aguardando Cloudflare)")
 PY
@@ -23,7 +23,7 @@ PY
 "$BT/aapt2" link -o "$WORK/app-unsigned.apk" --manifest "$SRC/AndroidManifest.xml" \
   -I "$ANDROID_JAR" --auto-add-overlay --java "$WORK/gen" -R "$WORK/compiled-res.zip" \
   -A vendor/tesseract/assets \
-  --version-code 119 --version-name 2.42
+  --version-code 124 --version-name 2.47
 javac -encoding UTF-8 --release 8 -cp "$ANDROID_JAR:vendor/zxing-core-3.5.3.jar:vendor/tesseract/classes.jar" -d "$WORK/classes" \
   $(find "$SRC/java" -name '*.java') $(find "$WORK/gen" -name '*.java')
 "$BT/d8" --release --lib "$ANDROID_JAR" --output "$WORK/dex-out" $(find "$WORK/classes" -name '*.class') vendor/zxing-core-3.5.3.jar vendor/tesseract/classes.jar
@@ -37,8 +37,10 @@ with zipfile.ZipFile(sys.argv[1],'a',zipfile.ZIP_DEFLATED) as z:
                 compress_type=zipfile.ZIP_STORED)
 PY
 "$BT/zipalign" -f -p 4 "$WORK/app-unsigned.apk" "$WORK/app-aligned.apk"
+# senha da keystore vem do ambiente (nunca no Git): export KS_PASS='...'
+: "${KS_PASS:?defina KS_PASS (senha da keystore) antes de rodar o build}"
 "$BT/apksigner" sign --ks "$KEYSTORE" --ks-key-alias mercado \
-  --ks-pass pass:mercadodasu --key-pass pass:mercadodasu \
+  --ks-pass env:KS_PASS --key-pass env:KS_PASS \
   --min-sdk-version 26 --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true \
   --out "$OUT" "$WORK/app-aligned.apk"
 echo "=== apksigner verify ==="; "$BT/apksigner" verify -v "$OUT" | head -5

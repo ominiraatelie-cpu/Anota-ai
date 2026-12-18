@@ -117,14 +117,17 @@ public class MainActivity extends Activity {
     return new Drawable(){
       final Paint pincel=new Paint(Paint.ANTI_ALIAS_FLAG);
       public void draw(Canvas c){
-        if(corFundo!=Color.TRANSPARENT){ pincel.setColor(corFundo);
-          c.drawRoundRect(new RectF(getBounds()),dp(12),dp(12),pincel); }
+        // opaco sempre (video Su 18/12/2026: lista vazando na tela
+        // do estoque rolando): transparente vira branco solido
+        pincel.setColor(corFundo==Color.TRANSPARENT
+          ?Color.WHITE:corFundo);
+        c.drawRect(getBounds(),pincel);
         if(divisor){ pincel.setColor(DIVISOR_LINHA);
           c.drawRect(getBounds().left,getBounds().bottom-Math.max(1,dp(1)),
             getBounds().right,getBounds().bottom,pincel); } }
       public void setAlpha(int a){ pincel.setAlpha(a); }
       public void setColorFilter(ColorFilter cf){ pincel.setColorFilter(cf); }
-      public int getOpacity(){ return PixelFormat.TRANSLUCENT; } }; }
+      public int getOpacity(){ return PixelFormat.OPAQUE; } }; }
   /** Nav inferior branca da previa: so a linha azul no topo da ativa. */
   Drawable fundoLinhaNav(final boolean ativa){
     return new Drawable(){
@@ -138,8 +141,8 @@ public class MainActivity extends Activity {
       public void setColorFilter(ColorFilter cf){ pincel.setColorFilter(cf); }
       public int getOpacity(){ return PixelFormat.OPAQUE; } }; }
   GradientDrawable fundoCard(){ GradientDrawable g=new GradientDrawable();
-    g.setColor(Color.TRANSPARENT); return g; }
-  void aplicarCard(View v){ v.setBackground(fundoLinha(Color.TRANSPARENT,true));
+    g.setColor(Color.WHITE); return g; }
+  void aplicarCard(View v){ v.setBackground(fundoLinha(Color.WHITE,true));
     v.setElevation(0); v.setForeground(null); v.setPressed(false);
     v.setPadding(dpCard(PAD_CARD_H),dpCard(PAD_CARD_V),dpCard(PAD_CARD_H),dpCard(PAD_CARD_V)); }
   /** Destaque (aviso/voz/mes): veu azul clarinho sem borda, sem virar card. */
@@ -491,11 +494,20 @@ public class MainActivity extends Activity {
     avisoAtual.show(); }
   /** Modal opaco (video v2.33): fundo branco solido, texto da tela
       atras nao atravessa o modal. */
+  void esconderTeclado(){
+    try{ android.view.inputmethod.InputMethodManager imm=
+        (android.view.inputmethod.InputMethodManager)
+        getSystemService(INPUT_METHOD_SERVICE);
+      View foco=getCurrentFocus();
+      if(imm!=null&&foco!=null)
+        imm.hideSoftInputFromWindow(foco.getWindowToken(),0);
+      if(foco!=null)foco.clearFocus(); }catch(Exception e){} }
   void mostrarModalOpaco(AlertDialog d){
-    d.show();
     if(d.getWindow()!=null){
       d.getWindow().setBackgroundDrawable(fundo(Color.WHITE,24));
-      d.getWindow().setDimAmount(0.45f); } }
+      d.getWindow().setDimAmount(0.45f); }
+    d.setOnDismissListener(x->esconderTeclado());
+    d.show(); }
   /** Aviso de voz mora na faixa da dica, sem toast sobreposto. */
   void avisoVoz(String msg){
     if(dicaMic==null){ toast(msg); return; }
@@ -1313,7 +1325,13 @@ public class MainActivity extends Activity {
     if(oculto&&barraBusca!=null)barraBusca.setVisibility(View.GONE);
     if(barraHistorico!=null&&!"historico".equals(tela))
       barraHistorico.setVisibility(View.GONE);
+    if(trocouTela)esconderTeclado();
     conteudo.removeAllViews();
+    conteudo.setBackgroundColor(Color.WHITE);
+    if(rolagemPrincipal!=null){
+      rolagemPrincipal.setBackgroundColor(Color.WHITE);
+      if(trocouTela)rolagemPrincipal.scrollTo(0,0); }
+    conteudo.invalidate(); conteudo.requestLayout();
     emConteudo=true;
     if(blocoOculto()){
       LinearLayout c=new LinearLayout(this); c.setOrientation(LinearLayout.VERTICAL);
@@ -2220,7 +2238,9 @@ public class MainActivity extends Activity {
           listaComprando=contextoZero; ultimaLista=contextoZero;
           tela="carrinho"; iniciarModoCompras(); })
         .setNegativeButton("Sair sem arquivar",(d,w)->{
-          montarTela(); avisoVoz("Saiu da compra sem arquivar nada."); })
+          estadoAntesVoz=estado.paraJson();
+          String aviso=estado.sairSemArquivar(contextoZero);
+          ultimoResumo=aviso; ultimoItem=null; mudou(); toast(aviso); })
         .show();
       return; }
     StringBuilder resumo=new StringBuilder();
@@ -3168,9 +3188,16 @@ public class MainActivity extends Activity {
 
   /** Formulario digitado abre com teclado no primeiro campo. */
   void mostrarComTeclado(AlertDialog d,EditText campo){
-    d.getWindow().setSoftInputMode(
-      android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
-      |android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+    // modal infiltrado opaco (video Su 18/12/2026: fantasma com
+    // teclado): fundo branco solido ANTES de abrir, teclado
+    // fecha junto ao fechar o modal
+    if(d.getWindow()!=null){
+      d.getWindow().setBackgroundDrawable(fundo(Color.WHITE,24));
+      d.getWindow().setDimAmount(0.45f);
+      d.getWindow().setSoftInputMode(
+        android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
+        |android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE); }
+    d.setOnDismissListener(x->esconderTeclado());
     d.show(); campo.requestFocus();
     campo.setSelection(campo.getText().length()); }
   /** Nome vazio nao salva (16/12/2026: item sem nome entrou pelo PC):
@@ -3996,7 +4023,12 @@ public class MainActivity extends Activity {
         String varN=!sug.optString("fragrancia","").isEmpty()
           ?sug.optString("fragrancia",""):sug.optString("sabor","");
         if(!varN.isEmpty())codigoNovo[2]=varN; } });
-    ScrollView rolNovo=new ScrollView(this); rolNovo.addView(form);
+    form.setBackgroundColor(Color.WHITE);
+    ScrollView rolNovo=new ScrollView(this);
+    rolNovo.setBackgroundColor(Color.WHITE);
+    rolNovo.setVerticalFadingEdgeEnabled(false);
+    rolNovo.setOverScrollMode(View.OVER_SCROLL_NEVER);
+    rolNovo.addView(form);
     AlertDialog dlgNovo=new AlertDialog.Builder(this).setTitle(infiltrado?"⚠ Item infiltrado":"🛒 Novo item").setView(rolNovo)
       .setPositiveButton(infiltrado?"Peguei, soma":"Adicionar na lista",null)
       .setNegativeButton("Cancelar",null).create();
@@ -8482,7 +8514,20 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
           &&(c.sabor.isEmpty()||Logica.semAcento(Estado.saborItem(cand))
             .equals(Logica.semAcento(c.sabor))))item=cand; }
     if(item==null&&"lista".equals(contextoVoz))item=estado.acharPorNome(c.nome);
-    if(item!=null&&Estado.itemSemanal(item)&&"lista".equals(contextoVoz))item=null;
+    if(item!=null&&Estado.itemSemanal(item)&&"lista".equals(contextoVoz)
+        &&!"peguei".equals(item.optString("status")))item=null;
+    // ja peguei em outro contexto (livre x semanal): soma na linha
+    // que existe, nao cria segunda linha do mesmo produto
+    if(item==null&&"PEGUEI".equals(c.tipo))
+      for(int k=0;k<itensVoz.length()&&item==null;k++){
+        JSONObject cand=itensVoz.optJSONObject(k);
+        if(cand==null||cand.optBoolean("excluido")
+            ||!"peguei".equals(cand.optString("status")))continue;
+        if(Logica.mesmoProduto(cand.optString("nome",""),
+            Estado.marcaDoItem(cand),Estado.tamanhoItem(cand)[3],"",
+            c.nome,c.marca,"","")
+            &&(c.sabor.isEmpty()||Logica.semAcento(Estado.saborItem(cand))
+              .equals(Logica.semAcento(c.sabor))))item=cand; }
     String marcaCompra=!c.marca.isEmpty()?c.marca
       :(item!=null&&"PEGUEI".equals(c.tipo)?Estado.marcaPreferida(item):"");
     long refAnterior=estado.referenciaGondolaAnterior(c.nome,marcaCompra);
@@ -8505,8 +8550,14 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
     try{
       if("FALTANTE".equals(c.tipo)){ item.put("status","faltante");
         estado.adicionarFalta(item.optString("nome"),item.optInt("qtd",1)); }
-      else { if(item.optInt("qtd",1)!=c.qtd&&c.total==null&&c.precoUnit==0)item.put("totalCentavos",JSONObject.NULL);
-        item.put("qtd",c.qtd); if(!c.unidade.isEmpty())item.put("unidade",c.unidade);
+      else { boolean jaPeguei=!novo&&"PEGUEI".equals(c.tipo)
+          &&"peguei".equals(item.optString("status"));
+        int qtdFinal=jaPeguei?Math.max(1,item.optInt("qtd",1))+Math.max(1,c.qtd):c.qtd;
+        if(item.optInt("qtd",1)!=qtdFinal&&c.total==null&&c.precoUnit==0)item.put("totalCentavos",JSONObject.NULL);
+        // voz repetida do mesmo produto SOMA (3+3+1=7, Su 18/12/2026);
+        // sobrescrever registrava so a ultima frase
+        item.put("qtd",qtdFinal); c.qtd=qtdFinal;
+        if(!c.unidade.isEmpty())item.put("unidade",c.unidade);
         if(!c.sabor.isEmpty())item.put("sabor",c.sabor);
         if(!c.fragrancia.isEmpty())item.put("fragrancia",c.fragrancia);
         if("falta".equals(contextoVoz)){
@@ -8516,8 +8567,12 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
           item.put("origem","livre"); item.put("classe",Estado.TIPO_POR_FORA);
           item.put("infiltrado",false); }
         if(c.porPeso){ item.put("porPeso",true); item.put("pesoGramas",c.pesoGramas); item.put("precoKgCentavos",c.precoKg); }
-        if(c.total!=null){ item.put("totalCentavos",c.total); item.put("precoCentavos",Math.round((double)c.total/Math.max(1,c.qtd)));
-          item.put("precoGondolaCentavos",Math.round((double)c.total/Math.max(1,c.qtd))); }
+        if(c.total!=null){ long totalFinal=c.total;
+          if(jaPeguei&&!item.isNull("totalCentavos"))
+            totalFinal+=item.optLong("totalCentavos");
+          item.put("totalCentavos",totalFinal);
+          item.put("precoCentavos",Math.round((double)totalFinal/Math.max(1,c.qtd)));
+          item.put("precoGondolaCentavos",Math.round((double)totalFinal/Math.max(1,c.qtd))); }
         else if(c.precoUnit>0){ item.put("precoCentavos",c.precoUnit);
           item.put("precoGondolaCentavos",c.precoUnit);
           item.put("totalCentavos",JSONObject.NULL); }
@@ -8525,7 +8580,11 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
         if(!marcaCompra.isEmpty()){ item.put("marca",marcaCompra);
           if(!c.marca.isEmpty())item.put("marcaPreferida",c.marca); }
         item.put("status","PEGUEI".equals(c.tipo)?"peguei":"pendente");
-        if("PEGUEI".equals(c.tipo)){ JSONObject falta=estado.acharFalta(
+        if("PEGUEI".equals(c.tipo)){
+          item.put("pegueiEm",System.currentTimeMillis());
+          item.put("readicionadoEm",System.currentTimeMillis());
+          item.put("excluidaManual",false);
+          JSONObject falta=estado.acharFalta(
             item.optString("nome")+(item.optString("sabor","").isEmpty()
               ?"":" "+item.optString("sabor","")));
           if(falta!=null)estado.resolverFalta(falta);
@@ -8595,36 +8654,69 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
       mostrarProgressoAtualizacao("Já estou atualizando, Su — é um toque só. 😊");
       return;
     }
-    if(Config.ENDPOINT.isEmpty()){ Toast.makeText(this,"Atualização ainda não ativada",Toast.LENGTH_LONG).show(); return; }
+    if(Config.ENDPOINT.isEmpty()&&(Config.ENDPOINT_DIRETO==null
+        ||Config.ENDPOINT_DIRETO.isEmpty())){
+      Toast.makeText(this,"Atualização ainda não ativada",Toast.LENGTH_LONG).show(); return; }
     atualizando=true;
     if(btnAtualizar!=null){ btnAtualizar.setEnabled(false); btnAtualizar.setText("⏳ Atualizando…"); }
     mostrarProgressoAtualizacao("Procurando atualização…");
-    new Thread(()->{ try{
-      HttpURLConnection con=(HttpURLConnection)new URL(Config.ENDPOINT+"/versao").openConnection();
-      con.setConnectTimeout(8000); con.setReadTimeout(8000);
-      con.setRequestProperty("Authorization","Bearer "+Config.TOKEN);
-      con.setRequestProperty("User-Agent","AnotaAiMuse/1.15 (Android)");
-      if(con.getResponseCode()!=200) throw new Exception("codigo "+con.getResponseCode());
-      JSONObject v=new JSONObject(ler(con.getInputStream()));
-      int nova=v.optInt("versionCode",0); String nome=v.optString("versionName","");
-      if(nova<=versaoAtualCodigo()){
-        handler.post(()->{ fecharProgressoAtualizacao(); terminarAtualizacao();
-          new AlertDialog.Builder(this).setTitle("✓ Já está atualizado")
-            .setMessage("Você já está na versão mais nova (v"+versaoAtualNome()+").")
-            .setPositiveButton("Beleza",null).show(); });
-      } else baixarEInstalar(nome,0);
-    }catch(Exception e){ handler.post(()->{ fecharProgressoAtualizacao(); terminarAtualizacao();
-      Toast.makeText(this,
-      "Não consegui verificar agora. Confere a internet e toca em Atualizar de novo.",Toast.LENGTH_LONG).show(); }); }
+    new Thread(()->{
+      // Ponte Pages primeiro: provada entregando /apk inteiro.
+      // Direto workers.dev truncou o APK (~4,8 de 10,1 MB) e o
+      // botao parecia morto (Su 18/12/2026) — ele e so reserva.
+      Exception ultimo=null;
+      for(String ep:endpointsOrdem()){
+        try{
+          HttpURLConnection con=(HttpURLConnection)new URL(ep+"/versao").openConnection();
+          con.setConnectTimeout(8000); con.setReadTimeout(8000);
+          con.setRequestProperty("Authorization","Bearer "+Config.TOKEN);
+          con.setRequestProperty("User-Agent","AnotaAiMuse/1.15 (Android)");
+          con.setRequestProperty("Cache-Control","no-cache");
+          if(con.getResponseCode()!=200)throw new Exception("codigo "+con.getResponseCode());
+          JSONObject v=new JSONObject(ler(con.getInputStream()));
+          int nova=v.optInt("versionCode",0); String nome=v.optString("versionName","");
+          String sha=v.optString("sha256","");
+          if(nova<=0)throw new Exception("versao invalida");
+          if(nova<=versaoAtualCodigo()){
+            handler.post(()->{ fecharProgressoAtualizacao(); terminarAtualizacao();
+              new AlertDialog.Builder(this).setTitle("✓ Já está atualizado")
+                .setMessage("Você já está na versão mais nova (v"+versaoAtualNome()+").")
+                .setPositiveButton("Beleza",null).show(); });
+          } else baixarEInstalar(nome,sha,0);
+          return;
+        }catch(Exception e){ ultimo=e; }
+      }
+      handler.post(()->{ fecharProgressoAtualizacao(); terminarAtualizacao();
+        Toast.makeText(this,
+        "Não consegui verificar agora. Confere a internet e toca em Atualizar de novo.",Toast.LENGTH_LONG).show(); });
     }).start();
   }
-  void baixarEInstalar(String nomeNova,int tentativa){
-    handler.post(()->mostrarProgressoAtualizacao("Baixando a versão "+nomeNova+"… 0%"));
+  String sha256Arquivo(File f)throws Exception{
+    java.security.MessageDigest md=
+      java.security.MessageDigest.getInstance("SHA-256");
+    try(InputStream in=new FileInputStream(f)){
+      byte[] buf=new byte[16384]; int n;
+      while((n=in.read(buf))>0)md.update(buf,0,n); }
+    StringBuilder sb=new StringBuilder();
+    for(byte b:md.digest())sb.append(String.format("%02x",b&0xff));
+    return sb.toString(); }
+  void baixarEInstalar(String nomeNova,String shaEsperado,int tentativa){
+    String[] endpoints=endpointsOrdem();
+    if(tentativa>=endpoints.length){
+      handler.post(()->{ fecharProgressoAtualizacao(); terminarAtualizacao();
+        Toast.makeText(this,
+        "O download falhou. Toca em Atualizar pra tentar de novo.",Toast.LENGTH_LONG).show(); });
+      return; }
+    handler.post(()->mostrarProgressoAtualizacao(tentativa==0
+      ?"Baixando a versão "+nomeNova+"… 0%"
+      :"Tentando outro caminho pra baixar a versão "+nomeNova+"… 0%"));
     new Thread(()->{ try{
-      HttpURLConnection con=(HttpURLConnection)new URL(Config.ENDPOINT+"/apk").openConnection();
-      con.setConnectTimeout(10000); con.setReadTimeout(30000);
+      HttpURLConnection con=(HttpURLConnection)new URL(
+        endpoints[tentativa]+"/apk").openConnection();
+      con.setConnectTimeout(10000); con.setReadTimeout(20000);
       con.setRequestProperty("Authorization","Bearer "+Config.TOKEN);
       con.setRequestProperty("User-Agent","AnotaAiMuse/1.15 (Android)");
+      con.setRequestProperty("Cache-Control","no-cache");
       if(con.getResponseCode()!=200) throw new Exception("codigo "+con.getResponseCode());
       long total=con.getContentLengthLong();
       File destino=new File(getCacheDir(),"atualizacao.apk");
@@ -8632,19 +8724,21 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
       try(InputStream in=con.getInputStream(); OutputStream os=new FileOutputStream(destino)){
         byte[] buf=new byte[16384]; int n;
         while((n=in.read(buf))>0){ os.write(buf,0,n); baixado+=n;
-          if(total>0){ int pct=(int)(baixado*100/total);
+          if(total>0){ int pct=(int)Math.min(100,baixado*100/total);
             if(pct!=ultimoPct){ ultimoPct=pct; final int p=pct;
               handler.post(()->mostrarProgressoAtualizacao(
                 "Baixando a versão "+nomeNova+"… "+p+"%")); } } }
       }
-      if(total>0&&baixado!=total) throw new Exception("download incompleto");
+      // download cortado nao abre instalador: tenta o outro caminho
+      // sozinho, sem pedir outro toque (um toque so, sempre)
+      if(baixado<10000||(total>0&&baixado!=total))
+        throw new Exception("download incompleto "+baixado+"/"+total);
+      if(shaEsperado!=null&&shaEsperado.matches("[0-9a-fA-F]{64}")
+          &&!shaEsperado.equalsIgnoreCase(sha256Arquivo(destino)))
+        throw new Exception("apk nao confere com o publicado");
       handler.post(()->instalarApk(destino));
     }catch(Exception e){
-      // falha de rede: tenta de novo sozinho uma vez, sem pedir outro toque
-      if(tentativa<1) baixarEInstalar(nomeNova,tentativa+1);
-      else handler.post(()->{ fecharProgressoAtualizacao(); terminarAtualizacao();
-        Toast.makeText(this,
-        "O download falhou. Toca em Atualizar pra tentar de novo.",Toast.LENGTH_LONG).show(); });
+      baixarEInstalar(nomeNova,shaEsperado,tentativa+1);
     }
     }).start();
   }
@@ -8709,6 +8803,16 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
     syncRetry=()->{ syncRetry=null; sincronizar(true); };
     handler.postDelayed(syncRetry,
       esperas[Math.min(tentativasSync-1,esperas.length-1)]); }
+  String[] endpointsOrdem(){
+    // ponte Pages provada completa (/estado e /apk inteiros);
+    // direto workers.dev truncou os dois no teste da maquina
+    // (18/12/2026): reserva automatica em tudo, nunca primario
+    return Logica.ordemEndpoints(Config.ENDPOINT,Config.ENDPOINT_DIRETO); }
+  boolean estadoJsonValido(String corpo){
+    try{ JSONObject o=new JSONObject(corpo);
+      return o.optJSONArray("itens")!=null
+        &&o.optJSONArray("faltas")!=null; }
+    catch(Exception e){ return false; } }
   void sincronizar(boolean enviar){
     if(Config.ENDPOINT.isEmpty())return;
     if(enviar){
@@ -8745,7 +8849,11 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
         if(tent==4){ estado=Estado.fundir(estado,remoto);
           return estado; } } }
     return estado; }
-  void executarSync(final boolean enviar){
+  void executarSync(final boolean enviar){ executarSync(enviar,0); }
+  void executarSync(final boolean enviar,final int tentativaEndpoint){
+    String[] endpoints=endpointsOrdem();
+    final String endpointSync=endpoints[Math.min(tentativaEndpoint,
+      endpoints.length-1)];
     syncRodando=true;
     new Thread(()->{ try{
       // serializa o estado AQUI (thread de fundo): com foto do cupom em
@@ -8754,13 +8862,13 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
       // ressuscitava item limpo pela Muse (estoque zerado 15/12/2026)
       String jsonEnviar=null; boolean jaIgualRemoto=false;
       if(enviar){
-        try{ HttpURLConnection conG=(HttpURLConnection)new URL(Config.ENDPOINT+"/estado").openConnection();
+        try{ HttpURLConnection conG=(HttpURLConnection)new URL(endpointSync+"/estado").openConnection();
           conG.setConnectTimeout(10000); conG.setReadTimeout(20000);
           conG.setRequestProperty("Authorization","Bearer "+Config.TOKEN);
           conG.setRequestProperty("User-Agent","AnotaAiMuse/1.4 (Android)");
           if(conG.getResponseCode()>=200&&conG.getResponseCode()<300){
             String corpoG=ler(conG.getInputStream());
-            if(corpoG!=null&&corpoG.trim().startsWith("{")){
+            if(corpoG!=null&&estadoJsonValido(corpoG)){
               Estado remotoG=Estado.deJson(corpoG);
               Estado fundidoG=fundirSemPerderEdicao(remotoG);
               // economia KV: fusao igual ao remoto = nada a gravar,
@@ -8775,7 +8883,7 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
           mostrarSync("Sincronizado com a Muse ✓",false);
           if(syncEnviarPendente)executarSyncSeLivre(); });
         return; }
-      HttpURLConnection con=(HttpURLConnection)new URL(Config.ENDPOINT+"/estado").openConnection();
+      HttpURLConnection con=(HttpURLConnection)new URL(endpointSync+"/estado").openConnection();
       // 20s: estado pode levar a foto do cupom inteiro (base64) pra Muse ler
       con.setConnectTimeout(10000); con.setReadTimeout(20000);
       con.setRequestProperty("Authorization","Bearer "+Config.TOKEN);
@@ -8792,9 +8900,11 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
         if(corpo!=null&&corpo.trim().startsWith("{")){
           try{ JSONObject respPut=new JSONObject(corpo);
             JSONObject estadoPut=respPut.optJSONObject("estado");
-            if(estadoPut!=null)corpoEstado=estadoPut.toString();
-            else if(!enviar)corpoEstado=corpo;
-          }catch(Exception e){ if(!enviar)corpoEstado=corpo; } }
+            if(estadoPut!=null&&estadoPut.optJSONArray("itens")!=null)
+              corpoEstado=estadoPut.toString();
+            else if(!enviar&&estadoJsonValido(corpo))corpoEstado=corpo;
+          }catch(Exception e){
+            if(!enviar&&estadoJsonValido(corpo))corpoEstado=corpo; } }
         if(corpoEstado!=null){
           Estado remoto=Estado.deJson(corpoEstado);
           final String jsonFundido, canonRemoto, canonAntes, canonFundido;
@@ -8819,7 +8929,9 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
             // conferencia do cupom aberta: nao redesenha por baixo dela
             // (o preparo e do estado anterior; aplicar recalcula fora da UI)
             if(mudouAlgo&&!"qr".equals(tela)&&!consultandoQr&&!segurandoMic)desenhar(); }); }
-        else handler.post(()->{ tentativasSync=0; mostrarSync("Sincronizado com a Muse ✓",false); });
+        else if(enviar&&corpo!=null&&corpo.contains("\"ok\""))
+          handler.post(()->{ tentativasSync=0; mostrarSync("Sincronizado com a Muse ✓",false); });
+        else throw new Exception("resposta incompleta");
       } else { String erroServidor="";
         try{ InputStream es=con.getErrorStream();
           if(es!=null)erroServidor=ler(es); }catch(Exception e){}
@@ -8827,10 +8939,14 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
         try{ detalheBruto=new JSONObject(detalheBruto)
           .optString("erro",detalheBruto); }catch(Exception e){}
         final String detalhe=detalheBruto;
-        handler.post(()->agendarRetrySync("Sem sincronizar agora (código "
+        if(tentativaEndpoint+1<endpointsOrdem().length)
+          handler.post(()->executarSync(enviar,tentativaEndpoint+1));
+        else handler.post(()->agendarRetrySync("Sem sincronizar agora (código "
           +cod+")"+(detalhe.isEmpty()?"":" — "+detalhe))); }
-    }catch(Exception e){ handler.post(()->agendarRetrySync(
-      "Sem internet agora")); }
+    }catch(Exception e){
+      if(tentativaEndpoint+1<endpointsOrdem().length)
+        handler.post(()->executarSync(enviar,tentativaEndpoint+1));
+      else handler.post(()->agendarRetrySync("Sem internet agora")); }
     finally{ handler.post(()->{ syncRodando=false;
       if(syncEnviarPendente&&syncAgendado==null)executarSyncSeLivre(); }); }
     }).start();

@@ -3,6 +3,16 @@ import java.io.*; import java.text.Normalizer; import java.util.*; import java.u
 /** Regras puras (sem Android): dinheiro em centavos, parser de voz pt-BR. */
 public final class Logica {
   private Logica(){}
+  /** Ordem dos caminhos de rede: ponte Pages primeiro (provada
+      entregando /estado e /apk inteiros), direto workers.dev so
+      reserva — direto truncou APK de 10 MB em ~4,8 MB e o botao
+      Atualizar parecia morto (Su 18/12/2026). */
+  public static String[] ordemEndpoints(String endpoint,String direto){
+    java.util.List<String> out=new java.util.ArrayList<>();
+    if(endpoint!=null&&!endpoint.trim().isEmpty())out.add(endpoint.trim());
+    if(direto!=null&&!direto.trim().isEmpty()
+        &&!out.contains(direto.trim()))out.add(direto.trim());
+    return out.toArray(new String[0]); }
   /** Dinheiro brasileiro: virgula decimal sempre (R$ 44,04),
       ponto so no milhar (R$ 1.234,56) — nunca ponto decimal. */
   public static String fmt(long cent){ long a=Math.abs(cent);
@@ -582,9 +592,29 @@ public final class Logica {
       case "seis": return 6; case "sete": return 7; case "oito": return 8;
       case "nove": return 9; case "dez": return 10; case "onze": return 11;
       case "doze": return 12; default: return 1; } }
+  static final Set<String> RESIDUO_VOZ=new HashSet<>(Arrays.asList(
+    "a","o","as","os","um","uma","de","da","do","das","dos","e","r"));
+  /** Residuo de reconhecimento no fim do nome ("Maionese as",
+      "Maionese uma", "Maionese das" ouvidos de Heinz/quantidade)
+      nao e produto novo: sai pra casar com a linha que ja existe. */
+  static String limparResiduoVozNome(String nome){
+    List<String> toks=new ArrayList<>(Arrays.asList(
+      semAcento(nome==null?"":nome).trim().split("\\s+")));
+    while(toks.size()>1&&RESIDUO_VOZ.contains(toks.get(toks.size()-1)))
+      toks.remove(toks.size()-1);
+    return String.join(" ",toks); }
+  /** Sabor/fragrancia so de artigo/letra solta ("A r" do amaciante)
+      e residuo, nao variante: nao pode separar a copia do tipo. */
+  public static String saborValido(String sabor){
+    String x=semAcento(sabor==null?"":sabor).trim();
+    if(x.isEmpty())return "";
+    for(String t:x.split("\\s+"))
+      if(!RESIDUO_VOZ.contains(t)&&t.length()>1)return sabor.trim();
+    return ""; }
   /** Nome falado -> nome + marca no comando ("cafe caboclo" -> Cafe/Caboclo). */
   static void aplicarMarca(Comando c,String nomeBruto){
-    String[] em=extrairMarca(nomeBruto); c.nome=em[0]; c.marca=em[1];
+    String[] em=extrairMarca(limparResiduoVozNome(nomeBruto));
+    c.nome=nomePadrao(limparResiduoVozNome(em[0])); c.marca=em[1];
     String frag=fragranciaProduto(nomeBruto,c.marca);
     if(!frag.isEmpty()){ c.fragrancia=frag; c.sabor=frag; } }
   public static Comando interpretar(String fraseOriginal){
@@ -595,6 +625,11 @@ public final class Logica {
     // fonetica de mercado: "olhos de soja" ouvido = oleo de soja (nunca olhos)
     s=s.replaceAll("\\bolhos? de (soja|girassol|milho|canola)\\b","oleo de $1")
        .replaceAll("\\bolhos? composto\\b","oleo composto");
+    // fonetica contextual (Su 18/12/2026): no contexto maionese,
+    // "heineken"/"raiz" ouvidos sao Heinz; fora dele nao mexe
+    // (cerveja Heineken e raiz continuam legitimos)
+    s=s.replaceAll("\\b(maionese|maione)\\s+(heineken|raiz)\\b",
+      "maionese heinz");
     if(s.startsWith("infiltrado")){c.infiltrado=true;c.tipo="PEGUEI";s=s.replaceFirst("^infiltrado[:,\\s]*","");}
     Matcher mdestino=Pattern.compile("^(?:anota|anotar|coloca|colocar|adiciona|adicionar|poe|por|bota|botar)?\\s*(?:na|no|pra|para a|para o)?\\s*lista\\s+(semanal|mensal)\\b\\s*(?:que\\s+(?:eu\\s+)?preciso\\s+comprar\\s*)?(.+)$").matcher(s);
     if(!mdestino.matches()) mdestino=Pattern.compile("^(?:na|no)\\s+(semanal|mensal)\\b\\s*(?:que\\s+(?:eu\\s+)?preciso\\s+comprar\\s*)?(.+)$").matcher(s);
@@ -706,18 +741,49 @@ public final class Logica {
       long[] pr=extrairPreco(resto); if(pr!=null){c.precoKg=pr[0]; resto=resto.substring(0,(int)pr[1]);}
       aplicarMarca(c,resto); return c; }
     // preço (cláusula final)
-    long[] pr=extrairPreco(s); String resto=s;
+    long[] pr=extrairPreco(s); String resto=s; String cauda="";
     if(pr!=null){ resto=s.substring(0,(int)pr[1]).trim();
-      String cauda=s.substring((int)pr[1]);
+      cauda=s.substring((int)pr[1]);
       if(cauda.contains("total")) c.total=pr[0]; else c.precoUnit=pr[0];
       c.tipo="PEGUEI"; }
     else if(peguei) c.tipo="PEGUEI";
+    // Quantidade em ordem livre (Su 18/12/2026): "maionese Heinz por
+    // 6,99 peguei 3 unidades" e "maionese Heinz uma unidade por 6,99"
+    // valem igual a "3 unidades de maionese Heinz por 6,99 cada".
+    // Numero+unidade em qualquer posicao (antes ou depois do preco)
+    // e a quantidade; sai do nome pra marca ser reconhecida.
+    String numQtd="(\\d{1,2}|um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze)";
+    Pattern pqtd=Pattern.compile("\\b"+numQtd+"\\s+(pacotes?|caixas?|unidades?|latas?|garrafas?|sacos?|potes?|vidros?|bandejas?|duzias?)\\b(?:\\s+de)?");
+    Matcher mqtd=pqtd.matcher(resto);
+    if(mqtd.find()&&mqtd.start()>0||mqtd.reset().find()&&resto.substring(mqtd.end()).trim().length()>0){
+      String q=mqtd.group(1);
+      c.qtd=q.matches("\\d+")?Integer.parseInt(q):numeroPalavra(q);
+      c.qtdInformada=true; c.unidade=mqtd.group(2).replaceAll("s$","");
+      resto=(resto.substring(0,mqtd.start())+" "+resto.substring(mqtd.end()))
+        .replaceAll("\\s+"," ").trim(); }
+    else { Matcher mqtdCauda=pqtd.matcher(cauda);
+      if(mqtdCauda.find()){ String q=mqtdCauda.group(1);
+        c.qtd=q.matches("\\d+")?Integer.parseInt(q):numeroPalavra(q);
+        c.qtdInformada=true; c.unidade=mqtdCauda.group(2).replaceAll("s$",""); }
+      else if(pr!=null){ // "maionese Heinz 3 por 6,99" / "...por 6,99 peguei 3"
+        Matcher mtrail=Pattern.compile("^(.+\\S)\\s+"+numQtd+"$").matcher(resto);
+        // numero solto depois do preco so vale apos preco completo
+        // ("por 6,99 3"), nunca os centavos ("20,99" / "21 e 29")
+        Matcher mcauda=Pattern.compile("(?:\\d[,.]\\d{2}|cada|total|reais)\\s+"+numQtd+"\\s*$").matcher(cauda.trim());
+        if(mtrail.matches()&&!mtrail.group(1).matches(".*\\d$")){
+          String q=mtrail.group(2);
+          c.qtd=q.matches("\\d+")?Integer.parseInt(q):numeroPalavra(q);
+          c.qtdInformada=true; resto=mtrail.group(1).trim(); }
+        else if(mcauda.find()&&cauda.matches(".*\\d.*")){
+          String q=mcauda.group(1);
+          c.qtd=q.matches("\\d+")?Integer.parseInt(q):numeroPalavra(q);
+          c.qtdInformada=true; } } }
     // quantidade + unidade + nome
     String[] t=resto.split("\\s+"); int i=0;
-    if(t.length>0&&t[0].matches("\\d+")){c.qtd=Integer.parseInt(t[0]);c.qtdInformada=true;i=1;}
-    else { int[] n=numeroExtenso(t,0); if(n!=null&&t.length>n[1]){c.qtd=n[0];c.qtdInformada=true;i=n[1];} }
+    if(!c.qtdInformada&&t.length>0&&t[0].matches("\\d+")){c.qtd=Integer.parseInt(t[0]);c.qtdInformada=true;i=1;}
+    else if(!c.qtdInformada){ int[] n=numeroExtenso(t,0); if(n!=null&&t.length>n[1]){c.qtd=n[0];c.qtdInformada=true;i=n[1];} }
     Set<String> unidades=new HashSet<>(Arrays.asList("pacote","pacotes","caixa","caixas","unidade","unidades","lata","latas","garrafa","garrafas","saco","sacos","pote","potes","vidro","vidros","bandeja","bandejas","duzia","duzias"));
-    if(i<t.length&&unidades.contains(t[i])){c.unidade=t[i].replaceAll("s$","");i++; if(i<t.length&&t[i].equals("de"))i++;}
+    if(c.unidade.isEmpty()&&i<t.length&&unidades.contains(t[i])){c.unidade=t[i].replaceAll("s$","");i++; if(i<t.length&&t[i].equals("de"))i++;}
     StringBuilder nome=new StringBuilder(); for(;i<t.length;i++){if(nome.length()>0)nome.append(' ');nome.append(t[i]);}
     String nomeFalado=nome.toString();
     Matcher msabor=Pattern.compile("^(.*?)\\s+sabor\\s+([a-z]+(?:\\s+e\\s+[a-z]+)?)$").matcher(nomeFalado);
@@ -944,6 +1010,9 @@ public final class Logica {
       Crusoe). "" se nenhuma. */
   public static String marcaNoNome(String nome){
     List<String> toks=tokensTipo(nome);
+    if((toks.contains("maionese")||toks.contains("maione"))
+        &&(toks.contains("heineken")||toks.contains("raiz")))
+      return "Heinz";
     for(int i=0;i<toks.size();i++)
       for(int tam=Math.min(3,toks.size()-i);tam>=1;tam--){
         String cand=String.join(" ",toks.subList(i,i+tam));
@@ -964,6 +1033,10 @@ public final class Logica {
   static String tipoProdutoSemCache(String nome,String marca){
     List<String> toks=tokensTipo(nome);
     if(toks.isEmpty())return "";
+    if(toks.contains("maionese")||toks.contains("maione")){
+      toks.removeIf(t->t.equals("heineken")||t.equals("raiz"));
+      if(toks.contains("maione")&&!toks.contains("maionese"))
+        toks.set(toks.indexOf("maione"),"maionese"); }
     if(ehSucoEmPo(toks,marca))return "Suco em pó";
     if(ehPerfumado(nome,marca)){
       String juntoPerf=" "+String.join(" ",toks)+" ";
@@ -1009,7 +1082,8 @@ public final class Logica {
     // -> cafe, nao "cafe e")
     while(tipo.size()>1&&(tipo.get(tipo.size()-1).equals("e")
         ||tipo.get(tipo.size()-1).equals("de")
-        ||tipo.get(tipo.size()-1).equals("com")))
+        ||tipo.get(tipo.size()-1).equals("com")
+        ||RESIDUO_VOZ.contains(tipo.get(tipo.size()-1))))
       tipo.remove(tipo.size()-1);
     while(tipo.size()>1&&(tipo.get(0).equals("e")
         ||tipo.get(0).equals("de")))tipo.remove(0);
@@ -1061,7 +1135,7 @@ public final class Logica {
     if(mf.matches()){
       String f=mf.group(1).replaceAll("\\b\\d+(?:[.,]\\d+)?\\s*(g|gr|ml|l|kg)\\b","")
         .trim();
-      if(!f.isEmpty())return fragranciaExibicao(f); }
+      if(!saborValido(f).isEmpty())return fragranciaExibicao(f); }
     for(String[] par:FRAGRANCIAS_CONHECIDAS)
       if(n.contains(" "+par[0]+" "))return par[1];
     List<String> toks=tokensTipo(nome);
@@ -1085,7 +1159,8 @@ public final class Logica {
     while(!resto.isEmpty()&&(resto.get(resto.size()-1).equals("e")
         ||resto.get(resto.size()-1).equals("de")))
       resto.remove(resto.size()-1);
-    if(resto.isEmpty())return "";
+    if(resto.isEmpty()||saborValido(String.join(" ",resto)).isEmpty())
+      return "";
     return fragranciaExibicao(String.join(" ",resto)); }
   /** Sabor separado do tipo (suco em po: limao/guarana/uva... vai
       pra variante/linha, nao pro nome do tipo). "" fora do suco. */
@@ -1223,7 +1298,13 @@ public final class Logica {
     if(n.isEmpty())return new String[]{"",""};
     // "cafe marca pilao" / "cafe da marca pilao": marca explicita, qualquer uma
     Matcher mm=Pattern.compile("^(.+?)\\s+(?:da\\s+)?marca\\s+(.+)$").matcher(n);
-    if(mm.matches())return new String[]{aliasItem(mm.group(1)),marcaPadrao(mm.group(2))};
+    if(mm.matches()){
+      if((mm.group(1).equals("maionese")||mm.group(1).equals("maione"))
+          &&(mm.group(2).equals("heineken")||mm.group(2).equals("raiz")))
+        return new String[]{"Maionese","Heinz"};
+      return new String[]{aliasItem(mm.group(1)),marcaPadrao(mm.group(2))}; }
+    if(n.matches("(maionese|maione) (heineken|raiz)"))
+      return new String[]{"Maionese","Heinz"};
     String[] t=n.split(" ");
     // marca de 2-3 palavras no fim primeiro ("oleo composto dom pedro")
     for(int tam=Math.min(3,t.length-1);tam>=1;tam--){

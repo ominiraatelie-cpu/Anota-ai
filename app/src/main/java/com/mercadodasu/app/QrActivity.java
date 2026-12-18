@@ -3,7 +3,8 @@ import android.app.Activity; import android.content.Intent; import android.graph
 import android.hardware.camera2.*; import android.hardware.camera2.params.MeteringRectangle; import android.media.Image; import android.media.ImageReader;
 import android.os.*; import android.util.Size; import android.view.*;
 import android.widget.*;
-import com.google.zxing.*; import com.google.zxing.common.HybridBinarizer;
+import com.google.zxing.*; import com.google.zxing.common.GlobalHistogramBinarizer;
+import com.google.zxing.common.HybridBinarizer;
 import java.nio.ByteBuffer; import java.util.*; import java.util.concurrent.*;
 
 /** Leitor do cupom pela camera (Camera2 + ZXing + OCR), dentro do app.
@@ -23,6 +24,13 @@ public class QrActivity extends Activity {
   // a camera; teto de 2 tarefas, quadro velho e descartado.
   ExecutorService fiosQr=null; Semaphore vagasQr=new Semaphore(2);
   long inicioLeituraQr=0; int ultimoFeedbackQr=-1;
+  // mao balancando (Su 18/12/2026): melhor nitidez recente do
+  // centro e o quadro menos borrado segurado enquanto espera um
+  // nitido (teto ~350ms, depois decodifica o melhor que tiver)
+  double melhorNitidezQr=0; long melhorNitidezEmQr=0;
+  long segurandoDesdeQr=0; byte[] quadroSeguradoQr=null;
+  int seguradoWQr=0,seguradoHQr=0,seguradoStrideQr=0;
+  double nitidezSeguradoQr=0;
   int orientacaoSensor=90; Size tamanhoCamera=null;
   int[] modosAf=null; float distanciaMinimaFoco=0;
   long ultimoFocoQr=0; boolean focoManual=false;
@@ -497,9 +505,36 @@ public class QrActivity extends Activity {
         // QR em paralelo enxuto: nao bloqueia a camera esperando
         // o ZXing; estrategia rapida manda, resto so as vezes.
         feedbackLendoQr();
+        // mao balancando: quadro muito borrado nao gasta a vaga —
+        // segura o menos borrado e espera um nitido por ate
+        // ~350ms; mao firme (nitidez estavel) decodifica na hora
+        double nitidez=Logica.nitidezCentro(dados,largura,altura,stride);
+        if(agora-melhorNitidezEmQr>1500)melhorNitidezQr=nitidez;
+        if(nitidez>=melhorNitidezQr){
+          melhorNitidezQr=nitidez; melhorNitidezEmQr=agora; }
+        long esperando=segurandoDesdeQr==0?0:agora-segurandoDesdeQr;
+        if(Logica.segurarQuadroBorrado(nitidez,melhorNitidezQr,esperando)
+            &&vagasQr.availablePermits()>0){
+          if(segurandoDesdeQr==0)segurandoDesdeQr=agora;
+          if(quadroSeguradoQr==null||nitidez>nitidezSeguradoQr){
+            quadroSeguradoQr=dados; seguradoWQr=largura;
+            seguradoHQr=altura; seguradoStrideQr=stride;
+            nitidezSeguradoQr=nitidez; }
+          return;
+        }
+        // estourou o teto sem quadro nitido: decodifica o menos
+        // borrado segurado, se ele for melhor que o atual
+        byte[] quadroEscolhido=dados;
+        int wEscolhido=largura,hEscolhido=altura,stEscolhido=stride;
+        if(quadroSeguradoQr!=null&&nitidezSeguradoQr>nitidez){
+          quadroEscolhido=quadroSeguradoQr; wEscolhido=seguradoWQr;
+          hEscolhido=seguradoHQr; stEscolhido=seguradoStrideQr; }
+        segurandoDesdeQr=0; quadroSeguradoQr=null; nitidezSeguradoQr=0;
         if(vagasQr.tryAcquire()){
-          final byte[] quadro=dados; final int w=largura,h=altura,st=stride;
-          final String estrategia=Logica.estrategiaLeituraQr(tentativa);
+          final byte[] quadro=quadroEscolhido;
+          final int w=wEscolhido,h=hEscolhido,st=stEscolhido;
+          final String estrategia=Logica.estrategiaLeituraQr(tentativa,
+            inicioLeituraQr==0?0:agora-inicioLeituraQr);
           if(fiosQr==null||fiosQr.isShutdown())
             fiosQr=Executors.newFixedThreadPool(2);
           fiosQr.execute(()->{
@@ -587,7 +622,14 @@ public class QrActivity extends Activity {
     dicas.put(DecodeHintType.CHARACTER_SET,"UTF-8");
     try{ return new MultiFormatReader()
       .decode(new BinaryBitmap(new HybridBinarizer(fonte)),dicas).getText(); }
-    catch(Exception e){ return null; }
+    catch(Exception e){
+      // caprichada: segundo binarizador no mesmo quadro — as vezes
+      // salva QR lavado pelo balanco da mao que o hibrido perde
+      if(!"caprichada".equals(estrategia))return null;
+      try{ return new MultiFormatReader().decode(
+        new BinaryBitmap(new GlobalHistogramBinarizer(fonte)),dicas)
+        .getText(); }
+      catch(Exception e2){ return null; } }
   }
   String decodificar(LuminanceSource fonte){
     Map<DecodeHintType,Object> dicas=new EnumMap<>(DecodeHintType.class);

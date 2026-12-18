@@ -6,6 +6,16 @@ em 18/12/2026) e a numeração fora de ordem são histórico, não o estado atua
 O estado atual está no [README](README.md).
 
 ## Versões
+- **v2.51 (18/12/2026)**: leitor de QR com a mão balançando
+  (relato da Su: "se a mao balancar ele tem dificuldade").
+  O leitor agora mede a nitidez do centro de cada quadro e não
+  gasta a tentativa em quadro muito borrado: segura o menos
+  borrado e espera um nítido por até ~350 ms (mão firme decodifica
+  na hora, como sempre). Após ~2 s sem ler, a estratégia
+  caprichada (TRY_HARDER) entra 3× por ciclo em vez de 1, e nela
+  um segundo binarizador (GlobalHistogram) tenta o mesmo quadro
+  se o híbrido falhar. Só QrActivity/Logica; demais modos da
+  câmera e Receitas intocados.
 - **v2.50 (18/12/2026)**: correção pontual da resposta falada —
   no Moto G52 o "Anotado." saía cortado ("tado"), com o início
   comido logo após o reconhecedor liberar o microfone. Agora o

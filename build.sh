@@ -23,7 +23,7 @@ PY
 "$BT/aapt2" link -o "$WORK/app-unsigned.apk" --manifest "$SRC/AndroidManifest.xml" \
   -I "$ANDROID_JAR" --auto-add-overlay --java "$WORK/gen" -R "$WORK/compiled-res.zip" \
   -A vendor/tesseract/assets \
-  --version-code 127 --version-name 2.50
+  --version-code 128 --version-name 2.51
 javac -encoding UTF-8 --release 8 -cp "$ANDROID_JAR:vendor/zxing-core-3.5.3.jar:vendor/tesseract/classes.jar" -d "$WORK/classes" \
   $(find "$SRC/java" -name '*.java') $(find "$WORK/gen" -name '*.java')
 "$BT/d8" --release --lib "$ANDROID_JAR" --output "$WORK/dex-out" $(find "$WORK/classes" -name '*.class') vendor/zxing-core-3.5.3.jar vendor/tesseract/classes.jar

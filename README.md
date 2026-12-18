@@ -8,7 +8,7 @@ confere o que pagou na nota fiscal (QR da NFC-e). Uma assistente (a Muse) també
 opera a lista pela linha de comando. Não é publicado na Play Store e não é
 produto à venda.
 
-Versão do código: **v2.50** (versionCode 127). Cor: azul céu.
+Versão do código: **v2.51** (versionCode 128). Cor: azul céu.
 Histórico completo das versões: [CHANGELOG.md](CHANGELOG.md).
 
 ## Princípios

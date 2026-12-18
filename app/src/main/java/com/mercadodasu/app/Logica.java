@@ -1580,6 +1580,44 @@ public final class Logica {
     if(m==6)return "invertido";
     if(m==8)return "caprichada";
     return "rapida"; }
+  /** Mesma ordem, mas se ja passaram ~2s sem ler (mao balancando,
+      QR dificil), a caprichada com TRY_HARDER entra 3x por ciclo
+      em vez de 1 — ocupando parte das vagas da rapida, sem tirar
+      centro/barras/invertido do ciclo. Antes dos 2s, identico. */
+  public static String estrategiaLeituraQr(int tentativa,
+      long decorridoMs){
+    String base=estrategiaLeituraQr(tentativa);
+    if(decorridoMs<2000||!"rapida".equals(base))return base;
+    int m=((tentativa%9)+9)%9;
+    return (m==0||m==4)?"caprichada":base; }
+  /** Nitidez do centro do quadro Y (plano de luminancia): energia
+      media do gradiente numa grade amostral barata da metade
+      central, onde o QR fica no quadrado. Quadro borrado pelo
+      balanco da mao tem gradiente fraco; nitido, forte. So compara
+      quadros da mesma cena/camera — nao e medida absoluta. */
+  public static double nitidezCentro(byte[] y,int largura,int altura,
+      int stride){
+    if(y==null||largura<16||altura<16||stride<largura)return 0;
+    int x0=largura/4,x1=largura-x0,y0=altura/4,y1=altura-y0;
+    int passo=Math.max(2,Math.min(largura,altura)/160);
+    double soma=0; long n=0;
+    for(int yy=y0;yy+passo<y1;yy+=passo){
+      int linha=yy*stride,linhaBaixo=(yy+passo)*stride;
+      if(linhaBaixo+x1>=y.length)break;
+      for(int xx=x0;xx+passo<x1;xx+=passo){
+        int v=y[linha+xx]&0xFF;
+        int dx=v-(y[linha+xx+passo]&0xFF);
+        int dy=v-(y[linhaBaixo+xx]&0xFF);
+        soma+=dx*dx+dy*dy; n++; } }
+    return n==0?0:soma/n; }
+  /** Segurar a decodificacao esperando quadro menos borrado? So
+      se este quadro esta muito abaixo da melhor nitidez recente
+      (balanco) e ainda dentro do teto de espera — mao firme tem
+      nitidez estavel e decodifica na hora, como sempre. */
+  public static boolean segurarQuadroBorrado(double nitidez,
+      double melhorRecente,long esperandoMs){
+    return melhorRecente>0&&nitidez<0.45*melhorRecente
+      &&esperandoMs<350; }
   /** Extrai a chave de 44 digitos de um conteudo de QR ou texto digitado. */
   public static String extrairChave(String texto){
     if(texto==null) return "";

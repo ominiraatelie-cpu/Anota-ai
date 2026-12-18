@@ -1316,6 +1316,42 @@ public class TesteLogica{ static int ok=0,falhas=0;
   eq("invertido",Logica.estrategiaLeituraQr(6),"qr invertido raro");
   eq("caprichada",Logica.estrategiaLeituraQr(8),"qr try harder so de vez em quando");
   eq("rapida",Logica.estrategiaLeituraQr(9),"qr ciclo volta pra rapida");
+  // mao balancando (Su 18/12/2026): apos ~2s sem ler, caprichada
+  // entra mais; antes disso o ciclo e identico ao de sempre
+  eq("rapida",Logica.estrategiaLeituraQr(0,500),
+    "qr antes de 2s ciclo igual");
+  eq("caprichada",Logica.estrategiaLeituraQr(0,2500),
+    "qr apos 2s caprichada entra mais cedo");
+  eq("caprichada",Logica.estrategiaLeituraQr(4,2500),
+    "qr apos 2s caprichada 3x por ciclo");
+  eq("rapida",Logica.estrategiaLeituraQr(2,2500),
+    "qr apos 2s rapida nao some de vez");
+  eq("centro",Logica.estrategiaLeituraQr(1,2500),
+    "qr apos 2s centro continua");
+  eq("barras",Logica.estrategiaLeituraQr(3,2500),
+    "qr apos 2s barras continua");
+  eq("invertido",Logica.estrategiaLeituraQr(6,2500),
+    "qr apos 2s invertido continua");
+  // nitidez do centro: xadrez nitido >> borrado (gradiente suave)
+  byte[] xadrez=new byte[200*200],borrado=new byte[200*200];
+  for(int yy=0;yy<200;yy++)for(int xx=0;xx<200;xx++){
+    xadrez[yy*200+xx]=(byte)(((xx/4+yy/4)%2==0)?30:225);
+    borrado[yy*200+xx]=(byte)(110+xx/8+yy/8); }
+  double nitXadrez=Logica.nitidezCentro(xadrez,200,200,200);
+  double nitBorrado=Logica.nitidezCentro(borrado,200,200,200);
+  eq(true,nitXadrez>nitBorrado*10,"nitidez quadro nitido >> borrado");
+  eq(0.0,Logica.nitidezCentro(null,200,200,200),"nitidez sem quadro e 0");
+  eq(0.0,Logica.nitidezCentro(new byte[10],4,4,4),
+    "nitidez quadro pequeno demais e 0");
+  // segurar borrado: so muito abaixo da melhor recente e com teto
+  eq(true,Logica.segurarQuadroBorrado(10,100,0),
+    "segura quadro muito borrado");
+  eq(false,Logica.segurarQuadroBorrado(90,100,0),
+    "mao firme nao segura, decodifica na hora");
+  eq(false,Logica.segurarQuadroBorrado(10,100,400),
+    "teto de espera: decodifica o melhor que tiver");
+  eq(false,Logica.segurarQuadroBorrado(10,0,0),
+    "sem referencia recente nao segura");
   // cenoura da nota dez: 0,390kg, preco/kg 6,49, cheio 2,53 (Su:
   // nao veio valor) — total da nota manda, sem total calcula do kg
   eq(253L,Logica.subtotal(1,649,253L,true,390,0),"cenoura cheio da nota");

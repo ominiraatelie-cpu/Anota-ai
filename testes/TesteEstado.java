@@ -3067,6 +3067,54 @@ public class TesteEstado{ static int ok=0,falhas=0;
     vaz46.garantirOrganizacao();
     eq(true,vaz46.itens().optJSONObject(0).optBoolean("excluido"),"pendente livre vazado some");
     eq(7,Estado.temTotalEstoque(vaz46.estoque().optJSONObject(0)),"vazado estoque intacto");
+    // mesmo item, precos diferentes: linhas separadas (Su 18/12/2026)
+    String jsonDif="{\"atualizadoEm\":13000,\"itens\":[{\"id\":\"d1\",\"nome\":\"Maionese\",\"marca\":\"Heinz\",\"origem\":\"livre\",\"status\":\"peguei\",\"qtd\":3,\"precoCentavos\":699,\"precoGondolaCentavos\":699,\"atualizadoEm\":1000},{\"id\":\"d2\",\"nome\":\"Maionese\",\"marca\":\"Heinz\",\"origem\":\"livre\",\"status\":\"peguei\",\"qtd\":2,\"precoCentavos\":799,\"precoGondolaCentavos\":799,\"atualizadoEm\":5000},{\"id\":\"d3\",\"nome\":\"Maionese\",\"marca\":\"Heinz\",\"origem\":\"livre\",\"status\":\"peguei\",\"qtd\":1,\"precoCentavos\":699,\"atualizadoEm\":9000}],\"faltas\":[],\"estoque\":[],\"historico\":[]}";
+    Estado dif=Estado.deJson(jsonDif);
+    dif.garantirOrganizacao();
+    int difLinhas=0; long difTotal=0; int dif699=0,dif799=0;
+    for(int k=0;k<dif.itens().length();k++){
+      JSONObject i=dif.itens().optJSONObject(k);
+      if(i!=null&&!i.optBoolean("excluido")){difLinhas++;
+        difTotal+=Estado.subtotalItem(i);
+        if(Estado.precoPeguei(i)==699)dif699=i.optInt("qtd");
+        if(Estado.precoPeguei(i)==799)dif799=i.optInt("qtd");} }
+    eq(2,difLinhas,"precos diferentes duas linhas");
+    eq(4,dif699,"preco 699 soma so o dele");
+    eq(2,dif799,"preco 799 linha dele");
+    eq(4394L,difTotal,"precos diferentes total soma tudo");
+    eq(4394L,dif.totalCarrinho("livre"),"precos diferentes carrinho soma");
+    dif.garantirOrganizacao();
+    int difLinhas2=0;
+    for(int k=0;k<dif.itens().length();k++){
+      JSONObject i=dif.itens().optJSONObject(k);
+      if(i!=null&&!i.optBoolean("excluido"))difLinhas2++; }
+    eq(2,difLinhas2,"precos diferentes idempotente");
+    // excluir uma linha de preco nao mata a outra
+    JSONObject linha799=null;
+    for(int k=0;k<dif.itens().length();k++){
+      JSONObject i=dif.itens().optJSONObject(k);
+      if(i!=null&&!i.optBoolean("excluido")
+          &&Estado.precoPeguei(i)==799)linha799=i; }
+    dif.excluirDoCarrinho(linha799);
+    dif.garantirOrganizacao();
+    int difRestam=0; long difRestaTotal=0;
+    for(int k=0;k<dif.itens().length();k++){
+      JSONObject i=dif.itens().optJSONObject(k);
+      if(i!=null&&!i.optBoolean("excluido")){difRestam++;
+        difRestaTotal+=Estado.subtotalItem(i);} }
+    eq(1,difRestam,"excluir linha 799 resta a 699");
+    eq(2796L,difRestaTotal,"excluir linha 799 total so 699");
+    // Comprei na falta com preco diferente do ja peguei: linha nova
+    Estado difFalta=Estado.deJson("{\"atualizadoEm\":1000,\"itens\":[{\"id\":\"p1\",\"nome\":\"Maionese\",\"marca\":\"Heinz\",\"origem\":\"semanal\",\"status\":\"peguei\",\"qtd\":3,\"precoCentavos\":699,\"precoGondolaCentavos\":699,\"atualizadoEm\":1000}],\"faltas\":[{\"id\":\"f1\",\"nome\":\"Maionese\",\"marcaPreferida\":\"Heinz\",\"qtd\":2,\"atualizadoEm\":2000}],\"estoque\":[],\"historico\":[]}");
+    difFalta.comprarFalta(difFalta.faltas().optJSONObject(0),2,0,799,"un");
+    difFalta.garantirOrganizacao();
+    int difFaltaLinhas=0;
+    for(int k=0;k<difFalta.itens().length();k++){
+      JSONObject i=difFalta.itens().optJSONObject(k);
+      if(i!=null&&!i.optBoolean("excluido")
+          &&"peguei".equals(i.optString("status")))difFaltaLinhas++; }
+    eq(2,difFaltaLinhas,"comprei preco diferente linha separada");
+    eq(3695L,difFalta.totalCarrinho("falta"),"comprei precos diferentes total");
   }catch(Exception e){ eq("sem excecao",e.toString(),"auditoria excecao"); }
 
 System.out.println(ok+" passaram, "+falhas+" falharam"); if(falhas>0)System.exit(1);

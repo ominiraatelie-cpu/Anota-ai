@@ -946,12 +946,26 @@ def _nome_display_preferido(a, b):
     nb = tipo_produto(b.get("nome", ""), marca_do_item(b) or marca_preferida(b),
                       b.get("sabor", ""))["nome"] if isinstance(b, dict) else str(b)
     return nb if len(sem_acento(nb).split(" ")) > len(sem_acento(na).split(" ")) else na
+def _preco_peguei(i):
+    return (i.get("precoGondolaCentavos") or i.get("precoCentavos")
+            or 0) if i else 0
+def _precos_peguei_diferentes(a, b):
+    """Mesmo item peguei com precos de gondola diferentes: linhas
+    separadas, cada preco com sua quantidade (Su 18/12/2026).
+    Nao fundem, e a lapide de uma nao mata a outra."""
+    pa, pb = _preco_peguei(a), _preco_peguei(b)
+    return bool(a and b and a.get("status") == "peguei"
+                and b.get("status") == "peguei"
+                and not a.get("porPeso") and not b.get("porPeso")
+                and pa > 0 and pb > 0 and pa != pb)
 def _lapide_manda(lap, i):
     """Exclusao manual/compra arquivada manda na copia ativa mesmo
     com carimbo novo de organizacao; so readicao/peguei posterior
     explicito revive. Espelha Estado.lapideManda."""
     if not lap or not i or not lap.get("excluido") or i.get("excluido") \
             or not mesmo_produto(lap, i):
+        return False
+    if _precos_peguei_diferentes(lap, i):
         return False
     if lap.get("excluidaManual"):
         return (i.get("readicionadoEm", 0) or 0) <= \
@@ -1003,6 +1017,7 @@ def _dedup_lista_falta(e, chave, agora):
                  or (lap.get("atualizadoEm", 0) == i.get("atualizadoEm", 0)
                      and lap.get("excluidaManual")))
                 and mesmo_produto(lap, i)
+                and not _precos_peguei_diferentes(lap, i)
                 and (not lap.get("automatica") or lap.get("excluidaManual"))
                 for lap in lapides):
             i["excluido"] = True
@@ -1018,6 +1033,7 @@ def _dedup_lista_falta(e, chave, agora):
                                  == str(i.get("receitaNome", "")).lower())
         alvo = next((x for x in vistos
                      if (mesmo_produto(x, i) or _compativel_falta(x, i))
+                     and not _precos_peguei_diferentes(x, i)
                      and mesma_origem(x)), None)
         if alvo is None:
             vistos.append(i); continue
@@ -4053,7 +4069,7 @@ def zerar_tudo(e, reset_em=None):
     import copy as _copy
     reset_em = reset_em or int(time.time()*1000)
     novo = {"versao": 1, "atualizadoEm": reset_em, "resetEm": reset_em,
-            "limiteCentavos": 30000, "organizacaoVersao": 4,
+            "limiteCentavos": 30000, "organizacaoVersao": 5,
             "referencias": {}, "referenciasTamanho": {},
             "referenciasGondola": {}, "referenciasGondolaTamanho": {},
             "localCompra": "", "localCompraEm": reset_em,
@@ -4844,8 +4860,23 @@ def cmd_peguei(textos):
         t = tipo_produto(nome, marca)
         nome, sabor = t["nome"], t["sabor"]
         marca = marca or t["marca"]
+        preco_novo = preco or (round(total / max(1, qtd))
+                               if total else 0)
         item = next((i for i in e["itens"] if not i.get("excluido")
-                     and _mesmo_tipo_sabor(i, nome, sabor)), None)
+                     and _mesmo_tipo_sabor(i, nome, sabor)
+                     and not (i.get("status") == "peguei"
+                              and _preco_peguei(i) > 0
+                              and preco_novo > 0
+                              and _preco_peguei(i) != preco_novo)), None)
+        # so havia linha peguei de outro preco: nasce linha
+        # separada no mesmo contexto dela, sem tocar na outra
+        _origem_nova = None
+        if item is None:
+            _outra = next((i for i in e["itens"]
+                           if not i.get("excluido")
+                           and _mesmo_tipo_sabor(i, nome, sabor)), None)
+            if _outra is not None:
+                _origem_nova = _outra.get("origem")
         marca_compra = marca or (marca_preferida(item) if item else "")
         ref = referencia_gondola_anterior(e, nome, marca_compra, sabor)
         if item is None:
@@ -4855,8 +4886,11 @@ def cmd_peguei(textos):
                     "qtd": qtd, "unidade": "", "precoRefCentavos": ref,
                     "precoCentavos": 0, "totalCentavos": None, "porPeso": False,
                     "pesoGramas": 0, "precoKgCentavos": 0, "status": "pendente",
-                    "infiltrado": True, "excluido": False,
+                    "infiltrado": _origem_nova is None,
+                    "excluido": False,
                     "atualizadoEm": int(time.time()*1000)}
+            if _origem_nova:
+                item["origem"] = _origem_nova
             e["itens"].append(item)
         # peguei repetido soma (3+3+1=7); pendente define a qtd real
         if item.get("status") == "peguei":

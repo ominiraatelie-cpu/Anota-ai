@@ -1403,5 +1403,15 @@ public class TesteLogica{ static int ok=0,falhas=0;
     Logica.ordemEndpoints("ponte","ponte")),"atualizar sem duplicar caminho");
   eq("direto",String.join(",",
     Logica.ordemEndpoints("","direto")),"atualizar so direto se sem ponte");
+  // Listas nao abre (Su 18/12/2026): compra livre nao e tela de lista
+  eq("falta",Logica.destinoListas("livre"),"listas livre volta semanal");
+  eq("falta",Logica.destinoListas("carrinho"),"listas carrinho volta semanal");
+  eq("falta",Logica.destinoListas(null),"listas nulo volta semanal");
+  eq("falta",Logica.destinoListas("falta"),"listas semanal fica");
+  eq("lista",Logica.destinoListas("lista"),"listas mensal fica");
+  eq("receitas",Logica.destinoListas("receitas"),"listas receitas fica");
+  eq(true,Logica.precosPegueiDiferentes(699,799),"precos diferentes separa");
+  eq(false,Logica.precosPegueiDiferentes(699,699),"preco igual soma");
+  eq(false,Logica.precosPegueiDiferentes(0,799),"sem preco nao separa");
 System.out.println(ok+" passaram, "+falhas+" falharam"); if(falhas>0)System.exit(1);
  } }

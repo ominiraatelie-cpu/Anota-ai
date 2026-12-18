@@ -25,7 +25,7 @@ public final class Estado {
       JSONObject r=new JSONObject();
       r.put("versao",1); r.put("atualizadoEm",resetEm);
       r.put("resetEm",resetEm); r.put("limiteCentavos",30000);
-      r.put("organizacaoVersao",4);
+      r.put("organizacaoVersao",5);
       for(String chave:new String[]{"itens","faltas","estoque",
           "receitas","historico"}){
         JSONArray lapides=new JSONArray();
@@ -61,9 +61,9 @@ public final class Estado {
   /** Organizacao (dedup/auditoria/papel) ja aplicada neste estado:
       abertura pula a sequencia pesada (travamento v2.4). Estado que
       volta de servidor antigo sem o carimbo roda uma vez e recarimba. */
-  public boolean organizacaoAtual(){ return raiz.optInt("organizacaoVersao")>=4; }
+  public boolean organizacaoAtual(){ return raiz.optInt("organizacaoVersao")>=5; }
   public void marcarOrganizacaoAtual(){
-    try{ raiz.put("organizacaoVersao",4); }catch(Exception e){} }
+    try{ raiz.put("organizacaoVersao",5); }catch(Exception e){} }
   /** JSON com chaves ordenadas: comparar conteudo sem depender da
       ordem das chaves (ordem diferente nao e mudanca; sem isso a
       sincronizacao redesenhava e reenviava a cada abertura). */
@@ -628,7 +628,11 @@ public final class Estado {
       if(cand!=null&&!cand.optBoolean("excluido")&&itemSemanal(cand)
           &&Logica.mesmoProduto(cand.optString("nome",""),marcaDoItem(cand),
               tamanhoItem(cand)[3],"",nome,marca,tamanhoItem(f)[3],"")
-          &&Logica.semAcento(saborItem(cand)).equals(Logica.semAcento(sabor)))
+          &&Logica.semAcento(saborItem(cand)).equals(Logica.semAcento(sabor))
+          &&!("peguei".equals(cand.optString("status"))
+            &&precoGondolaCentavos>0&&peso==0
+            &&Logica.precosPegueiDiferentes(
+              precoPeguei(cand),precoGondolaCentavos)))
         item=cand; }
     boolean jaPeguei=item!=null
       &&"peguei".equals(item.optString("status"));
@@ -1121,9 +1125,24 @@ public final class Estado {
       so perde pra readicao explicita posterior (readicionadoEm);
       lapide de compra arquivada so perde pra peguei novo posterior
       (pegueiEm). Copia antiga sem esses carimbos nao ressuscita. */
+  /** Preco de gondola efetivo da linha peguei. */
+  public static long precoPeguei(JSONObject i){
+    if(i==null)return 0;
+    long g=i.optLong("precoGondolaCentavos");
+    return g>0?g:i.optLong("precoCentavos"); }
+  /** Linhas peguei do mesmo item com precos diferentes sao
+      linhas separadas: nao fundem, e a lapide de uma nao mata
+      a outra (excluir uma linha nao apaga a de outro preco). */
+  public static boolean precosPegueiDiferentes(JSONObject a,JSONObject b){
+    return a!=null&&b!=null
+      &&"peguei".equals(a.optString("status"))
+      &&"peguei".equals(b.optString("status"))
+      &&!a.optBoolean("porPeso")&&!b.optBoolean("porPeso")
+      &&Logica.precosPegueiDiferentes(precoPeguei(a),precoPeguei(b)); }
   static boolean lapideManda(JSONObject lap,JSONObject i){
     if(lap==null||i==null||!lap.optBoolean("excluido")
         ||i.optBoolean("excluido")||!mesmoProdutoLista(lap,i))return false;
+    if(precosPegueiDiferentes(lap,i))return false;
     if(lap.optBoolean("excluidaManual"))
       return i.optLong("readicionadoEm")<=lap.optLong("atualizadoEm");
     if(lap.optBoolean("excluidoPorCompra")
@@ -2011,6 +2030,7 @@ public final class Estado {
           for(int j=0;j<arr.length();j++){
             JSONObject lap=arr.optJSONObject(j);
             if(lap!=null&&lap.optBoolean("excluido")
+                &&!precosPegueiDiferentes(lap,i)
                 &&(lapideManda(lap,i)
                   ||((lap.optLong("atualizadoEm")>i.optLong("atualizadoEm")
                     ||(lap.optLong("atualizadoEm")==i.optLong("atualizadoEm")
@@ -2027,7 +2047,8 @@ public final class Estado {
           if(i==null||i.optBoolean("excluido"))continue;
           JSONObject alvo=null;
           for(JSONObject cand:alvos)
-            if(mesmoProdutoLista(cand,i)){ alvo=cand; break; }
+            if(mesmoProdutoLista(cand,i)
+                &&!precosPegueiDiferentes(cand,i)){ alvo=cand; break; }
           if(alvo==null){ alvos.add(i); continue; }
           // vencedor = copia mais nova; lapide em vencedor-1
           JSONObject fica=i.optLong("atualizadoEm")

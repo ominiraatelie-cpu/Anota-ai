@@ -7,6 +7,20 @@ public final class Logica {
       entregando /estado e /apk inteiros), direto workers.dev so
       reserva — direto truncou APK de 10 MB em ~4,8 MB e o botao
       Atualizar parecia morto (Su 18/12/2026). */
+  /** Destino do botao Listas: so Semanal/Mensal/Receitas sao
+      telas de lista. Compra livre ("livre") e contexto do
+      Carrinho, nunca ultima lista — guardar "livre" fazia o
+      toque em Listas cair numa tela sem as pilulas, com titulo
+      errado (Su 18/12/2026: "clicar em Listas nao abre"). */
+  public static String destinoListas(String ultimaLista){
+    if("falta".equals(ultimaLista)||"lista".equals(ultimaLista)
+        ||"receitas".equals(ultimaLista))return ultimaLista;
+    return "falta"; }
+  /** Mesmo item peguei com precos de gondola diferentes fica em
+      linhas separadas, cada preco com sua quantidade (Su
+      18/12/2026). Preco zero/ausente nao separa: sem inventar. */
+  public static boolean precosPegueiDiferentes(long a,long b){
+    return a>0&&b>0&&a!=b; }
   public static String[] ordemEndpoints(String endpoint,String direto){
     java.util.List<String> out=new java.util.ArrayList<>();
     if(endpoint!=null&&!endpoint.trim().isEmpty())out.add(endpoint.trim());

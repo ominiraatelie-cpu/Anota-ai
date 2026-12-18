@@ -6,6 +6,24 @@ em 18/12/2026) e a numeração fora de ordem são histórico, não o estado atua
 O estado atual está no [README](README.md).
 
 ## Versões
+- **v2.48 (18/12/2026)**: dois erros abertos da v2.47 corrigidos
+  (pedido da Su: "quero corrigir os erros desse app").
+  (1) Clicar em Listas nao abria: compra livre gravava
+  ultimaLista="livre", que nao e tela de lista — o toque caia numa
+  tela sem as pilulas Semanal/Mensal/Receitas e com titulo errado.
+  Agora Listas so abre Semanal/Mensal/Receitas (valor invalido
+  volta pra Semanal) e contexto livre nao grava mais ultimaLista.
+  (2) Mesmo item com valores diferentes: linhas peguei do mesmo
+  item com precos de gondola diferentes ficam separadas, cada
+  preco com sua quantidade, total soma tudo (3x6,99 + 2x7,99 +
+  1x6,99 = 4x6,99 e 2x7,99, total R$ 43,94). Mesmo preco continua
+  somando na mesma linha; preco zero nao separa nem inventa;
+  excluir uma linha de preco nao apaga a outra. Regra espelhada
+  no app, na CLI e no Worker (organizacaoVersao 5).
+  Testes: Logica 863, Estado 858, Worker 230, CLI 441, todos
+  passando; app inteiro compilou. Publicacao do APK/Worker
+  depende de keystore/config/vendor, que nao estao neste
+  workspace — veredito final e o teste da Su no Moto G52.
 - **v2.47 (18/12/2026)**: botao Atualizar nao funcionava. Causa:
   a v2.45 tentava baixar o APK primeiro pelo direto workers.dev,
   que truncou o arquivo (~4,8 de 10,1 MB no teste da maquina;

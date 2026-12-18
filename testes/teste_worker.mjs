@@ -817,6 +817,27 @@ eq(false, mesmoProduto({nome:"Sabonete",marca:"Ypê",sabor:"Frésia e Pêssego",
       status:"pendente",qtd:3,atualizadoEm:1000}]};
   eq(0,fundirEstadoServidor(vaz46,vaz46).itens
     .filter(i=>!i.excluido).length,"worker pendente livre vazado some");
+  // mesmo item, precos diferentes: linhas separadas, total soma
+  const dif={atualizadoEm:13000,faltas:[],estoque:[],historico:[],itens:[
+    {id:"d1",nome:"Maionese",marca:"Heinz",origem:"livre",status:"peguei",
+     qtd:3,precoCentavos:699,precoGondolaCentavos:699,atualizadoEm:1000},
+    {id:"d2",nome:"Maionese",marca:"Heinz",origem:"livre",status:"peguei",
+     qtd:2,precoCentavos:799,precoGondolaCentavos:799,atualizadoEm:5000},
+    {id:"d3",nome:"Maionese",marca:"Heinz",origem:"livre",status:"peguei",
+     qtd:1,precoCentavos:699,atualizadoEm:9000}]};
+  const difF=fundirEstadoServidor(dif,dif);
+  const difAtivas=difF.itens.filter(i=>!i.excluido);
+  eq(2,difAtivas.length,"worker precos diferentes duas linhas");
+  eq(4,difAtivas.find(i=>(i.precoGondolaCentavos||i.precoCentavos)===699)?.qtd,
+    "worker preco 699 soma so o dele");
+  eq(2,difAtivas.find(i=>(i.precoGondolaCentavos||i.precoCentavos)===799)?.qtd,
+    "worker preco 799 linha dele");
+  eq(4*699+2*799,difAtivas.reduce((t,i)=>t+i.qtd*
+    (i.precoGondolaCentavos||i.precoCentavos),0),
+    "worker precos diferentes total soma tudo");
+  const dif2=fundirEstadoServidor(difF,difF).itens.filter(i=>!i.excluido);
+  eq(2,dif2.length,"worker precos diferentes idempotente linhas");
+  eq(6,dif2.reduce((t,i)=>t+i.qtd,0),"worker precos diferentes idempotente qtd");
 }
 {
   // v2.47 atualizar: /apk e /versao com tamanho declarado e sem cache

@@ -1501,9 +1501,20 @@ export function carimboCompraServidor(r) {
   for (const it of r.itens || []) c = Math.max(c, it?.atualizadoEm || 0);
   return c;
 }
+// Mesmo item peguei com precos de gondola diferentes: linhas
+// separadas, cada preco com sua quantidade (Su 18/12/2026).
+// Nao fundem, e a lapide de uma nao mata a outra.
+const precoPegueiServidor = (i) =>
+  (i && (i.precoGondolaCentavos || i.precoCentavos)) || 0;
+const precosPegueiDiferentesServidor = (a, b) =>
+  !!a && !!b && a.status === "peguei" && b.status === "peguei"
+  && !a.porPeso && !b.porPeso
+  && precoPegueiServidor(a) > 0 && precoPegueiServidor(b) > 0
+  && precoPegueiServidor(a) !== precoPegueiServidor(b);
 function lapideMandaServidor(lap, i) {
   if (!lap || !i || !lap.excluido || i.excluido || !mesmoProduto(lap, i))
     return false;
+  if (precosPegueiDiferentesServidor(lap, i)) return false;
   if (lap.excluidaManual)
     return (i.readicionadoEm || 0) <= (lap.atualizadoEm || 0);
   if (lap.excluidoPorCompra && i.status === "peguei")
@@ -1633,6 +1644,7 @@ export function fundirEstadoServidor(guardado, novo) {
             && (tamanhosPorTipo.get(chaveFaltaSrv(i)) || new Set()).size > 1; };
         const idx = vencedores.findIndex((w) => (mesmoProduto(w, i)
             || compativelFalta(w, i))
+          && !precosPegueiDiferentesServidor(w, i)
           && !tamanhoAmbiguo(w)
           && mesmaOrigem(w)
           && !(w.excluido && w.automatica && !w.excluidaManual)

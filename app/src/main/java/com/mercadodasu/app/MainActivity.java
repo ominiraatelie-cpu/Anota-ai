@@ -771,7 +771,8 @@ public class MainActivity extends Activity {
       txNav.setSingleLine(true);
       txNav.setPadding(0,dp(3),0,0);
       itemNav.addView(icNav); itemNav.addView(txNav);
-      itemNav.setOnClickListener(v->{ String nova=destino==null?ultimaLista:destino;
+      itemNav.setOnClickListener(v->{ String nova=destino==null
+          ?Logica.destinoListas(ultimaLista):destino;
         if(!nova.equals(tela))pararMaosLivresAoTrocarTela(); tela=nova;
         desenhar(); });
       abasNav[k]=itemNav;
@@ -2198,7 +2199,8 @@ public class MainActivity extends Activity {
   }
   void terminarModoCompras(){
     String contexto=modoCompras?listaComprando:contextoCompraAtual();
-    listaComprando=contexto; tela="carrinho"; ultimaLista=contexto;
+    listaComprando=contexto; tela="carrinho";
+    if(!"livre".equals(contexto))ultimaLista=contexto;
     modoCompras=false; maosLivres=false; pararEscuta(); montarTela();
     long carrinho=estado.totalCarrinho(contexto), limite=estado.limite();
     long infiltrados=0, referencia=0; int riscados=0, faltantes=0;
@@ -2235,7 +2237,8 @@ public class MainActivity extends Activity {
           ?"Nada foi riscado ainda, então não vou arquivar compra de R$ 0,00 no histórico."
           :"Tem item riscado sem preço, então o carrinho está R$ 0,00. Não vou arquivar assim; volta e informa o preço de gôndola.")
         .setPositiveButton("Continuar comprando",(d,w)->{
-          listaComprando=contextoZero; ultimaLista=contextoZero;
+          listaComprando=contextoZero;
+          if(!"livre".equals(contextoZero))ultimaLista=contextoZero;
           tela="carrinho"; iniciarModoCompras(); })
         .setNegativeButton("Sair sem arquivar",(d,w)->{
           estadoAntesVoz=estado.paraJson();
@@ -2268,7 +2271,8 @@ public class MainActivity extends Activity {
       .setPositiveButton("📷 Ler QR do cupom",(d,w)->abrirLeitorQr())
       .setNeutralButton("Fechar manual",(d,w)->fecharCompra(contextoFinal))
       .setNegativeButton("Continuar comprando",(d,w)->{
-        listaComprando=contextoFinal; ultimaLista=contextoFinal;
+        listaComprando=contextoFinal;
+        if(!"livre".equals(contextoFinal))ultimaLista=contextoFinal;
         tela="carrinho"; iniciarModoCompras(); })
       .show();
   }
@@ -5801,7 +5805,8 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
       String foto64,String precosReferencia){
     String contexto=modoCompras||"carrinho".equals(tela)?listaComprando
       :("falta".equals(tela)?"falta":"lista");
-    if(!modoCompras){ tela="carrinho"; ultimaLista=contexto;
+    if(!modoCompras){ tela="carrinho";
+      if(!"livre".equals(contexto))ultimaLista=contexto;
       listaComprando=contexto; modoCompras=true; maosLivres=false;
       pararEscuta(); montarTela(); }
     estadoAntesVoz=estado.paraJson();
@@ -5821,7 +5826,10 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
             Estado.marcaDoItem(cand),Estado.tamanhoItem(cand)[3],"",
             nome,marca,Logica.tamanhoEmbalagem(tamanho)[3],"")
           &&Logica.semAcento(Estado.saborItem(cand))
-            .equals(Logica.semAcento(sabor)))item=cand; }
+            .equals(Logica.semAcento(sabor))
+          &&!("peguei".equals(cand.optString("status"))
+            &&Logica.precosPegueiDiferentes(
+              Estado.precoPeguei(cand),preco)))item=cand; }
     boolean novo=false;
     if(item==null){
       item=Estado.novoItem(nome,Logica.categoriaSugerida(nome),qtd,
@@ -8496,6 +8504,8 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
       long faltam=Logica.faltamLimite(c.total,estado.totalCarrinho("lista"));
       Toast.makeText(this,faltam>=0?("Limite agora é "+Logica.fmt(c.total)+" · faltam "+Logica.fmt(faltam))
         :("⚠ Passou "+Logica.fmt(-faltam)+" do novo limite"),Toast.LENGTH_LONG).show(); return; }
+    long precoVozNovo=c.precoUnit>0?c.precoUnit
+      :(c.total!=null&&c.qtd>0?Math.round((double)c.total/c.qtd):0);
     String contextoVoz=!c.destino.isEmpty()?c.destino
       :modoCompras?listaComprando
       :("PEGUEI".equals(c.tipo)&&c.compraExplicita
@@ -8512,8 +8522,19 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
           Estado.marcaDoItem(cand),Estado.tamanhoItem(cand)[3],"",
           c.nome,c.marca,"","")
           &&(c.sabor.isEmpty()||Logica.semAcento(Estado.saborItem(cand))
-            .equals(Logica.semAcento(c.sabor))))item=cand; }
-    if(item==null&&"lista".equals(contextoVoz))item=estado.acharPorNome(c.nome);
+            .equals(Logica.semAcento(c.sabor)))
+          &&!("PEGUEI".equals(c.tipo)&&!c.porPeso
+            &&"peguei".equals(cand.optString("status"))
+            &&Logica.precosPegueiDiferentes(
+              Estado.precoPeguei(cand),precoVozNovo)))item=cand; }
+    if(item==null&&"lista".equals(contextoVoz)){
+      JSONObject porNome=estado.acharPorNome(c.nome);
+      // acharPorNome pode devolver a linha peguei de outro preco:
+      // essa nao se toca, nasce linha separada
+      if(porNome!=null&&!("PEGUEI".equals(c.tipo)&&!c.porPeso
+          &&"peguei".equals(porNome.optString("status"))
+          &&Logica.precosPegueiDiferentes(
+            Estado.precoPeguei(porNome),precoVozNovo)))item=porNome; }
     if(item!=null&&Estado.itemSemanal(item)&&"lista".equals(contextoVoz)
         &&!"peguei".equals(item.optString("status")))item=null;
     // ja peguei em outro contexto (livre x semanal): soma na linha
@@ -8527,7 +8548,9 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
             Estado.marcaDoItem(cand),Estado.tamanhoItem(cand)[3],"",
             c.nome,c.marca,"","")
             &&(c.sabor.isEmpty()||Logica.semAcento(Estado.saborItem(cand))
-              .equals(Logica.semAcento(c.sabor))))item=cand; }
+              .equals(Logica.semAcento(c.sabor)))
+            &&!(!c.porPeso&&Logica.precosPegueiDiferentes(
+              Estado.precoPeguei(cand),precoVozNovo)))item=cand; }
     String marcaCompra=!c.marca.isEmpty()?c.marca
       :(item!=null&&"PEGUEI".equals(c.tipo)?Estado.marcaPreferida(item):"");
     long refAnterior=estado.referenciaGondolaAnterior(c.nome,marcaCompra);

@@ -1644,5 +1644,35 @@ _vaz46 = {"atualizadoEm": 1000, "faltas": [], "historico": [],
 cli._organizar_estado(_vaz46)
 eq(0, len([i for i in _vaz46["itens"] if not i.get("excluido")]),
    "cli pendente livre vazado some")
+# mesmo item, precos diferentes: linhas separadas, total soma
+_dif = {"atualizadoEm": 13000, "faltas": [], "estoque": [], "historico": [],
+        "itens": [
+            {"id": "d1", "nome": "Maionese", "marca": "Heinz",
+             "origem": "livre", "status": "peguei", "qtd": 3,
+             "precoCentavos": 699, "precoGondolaCentavos": 699,
+             "atualizadoEm": 1000},
+            {"id": "d2", "nome": "Maionese", "marca": "Heinz",
+             "origem": "livre", "status": "peguei", "qtd": 2,
+             "precoCentavos": 799, "precoGondolaCentavos": 799,
+             "atualizadoEm": 5000},
+            {"id": "d3", "nome": "Maionese", "marca": "Heinz",
+             "origem": "livre", "status": "peguei", "qtd": 1,
+             "precoCentavos": 699, "atualizadoEm": 9000}]}
+cli._organizar_estado(_dif)
+_dif_ativas = [i for i in _dif["itens"] if not i.get("excluido")]
+eq(2, len(_dif_ativas), "cli precos diferentes duas linhas")
+eq(4, [i["qtd"] for i in _dif_ativas
+       if (i.get("precoGondolaCentavos") or i.get("precoCentavos")) == 699][0],
+   "cli preco 699 soma so o dele")
+eq(2, [i["qtd"] for i in _dif_ativas
+       if (i.get("precoGondolaCentavos") or i.get("precoCentavos")) == 799][0],
+   "cli preco 799 linha dele")
+eq(4 * 699 + 2 * 799,
+   sum(i["qtd"] * (i.get("precoGondolaCentavos") or i["precoCentavos"])
+       for i in _dif_ativas),
+   "cli precos diferentes total soma tudo")
+cli._organizar_estado(_dif)
+eq(2, len([i for i in _dif["itens"] if not i.get("excluido")]),
+   "cli precos diferentes idempotente")
 
 print(f"{ok} passaram, {falhas} falharam"); sys.exit(1 if falhas else 0)

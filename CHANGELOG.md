@@ -6,6 +6,48 @@ em 18/12/2026) e a numeração fora de ordem são histórico, não o estado atua
 O estado atual está no [README](README.md).
 
 ## Versões
+- **v2.53 (18/12/2026)**: pacote dos Pacotes 2 e 3 aprovado nas
+  prévias ("pode fazer todas as telas") + regra do destino.
+  (1) Menu Opções enxuto abrindo de baixo: Compartilhar lista,
+  Copiar lista em texto (no lugar de "Exportar"), Catálogo de
+  itens, Local do mercado; uma casa por ação (QR no Histórico,
+  Etiqueta/Mãos livres no Carrinho, Limite no painel do
+  Carrinho); duplicatas fora dos demais menus sem remover função
+  (ordenar/tamanho/busca/pré-lista/infiltrado/jogar tudo moram em
+  Configurações contextual; "Guardar cópia do histórico" no lugar
+  de exportar). (2) Diálogo do item com hierarquia: tem/meta/
+  comprar uma vez, Comprei grande azul, Editar/Mover no meio,
+  duas exclusões juntas no fim em vermelho, campos rotulados,
+  rolagem quando não cabe. (3) Conferência do QR: um número
+  principal (total pago), subtotal/desconto numa linha, desconto
+  dito uma vez por item já abatido, Mensal/Extra inteira no topo,
+  Cancelar nota/Subir nota fixos embaixo lado a lado sem rolar;
+  dedupe, desconto discriminado nunca rateado, compra travada,
+  classificação e cancelar voltando ao Histórico preservados.
+  (4) Evolução de preço sem repetir: preço atual uma vez, resumo
+  numa frase, barrinhas por mês, cada compra numa linha só
+  (data, mercado, preço, variação); mesma marca+tamanho+
+  fragrância, pago×pago e gôndola×gôndola em blocos separados,
+  sem preço por litro/kg. (5) Linha de item Opção B: nome sempre
+  na mesma margem em Semanal/Mensal/Carrinho; lista branca com
+  quadradinho azul e selo "comprar X", sem marca/valor; carrinho
+  azul claro, check verde, item riscado com marca e valor.
+  (6) Confirmação de exclusão padrão ("Excluir X?" + frase do que
+  acontece, Cancelar à esquerda, Excluir vermelho nomeado à
+  direita) em lista/estoque/histórico; excluir do carrinho segue
+  direto com faixa Desfazer. Mais: um nome por tela, menus sem
+  botão enorme nem jargão, Comprei mesmo fluxo curto na Semanal
+  e na Mensal, emoji com padrão, margem lateral única e respiro
+  final menor, código morto óbvio removido (cartaoLocal,
+  linhaEstimativa, botaoPreLista, botaoCompartilharLista, barra
+  total do carrinho fora da aba e filtrarHistorico). Regra do
+  destino: a lista selecionada manda o destino do item falado
+  (Mensal aberta + "acabou..." entra na Mensal e zera o armário;
+  Semanal aberta entra na Semanal; destino explícito falado vence
+  a tela; Carrinho segue a aba; limite falado vale pra aba
+  aberta; "Anotado." sempre em falar item). Receitas intocada.
+  Testes: Logica 890, Estado 901, Worker 233, CLI 444, app
+  compilou. Aguardando publicação + teste no aparelho.
 - **v2.52 (18/12/2026)**: 3 itens anotados na conferência da Su
   (8/8 aprovados nas v2.49-v2.51). (1) Item da Semanal falado na
   compra livre sumia (caso mostarda): nascia origem "livre" e a

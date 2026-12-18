@@ -3210,5 +3210,28 @@ public class TesteEstado{ static int ok=0,falhas=0;
     eq(null,livrePura.acharFalta("Chocolate"),"livre sem falta nao cria lista");
   }catch(Exception e){ eq("sem excecao",e.toString(),"v2.52 excecao"); }
 
+  // v2.53: acabou com destino mensal zera sem criar falta;
+  // serie da gondola separada da serie paga
+  try{
+    Estado destMensal=Estado.listaBase();
+    destMensal.definirEstoque("Café",2,3);
+    destMensal.zerarEstoqueAcabou("Café");
+    eq(0,Estado.temTotalEstoque(destMensal.acharEstoque("Café")),
+      "acabou mensal zera estoque");
+    eq(null,destMensal.acharFalta("Café"),
+      "acabou mensal nao cria falta semanal");
+    Estado serieG=Estado.deJson("{\"atualizadoEm\":1000,\"itens\":[],\"faltas\":[],\"estoque\":[],\"historico\":["
+      +"{\"id\":\"g1\",\"data\":1765000000000,\"local\":\"Assaí\",\"tipo\":\"mensal\",\"totalCentavos\":1500,\"itens\":[{\"nome\":\"Café 500 g\",\"marca\":\"Caboclo\",\"qtd\":1,\"precoCentavos\":1500,\"precoGondolaCentavos\":1400,\"classe\":\"mensal\"}]},"
+      +"{\"id\":\"g2\",\"data\":1768000000000,\"local\":\"Extra\",\"tipo\":\"mensal\",\"totalCentavos\":1800,\"itens\":[{\"nome\":\"Café 500 g\",\"marca\":\"Caboclo\",\"qtd\":1,\"precoCentavos\":1800,\"precoGondolaCentavos\":1750,\"classe\":\"mensal\"}]}]}");
+    eq(2,serieG.seriePrecos("Café","Caboclo").size(),"serie paga 2 pontos");
+    eq(1800L,serieG.seriePrecos("Café","Caboclo").get(1).optLong("precoCentavos"),
+      "serie paga ultimo e o pago");
+    eq(2,serieG.seriePrecosGondola("Café","Caboclo").size(),
+      "serie gondola 2 pontos");
+    eq(1750L,serieG.seriePrecosGondola("Café","Caboclo").get(1).optLong("precoCentavos"),
+      "serie gondola ultimo e a gondola");
+    eq(1400L,serieG.seriePrecosGondola("Café","Caboclo").get(0).optLong("precoCentavos"),
+      "serie gondola primeiro e a gondola");
+  }catch(Exception e){ eq("sem excecao",e.toString(),"v2.53 excecao"); }
 System.out.println(ok+" passaram, "+falhas+" falharam"); if(falhas>0)System.exit(1);
  } }

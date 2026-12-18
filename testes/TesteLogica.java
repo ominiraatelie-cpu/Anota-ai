@@ -979,9 +979,8 @@ public class TesteLogica{ static int ok=0,falhas=0;
   eq("1.24",String.valueOf(Logica.escalaLetraPadrao(1.18f,true)),"letra maior escolhida preservada");
   eq("Média",Logica.rotuloLetra(Logica.LETRA_MEDIA),"rotulo letra media");
   eq("1.24",String.valueOf(Logica.proximaEscalaLetra(Logica.LETRA_MEDIA)),"letra media alterna maior");
-  eq("Nesta tela|Semanal",String.join("|",Logica.gruposMenuSeletor("falta")),"menu inicial agrupado");
-  eq("Nesta tela|Compras",String.join("|",Logica.gruposMenuSeletor("lista")),"menu mensal agrupado");
-  eq("Nesta tela",String.join("|",Logica.gruposMenuSeletor("estoque")),"menu estoque agrupado");
+  eq("Compartilhar lista|Copiar lista em texto|Catálogo de itens|Local do mercado",
+    String.join("|",Logica.acoesMenuLista()),"menu opcoes da lista 4 linhas");
   // previa aprovada v2.8: seletor so da tela + compartilhar familia
   eq("3000",String.valueOf(Logica.divisaoPorPessoa(9000,3)),"divisao evento 90 por 3");
   eq("3333",String.valueOf(Logica.divisaoPorPessoa(10000,3)),"divisao arredonda centavo");
@@ -1449,5 +1448,30 @@ public class TesteLogica{ static int ok=0,falhas=0;
   eq(true,Logica.precosPegueiDiferentes(699,799),"precos diferentes separa");
   eq(false,Logica.precosPegueiDiferentes(699,699),"preco igual soma");
   eq(false,Logica.precosPegueiDiferentes(0,799),"sem preco nao separa");
+  // v2.53 regra do destino (Su: "perfeito"): lista aberta manda
+  c=Logica.interpretarNaTela("acabou o papel higiênico","lista",false,"lista");
+  eq("ADICIONAR",c.tipo,"destino mensal aberta acabou tipo");
+  eq("lista",c.destino,"destino mensal aberta acabou entra mensal");
+  eq(true,c.acabouExplicito,"destino mensal acabou continua explicito");
+  c=Logica.interpretarNaTela("acabou o papel higiênico","falta",false,"falta");
+  eq("FALTA_CASA",c.tipo,"destino semanal aberta acabou tipo");
+  eq("falta",c.destino,"destino semanal aberta acabou entra semanal");
+  c=Logica.interpretarNaTela("anotar na lista semanal acabou o café","lista",false,"lista");
+  eq("FALTA_CASA",c.tipo,"destino explicito semanal vence mensal tipo");
+  eq("falta",c.destino,"destino explicito semanal vence mensal");
+  c=Logica.interpretarNaTela("anotar na lista mensal acabou o café","falta",false,"falta");
+  eq("ADICIONAR",c.tipo,"destino explicito mensal vence semanal tipo");
+  eq("lista",c.destino,"destino explicito mensal vence semanal");
+  c=Logica.interpretarNaTela("2 arroz","lista",false,"lista");
+  eq("lista",c.destino,"item falado na mensal entra mensal");
+  c=Logica.interpretarNaTela("acabou o café","carrinho",false,"lista");
+  eq("lista",c.destino,"carrinho aba mensal acabou entra mensal");
+  c=Logica.interpretarNaTela("acabou o café","carrinho",false,"falta");
+  eq("falta",c.destino,"carrinho aba semanal acabou entra semanal");
+  c=Logica.interpretarNaTela("café","carrinho",false,"livre");
+  eq("PEGUEI",c.tipo,"carrinho livre item falado e peguei");
+  eq("livre",c.destino,"carrinho livre destino livre");
+  c=Logica.interpretarNaTela("acabou o café","estoque",false,"falta");
+  eq("FALTA_CASA",c.tipo,"acabou no estoque continua falta casa");
 System.out.println(ok+" passaram, "+falhas+" falharam"); if(falhas>0)System.exit(1);
  } }

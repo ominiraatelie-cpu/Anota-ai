@@ -250,17 +250,13 @@ public final class Logica {
     if(escala<1.0f)return "Menor";
     if(escala>=1.16f)return "Maior";
     return "Média"; }
-  /** Grupos do menu seletor, separados por assunto (Su: o menu
-      "misturou coisa"). A tela inicial tem o grupo Semanal; compra
-      da Mensal e arquivo do Historico nao se misturam com ajustes. */
-  public static String[] gruposMenuSeletor(String tela){
-    // Previa aprovada 17/12/2026: o seletor e SO da tela. Voz/App
-    // moram em Configuracoes (engrenagem), sem misturar no menu.
-    if("falta".equals(tela))
-      return new String[]{"Nesta tela","Semanal"};
-    if("lista".equals(tela)||"historico".equals(tela))
-      return new String[]{"Nesta tela","Compras"};
-    return new String[]{"Nesta tela"}; }
+  /** Menu Opcoes da lista enxuto (previa aprovada pela Su em
+      18/12/2026, "pode fazer todas as telas"): 4 linhas, uma casa
+      por acao. QR mora no Historico, Etiqueta/Maos livres no
+      Carrinho e Limite no painel do Carrinho — nada duplicado. */
+  public static String[] acoesMenuLista(){
+    return new String[]{"Compartilhar lista","Copiar lista em texto",
+      "Catálogo de itens","Local do mercado"}; }
   /** Compartilhar com a familia (uso eventual, ex. evento): texto
       pronto pra WhatsApp/compartilhamento do Android. Nao promete
       tempo real. Divisao so entra com total e pessoas validos;
@@ -818,25 +814,43 @@ public final class Logica {
     long[] pr=extrairPreco(resto);
     if(pr!=null){ c.precoUnit=pr[0]; resto=resto.substring(0,(int)pr[1]).trim(); }
     aplicarMarca(c,resto); }
-  /** Voz com contexto da tela aberta: no Estoque, item falado sem "tenho"
-      e sem preco e levantamento do armario (nao vai pra lista mensal);
-      na Falta, item falado e falta em casa. Comando explicito manda. */
+  /** Voz com contexto da tela aberta. Regra do destino (Su
+      18/12/2026, "perfeito"): a lista selecionada manda o destino
+      do item falado — Mensal aberta + "acabou..." entra na Mensal,
+      Semanal aberta entra na Semanal. Destino explicito falado
+      ("anotar na lista semanal/mensal") vence a tela. Carrinho
+      segue a aba do carrinho (livre/semanal/mensal). No Estoque,
+      item falado sem "tenho" e sem preco e levantamento do
+      armario; "acabou" fora das listas continua falta em casa. */
   public static Comando interpretarNaTela(String frase,String tela){
     return interpretarNaTela(frase,tela,false,tela); }
   public static Comando interpretarNaTela(String frase,String tela,
       boolean modoCompras,String listaComprando){
     Comando c=interpretar(frase);
-    if(!c.destino.isEmpty()) return c;
+    if(!c.destino.isEmpty()) return c; // destino explicito vence a tela
+    String abaCarrinho=listaComprando==null||listaComprando.isEmpty()
+      ?"livre":listaComprando;
     if(modoCompras&&("PEGUEI".equals(c.tipo)||"ADICIONAR".equals(c.tipo))
         &&!c.nome.isEmpty()){
-      c.tipo="PEGUEI"; c.destino=listaComprando==null||listaComprando.isEmpty()
-        ?tela:listaComprando; return c; }
+      c.tipo="PEGUEI"; c.destino=abaCarrinho; return c; }
+    if("FALTA_CASA".equals(c.tipo)&&!c.nome.isEmpty()){
+      // "acabou/falta X": entra na lista que esta aberta
+      if("lista".equals(tela)
+          ||("carrinho".equals(tela)&&"lista".equals(abaCarrinho))){
+        c.tipo="ADICIONAR"; c.destino="lista"; return c; }
+      c.destino="falta"; return c; }
     if(!modoCompras&&"falta".equals(tela)&&"PEGUEI".equals(c.tipo)
         &&!c.compraExplicita&&!c.nome.isEmpty()){
       c.tipo="FALTA_CASA"; c.destino="falta"; return c; }
     if("ADICIONAR".equals(c.tipo)&&!c.nome.isEmpty()){
       if("estoque".equals(tela)) c.tipo="ESTOQUE";
-      else if("falta".equals(tela)){ c.tipo="FALTA_CASA"; c.destino="falta"; } }
+      else if("falta".equals(tela)){ c.tipo="FALTA_CASA"; c.destino="falta"; }
+      else if("lista".equals(tela)) c.destino="lista";
+      else if("carrinho".equals(tela)){
+        if("falta".equals(abaCarrinho)){
+          c.tipo="FALTA_CASA"; c.destino="falta"; }
+        else if("lista".equals(abaCarrinho)) c.destino="lista";
+        else { c.tipo="PEGUEI"; c.destino="livre"; } } }
     return c; }
   static String limparNome(String n){ return n.replaceAll("\\b(por|a|cada|no total|o quilo|reais|real|centavos)\\b.*$","")
       .replaceAll("[,]+$","").replaceAll("\\s+"," ").trim()

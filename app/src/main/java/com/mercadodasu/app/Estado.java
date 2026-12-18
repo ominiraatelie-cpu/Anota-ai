@@ -416,12 +416,17 @@ public final class Estado {
       Caminho proprio, separado de adicionarFalta (anotar falta
       planejando compra nao pode zerar o armario dela). */
   public JSONObject registrarAcabou(String nome,int qtd,String marca){
+    zerarEstoqueAcabou(nome);
+    return adicionarFalta(nome,qtd,marca); }
+  /** "Acabou" com destino na Mensal (regra do destino, Su
+      18/12/2026): zera o armario igual ao registrarAcabou, mas
+      quem anota e a lista mensal — sem criar falta na Semanal. */
+  public void zerarEstoqueAcabou(String nome){
     JSONObject est=acharEstoque(nome);
     if(est!=null&&temTotalEstoque(est)>0){
       suprimirFaltaAutomatica=true;
       try{ definirEstoque(nome,0,-1); }
-      finally{ suprimirFaltaAutomatica=false; } }
-    return adicionarFalta(nome,qtd,marca); }
+      finally{ suprimirFaltaAutomatica=false; } } }
   /** Regra da Su (15+16/12/2026): META e pra lista de mercado
       (completar ate a meta); MINIMO e o alerta de acabando — chegou
       no minimo (ou zerou), vai AUTOMATICO pra Falta em casa, sem
@@ -3288,6 +3293,14 @@ public final class Estado {
   /** Serie mes a mes do item NESTA marca ("" = sem marca registrada):
       [{mes,precoCentavos,data,local,marca}] ordenada. */
   public List<JSONObject> seriePrecos(String nome,String marca){
+    return seriePrecosTipo(nome,marca,false); }
+  /** Serie da GONDOLA (preco da prateleira ditado/etiquetado),
+      separada da serie paga: gondola compara com gondola, pago
+      com pago, nunca mistura (regra central do app). */
+  public List<JSONObject> seriePrecosGondola(String nome,String marca){
+    return seriePrecosTipo(nome,marca,true); }
+  List<JSONObject> seriePrecosTipo(String nome,String marca,
+      boolean gondola){
     TreeMap<String,JSONObject> porMes=new TreeMap<>();
     String alvo=Logica.semAcento(nomeDoTipo(nome,marca));
     String saborAlvo=Logica.saborProduto(nome,marca);
@@ -3309,7 +3322,8 @@ public final class Estado {
         if(!Logica.semAcento(saborIt).equals(Logica.semAcento(saborAlvo))
             &&(alvo.equals("suco em po")||!saborAlvo.isEmpty()))continue;
         if(!Logica.semAcento(marcaExibicao(it)).equals(marcaAlvo))continue;
-        long preco=precoPagoUnit(it); if(preco<=0)continue;
+        long preco=gondola?it.optLong("precoGondolaCentavos")
+          :precoPagoUnit(it); if(preco<=0)continue;
         cal.setTimeInMillis(r.optLong("data"));
         String mes=String.format(Locale.ROOT,"%04d-%02d",
           cal.get(Calendar.YEAR),cal.get(Calendar.MONTH)+1);
@@ -3327,7 +3341,7 @@ public final class Estado {
             ponto.put("origem",it.optString("origem",""));
             ponto.put("precoCheioCentavos",precoDoItemHistorico(it));
             ponto.put("precoGondolaCentavos",it.optLong("precoGondolaCentavos"));
-            ponto.put("descontoCentavos",descontoItem(it));
+            ponto.put("descontoCentavos",gondola?0:descontoItem(it));
             String[] tam=tamanhoItem(it);
             ponto.put("tamanho",Logica.tamanhoConhecido(tam)
               &&!"emb".equals(tam[0])?tam[2]:"");

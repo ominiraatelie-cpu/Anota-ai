@@ -7,7 +7,7 @@ A ideia central: o preço da **gôndola** (ditado no mercado ou lido da
 etiqueta) fica separado do preço da **nota**. Se no caixa pagou a mais, o app
 avisa item a item, pra voltar e reclamar.
 
-Versão do código: **v2.52** (versionCode 129). Cor: azul céu.
+Versão do código: **v2.53** (versionCode 130). Cor: azul céu.
 Histórico completo das versões: [CHANGELOG.md](CHANGELOG.md).
 
 ## Princípios
@@ -31,7 +31,13 @@ Histórico completo das versões: [CHANGELOG.md](CHANGELOG.md).
   e previsão da nota ao terminar. Mesmo item com preços diferentes fica em
   linhas separadas, cada preço com sua quantidade.
 - **Voz:** falar item e modo mãos livres; entende quantidade, marca, sabor,
-  preço e destino, em ordem livre. Resposta falada curta: “Anotado.”
+  preço e destino, em ordem livre. A lista aberta manda o destino do item
+  falado (Mensal aberta entra na Mensal, Semanal na Semanal; destino falado
+  vence a tela). Resposta falada curta: “Anotado.”
+- **Menus enxutos:** o menu Opções da lista abre de baixo com quatro ações —
+  Compartilhar lista, Copiar lista em texto, Catálogo de itens e Local do
+  mercado. Cada ação mora num lugar só: QR no Histórico, Etiqueta e Mãos
+  livres no Carrinho, Limite no painel do Carrinho.
 - **Etiqueta de gôndola por foto:** leitura no aparelho; etiqueta de
   atacadista com 3 preços (atacado, clube, varejo) escolhidos por toque.
 - **Estoque do armário:** meta, mínimo, marca/sabor/fragrância dentro do tipo,

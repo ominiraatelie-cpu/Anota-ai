@@ -8685,9 +8685,12 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
     Vibrator vib=(Vibrator)getSystemService(VIBRATOR_SERVICE);
     if(vib!=null)vib.vibrate(VibrationEffect.createOneShot(80,VibrationEffect.DEFAULT_AMPLITUDE));
     mudou();
-    if(prefs.getBoolean("tts",false)&&tts!=null)
-      tts.speak("Anotado.",
-        TextToSpeech.QUEUE_FLUSH,null,"anotado");
+    if(prefs.getBoolean("tts",false)&&tts!=null){
+      // Aquece a saida de audio com silencio curto antes de falar:
+      // sem isso o inicio de "Anotado." saia comido ("tado") no
+      // Moto G52, logo apos o reconhecedor liberar o microfone.
+      tts.playSilentUtterance(300,TextToSpeech.QUEUE_FLUSH,"aquecer");
+      tts.speak("Anotado.",TextToSpeech.QUEUE_ADD,null,"anotado"); }
   }
 
   // ---------- atualizacao direta pelo app (UM toque so) ----------

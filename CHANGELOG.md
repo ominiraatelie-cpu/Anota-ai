@@ -6,6 +6,12 @@ em 18/12/2026) e a numeração fora de ordem são histórico, não o estado atua
 O estado atual está no [README](README.md).
 
 ## Versões
+- **v2.50 (18/12/2026)**: correção pontual da resposta falada —
+  no Moto G52 o "Anotado." saía cortado ("tado"), com o início
+  comido logo após o reconhecedor liberar o microfone. Agora o
+  app toca 300 ms de silêncio (`playSilentUtterance`) pra aquecer
+  a saída de áudio antes de falar "Anotado." (texto inalterado).
+  Nada mais mudou; Receitas intocada.
 - **v2.49 (18/12/2026)**: pacote aprovado pela Su nas prévias
   (Listas Semanal/Mensal, Carrinho, Estoque, Histórico e
   Comparativo aprovados um a um; Receitas intocada).

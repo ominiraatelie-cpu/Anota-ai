@@ -149,7 +149,7 @@ public class TesteLogica{ static int ok=0,falhas=0;
   c=Logica.interpretar("Muse, meta do molho é 10");
   eq("META",c.tipo,"meta tipo"); eq(10,c.qtd,"meta qtd");
   c=Logica.interpretar("meta de creme de leite 6"); eq("META",c.tipo,"meta de tipo"); eq(6,c.qtd,"meta de qtd");
-  c=Logica.interpretar("acabou o leite do Heitor"); eq("FALTA_CASA",c.tipo,"falta leite heitor");
+  c=Logica.interpretar("acabou o leite do Rafa"); eq("FALTA_CASA",c.tipo,"falta leite rafa");
   c=Logica.interpretar("meu limite agora é 400"); eq("LIMITE",c.tipo,"limite 400 tipo"); eq(40000L,c.total,"limite 400 valor");
   c=Logica.interpretar("nao tem detergente"); eq("FALTANTE",c.tipo,"nao tem detergente");
   c=Logica.interpretar("3 pacotes de cafe por 15 cada");
@@ -183,7 +183,7 @@ public class TesteLogica{ static int ok=0,falhas=0;
   eq("Sazón nordeste",Logica.nomePadrao("Sazón nordeste"),"padrao sazon mantem");
   eq("Tang limão",Logica.nomePadrao("tang limão"),"padrao marca tang");
   eq("Suco de guaraná",Logica.nomePadrao("suco de guaraná"),"padrao suco guarana");
-  eq("Bolacha do Heitor",Logica.nomePadrao("bolacha do Heitor"),"padrao nome proprio meio");
+  eq("Bolacha do Rafa",Logica.nomePadrao("bolacha do Rafa"),"padrao nome proprio meio");
   eq("Café",Logica.nomePadrao("  café  "),"padrao espacos");
   eq("",Logica.nomePadrao(""),"padrao vazio");
   // desempenho ao toque (v1.48): cache de nome/marca/nota nao pode

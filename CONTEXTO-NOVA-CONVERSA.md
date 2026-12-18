@@ -166,6 +166,73 @@
 - Item rastreado `goal_d908f202ef7a`, workspace `workspace/goals/mercado-da-su-apk-de-lista-de-compras`. Cron da conferência do armário dia 30 (ver Estoque).
 - Sincronização: fusão app/CLI/Worker/PC espelhada, com lápides anti-ressurreição. Lições caras: lápide de reset vence compra QR antiga; compra re-arquivada pós-reset com carimbo novo revive; lápide manual vence cópia ativa em empate de carimbo; readicionar vence lápide mesmo no mesmo milissegundo; dedupe deixa o vencedor mais novo com lápide 1 ms atrás para não matar o vencedor na fusão seguinte; **mexeu durante a sincronização, refunde com o estado atual** (exclusão feita durante GET/PUT não pode ser sobrescrita pela cópia velha — foi a causa do vídeo da v2.41). PUT devolve o estado fundido e app/PC/CLI adotam a resposta. Nunca declarar zerado/excluído/salvo sem conferir depois da sincronização no estado real.
 
+
+### Detalhes técnicos (movidos do README em 18/12/2026; README virou só resumo do app)
+
+App Android nativo em Java, sem Gradle e sem PWA; WebView só na consulta completa da SEFAZ.
+
+```
+Celular (Android, Java)  <—— HTTPS + Bearer token ——>  Worker (Cloudflare)  <—>  KV
+        │                                                   │
+        └ estado salvo no aparelho                          ├ /estado /versao /apk
+                                                            ├ /qr  /produto /receita
+CLI (Python) ——————— mesma API ——————————————————————————————┘
+```
+
+| Pasta | Conteúdo |
+|---|---|
+| `app/src/main/` | App Android: `MainActivity`, `Estado` (modelo e fusão), `Logica` (voz, parsers), `QrActivity`, `ConsultaActivity`, `OcrChave`, receiver do aviso dia 30 |
+| `backend/worker.js` | Worker do Cloudflare (API, fusão do estado, parser da NFC-e) |
+| `backend/cli.py` | CLI (opera o mesmo estado) |
+| `backend/DecodificarQr.java` | Apoio para decodificar QR |
+| `site/index.html` | Página de instalação (ainda não publicada) |
+| `testes/` | Suítes de teste (Java, Worker, CLI) e fixture de NFC-e |
+| `build.sh` | Gera o APK assinado |
+
+**Sincronização:** o estado inteiro (listas, faltas, estoque, histórico, receitas) é um JSON no KV. O app envia no máximo a cada 2,5 s de quietude. O Worker **funde** o que chega com o que está guardado (por id, o carimbo `atualizadoEm` mais novo vence; exclusões viram lápides para não ressuscitar) e devolve o estado fundido. Um PUT igual ao guardado não gasta escrita no KV (`semAlteracao`; **não remover**). Limitações conhecidas: o carimbo vem do relógio do aparelho, e a fusão é leitura-e-escrita sem atomicidade em um KV eventualmente consistente (ver Pendências).
+
+**API do Worker** — todas as rotas exigem `Authorization: Bearer <TOKEN>`:
+
+| Rota | Função |
+|---|---|
+| `GET/PUT /estado` | Estado (PUT valida JSON objeto, máx. 3 MB, recusa `resetEm` no futuro) |
+| `GET/PUT /versao` | Manifesto `{versionCode, versionName}` |
+| `GET/PUT /apk` | APK da versão atual |
+| `POST /qr` | Consulta a NFC-e na SEFAZ-SP; devolve só o hash da chave, nunca a chave nem o CPF |
+| `GET /produto?ean=` | Produto por código de barras |
+| `GET /receita?q=` | Receita online |
+
+**Build:** JDK 17 em `~/jdk17` e Android SDK em `~/android-sdk` (build-tools 34.0.0, plataforma `android-34`). Pasta `vendor/` com `zxing-core-3.5.3.jar` e o Tesseract (`classes.jar`, `assets/`, `lib/arm64-v8a/*.so`) — **não vai para o Git**. `backend/.config.json` com `{"endpoint": "...", "token": "..."}` fora do Git; sem ele o app é gerado em modo local/offline. Keystore `anota-ai-claude.keystore` fora do Git, senha na variável de ambiente `KS_PASS`.
+
+```bash
+export KS_PASS='...'      # senha da keystore (nunca no repositório)
+./build.sh                # gera anota-ai-claude.apk assinado
+python3 backend/cli.py publicar anota-ai-claude.apk <versionCode> <versionName>
+```
+
+Para o botão **Atualizar** enxergar uma versão nova, o `versionCode` do `build.sh` precisa ser maior que o instalado. **Guarde cópia da keystore fora da máquina**: sem ela, uma atualização não instala por cima. O Worker é implantado no Cloudflare com o KV `MERCADO_KV` e o segredo `TOKEN` (`wrangler.toml` local, fora do Git).
+
+**CLI:** `backend/cli.py` lista, adiciona e remove itens, controla faltas, limite e local, consulta histórico, preços, comparativo e estoque, confere e arquiva cupons por QR, gerencia receitas e publica o APK. Veja o cabeçalho do arquivo para a lista completa. Sem `.config.json`, opera em `backend/estado-local.json`.
+
+**Testes:**
+
+```bash
+node testes/teste_worker.mjs                 # Worker (parser NFC-e, fusão, rotas)
+cd testes && python3 teste_cli.py            # CLI
+# Java (Logica e Estado não dependem de Android; org.json é um stub em testes/):
+javac -encoding UTF-8 -d /tmp/t \
+  app/src/main/java/com/mercadodasu/app/Logica.java \
+  app/src/main/java/com/mercadodasu/app/Estado.java \
+  testes/org/json/*.java testes/TesteLogica.java testes/TesteEstado.java
+java -cp /tmp/t TesteLogica && java -cp /tmp/t TesteEstado
+```
+
+Rolagem, fonte, emoji, câmera, microfone e toque só se provam no celular (Moto G52). Nenhuma versão é considerada pronta antes de a Su testar.
+
+**Segurança:** nunca vão para o Git, para o chat ou para arquivos compartilhados: a keystore e sua senha, `backend/.config.json`, o token do Worker, `wrangler.toml`, APKs, `vendor/`, backups de estado, e chave de nota fiscal ou CPF. O `.gitignore` cobre os principais; confira antes de cada commit. O token está embutido no APK, então trocá-lo exige um APK novo (faça a transição com o Worker aceitando o token antigo e o novo por um tempo).
+
+**Pendências técnicas** (além da seção 7): limpar `ConsultaActivity.resultadoHtml` (DANFE/CPF) depois do uso; `MainActivity.java` e `Estado.java` são arquivos muito grandes e a regra de produto é espelhada em Java, Python e JS (compartilhar casos de teste); revisão de 18/12/2026 em [REVISAO-2026-12-18.md](REVISAO-2026-12-18.md).
+
 ## 5. Dados reais confirmados (reler via CLI antes de citar quantidade atual)
 
 - **Reset de 17/12/2026:** ela mandou “ZERA O ESTOQUE TODO!” e depois “zera o app todo, vou subir as duas notas do assai (nov/dez) e refazemos”, após o açúcar aparecer zerado sem ela ter acabado com ele. Backup completo antes; listas/estoque/faltas/receitas/histórico/comparativo zerados com anti-ressurreição. A primeira tentativa ressuscitou o histórico na sincronização (“vc ta falhando!”) e foi corrigida; ela mesma subiu as duas notas pelo app. **Dados pré-reset não são estado atual** (compra-base de 13/12, Extras do Ulisses de 12/12 e 15/12, dezembro de R$ 408,52, estoque antigo de 34 itens — tudo ficou para trás no reset).

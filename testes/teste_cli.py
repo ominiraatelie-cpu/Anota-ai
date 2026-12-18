@@ -190,7 +190,7 @@ eq(("Atum sólido", "Robinson Crusoe"),
 eq("Atum", cli.nome_padrao("atum"), "cli padrao atum")
 eq("Óleo composto", cli.nome_padrao("oleo composto"), "cli padrao oleo")
 eq("Tang limão", cli.nome_padrao("tang limão"), "cli padrao marca")
-eq("Bolacha do Heitor", cli.nome_padrao("bolacha do Heitor"), "cli padrao nome proprio")
+eq("Bolacha do Rafa", cli.nome_padrao("bolacha do Rafa"), "cli padrao nome proprio")
 e8 = {"itens": [], "estoque": [], "faltas": [], "historico": [
   {"id": "h1", "data": agora, "itens": [
     {"nome": "atum", "categoria": "Mercearia", "qtd": 1, "infiltrado": False}]}],

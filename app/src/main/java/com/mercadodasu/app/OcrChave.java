@@ -42,6 +42,49 @@ final class OcrChave{
     }catch(Throwable e){ return ""; }
      finally{ try{ if(api!=null)api.recycle(); }catch(Throwable e){} }
   }
+  /** OCR so da etiqueta: AUTO pra leitura normal e SPARSE pra
+      etiqueta de atacadista em colunas (atacado/clube/varejo),
+      onde o AUTO as vezes devolve so uma coluna. Nao mexe no
+      OCR do cupom/chave. */
+  static String lerTextoEtiqueta(Context ctx,Bitmap foto,
+      boolean esparso){
+    TessBaseAPI api=abrirEtiqueta(ctx);
+    try{ return lerEtiqueta(api,foto,esparso); }
+    finally{ fecharEtiqueta(api); } }
+  /** Sessao de OCR da etiqueta: abrir/init do Tesseract a cada
+      passada pesava (video Su v2.28: 33s ate a conferencia).
+      Uma sessao pras passadas da mesma etiqueta. */
+  static TessBaseAPI abrirEtiqueta(Context ctx){ return abrir(ctx); }
+  static String lerEtiqueta(TessBaseAPI api,Bitmap foto,
+      boolean esparso){
+    if(api==null||foto==null)return "";
+    try{
+      api.setPageSegMode(esparso
+        ?TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT
+        :TessBaseAPI.PageSegMode.PSM_AUTO);
+      api.setImage(prepararEtiqueta(foto));
+      String texto=api.getUTF8Text();
+      return texto==null?"":texto;
+    }catch(Throwable e){ return ""; } }
+  static void fecharEtiqueta(TessBaseAPI api){
+    try{ if(api!=null)api.recycle(); }catch(Throwable e){} }
+  /** Etiqueta nao precisa de 1600 de largura: teto 1280 e
+      coluna pequena sobe so ate 800 — OCR bem mais rapido no
+      G52 sem perder os precos grandes da etiqueta. */
+  static Bitmap prepararEtiqueta(Bitmap foto){
+    int w=foto.getWidth(),h=foto.getHeight();
+    double escala=w>1280?1280.0/w:(w<800?800.0/w:1.0);
+    Bitmap b=escala==1.0?foto:Bitmap.createScaledBitmap(foto,
+      Math.max(1,(int)(w*escala)),Math.max(1,(int)(h*escala)),true);
+    Bitmap cinza=Bitmap.createBitmap(b.getWidth(),b.getHeight(),
+      Bitmap.Config.ARGB_8888);
+    Canvas cv=new Canvas(cinza);
+    ColorMatrix cm=new ColorMatrix();
+    cm.setSaturation(0);
+    Paint p=new Paint();
+    p.setColorFilter(new ColorMatrixColorFilter(cm));
+    cv.drawBitmap(b,0,0,p);
+    return cinza; }
   static String lerChave(Context ctx,Bitmap foto){
     if(foto==null)return "";
     TessBaseAPI api=null;

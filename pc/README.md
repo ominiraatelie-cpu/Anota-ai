@@ -1,4 +1,4 @@
-# Anota Aí, Muse — versão de PC
+# Anota Aí — versão de PC
 
 `pc.html` é o modelo (sem acesso embutido). O arquivo final da Su é gerado
 substituindo `__ENDPOINT__` e `__TOKEN__` pelos valores de

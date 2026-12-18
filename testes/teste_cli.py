@@ -88,7 +88,10 @@ nota = {"ok": True, "local": "Assaí", "emitente": "SENDAS", "data": agora,
                    "totalCentavos": 1490, "porPeso": False, "pesoGramas": 0, "codigo": "9"}]}
 reg = cli.arquivar_nota(e2, nota)
 eq(1490, reg["infiltradosCentavos"], "cli qr infiltrado")
-eq(["Arroz"], [i["nome"] for i in e2["itens"]], "cli qr fechar mantem faltante")
+eq(["Arroz"], [i["nome"] for i in e2["itens"] if not i.get("excluido")],
+   "cli qr fechar mantem faltante")
+eq(True, any(i["nome"] == "Feijão" and i.get("excluido")
+             for i in e2["itens"]), "cli qr casado vira lapide")
 eq(None, cli.arquivar_nota(e2, nota), "cli qr dedupe hash")
 eq(1, len(e2["historico"]), "cli qr historico 1")
 # oscilacao mes a mes: dez cenoura 3,00 -> jan 2,00
@@ -135,8 +138,12 @@ r = cli.baixar_estoque(e5, "Molho de tomate", "", 1)
 eq(1, r["baixado"], "cli baixa sem marca baixado")
 eq("Predilecta", r["marca_baixada"], "cli baixa maior variante")
 eq(9, r["total_depois"], "cli baixa total depois")
+# marca dita filtra: so baixa dela, nao completa da outra
 r = cli.baixar_estoque(e5, "Molho de tomate", "Quero", 99)
-eq(9, r["baixado"], "cli baixa nunca abaixo de zero")
+eq(2, r["baixado"], "cli baixa marca nao espalha")
+eq(7, r["total_depois"], "cli baixa marca nao toca outra")
+r = cli.baixar_estoque(e5, "Molho de tomate", "", 99)
+eq(7, r["baixado"], "cli baixa nunca abaixo de zero")
 eq(0, r["total_depois"], "cli baixa zerou")
 eq(None, cli.baixar_estoque(e5, "Inexistente", "", 1), "cli baixa fora null")
 cli.definir_estoque(e5, "Café", tem=5, meta=1)
@@ -559,6 +566,16 @@ cli._proteger_completar(e_diag, remoto_diag)
 eq(2, len(e_diag["diagnosticos"]),
    "cli gravar nao apaga diagnostico novo do servidor")
 cli.ler, cli.gravar = _ler, _gravar
+# foto de etiqueta no backend isolado: fusao nao apaga guardada
+e_et = {"itens": [], "historico": [], "fotosEtiqueta": []}
+remoto_et = {"itens": [], "historico": [], "fotosEtiqueta": [
+    {"id": "e1", "data": agora, "atualizadoEm": agora,
+     "jpegBase64": "Zm90bw==", "nome": "Amaciante",
+     "precoGondolaCentavos": 2399}]}
+cli._proteger_completar(e_et, remoto_et)
+eq(1, len(e_et["fotosEtiqueta"]), "cli foto etiqueta nao some na fusao")
+eq([], cli.zerar_tudo(e_et, agora + 1000)["fotosEtiqueta"],
+   "cli reset limpa fotos etiqueta")
 # estoque agrupado por marca (exemplo so em teste, nunca no estado real)
 e_arm = {"itens": [], "estoque": [], "faltas": [], "referencias": {},
          "historico": [{"id": "h1", "data": agora, "local": "Mercado", "itens": [
@@ -1328,4 +1345,236 @@ e = {"historico": [
      "tamanhoEmbalagem":"85 g","classe":"mensal"}]}]}
 eq(len(cli.comparativo_ultimas_mensais(e)["itens"]), 1,
    "cli comparativo mesma fragrancia, diferente fora")
+_antes_reset={"itens":[{"id":"i1","nome":"Arroz","excluido":False}],
+ "faltas":[{"id":"f1","nome":"Cenoura","excluido":False}],
+ "estoque":[{"id":"e1","nome":"Açúcar refinado","tem":3,"excluido":False,
+   "variantes":[{"marca":"Assaí Chef","tem":3,"excluido":False}]}],
+ "receitas":[{"id":"r1","nome":"Bife","excluido":False}],
+ "historico":[{"id":"h1","origem":"qr","qrConfirmado":True,"excluido":False}],
+ "referencias":{"cafe":1889},"limiteCentavos":99900}
+_zerado=cli.zerar_tudo(_antes_reset,9999999999999)
+eq(all(x["excluido"] for k in ("itens","faltas","estoque","receitas","historico")
+       for x in _zerado[k]),True,"cli reset tudo lapide")
+eq(_zerado["referencias"],{},"cli reset referencias vazias")
+eq(_zerado["limiteCentavos"],30000,"cli reset limite padrao")
+_e_old=dict(_antes_reset); cli._proteger_completar(_e_old,_zerado)
+eq(_e_old.get("resetEm"),9999999999999,"cli reset remoto vence antigo")
+_e_new=dict(_zerado); cli._proteger_completar(_e_new,_antes_reset)
+eq(_e_new.get("resetEm"),9999999999999,"cli reset local nao ressuscita")
+import copy as _cp
+_e_same=_cp.deepcopy(_zerado); cli._proteger_completar(_e_same,_cp.deepcopy(_zerado))
+eq(_e_same["historico"][0]["excluido"],True,"cli reset mesmo reset QR nao ressuscita")
+_cen={"nome":"Cenoura","qtd":1,"porPeso":True,"pesoGramas":390,
+ "precoCentavos":649,"totalCentavos":253,"descontoCentavos":59}
+eq(cli.subtotal(_cen),253,"cli cenoura cheio nao zera")
+eq(cli.pago_item(_cen),194,"cli cenoura pagou 1,94")
+eq("pagou R$ 1,94" in cli.linha_desconto_item(_cen),True,"cli cenoura linha desconto")
+_engolida={"resetEm":1000,"historico":[{"id":"qr-nov","origem":"qr",
+ "qrConfirmado":True,"excluido":True,"resetEm":1000,"atualizadoEm":1000,
+ "totalCentavos":29518,"itens":[{"nome":"Cafe","atualizadoEm":2000}]}]}
+cli._organizar_estado(_engolida)
+eq(_engolida["historico"][0]["excluido"],False,
+   "cli recupera novembro engolida pela lapide")
+_antiga={"resetEm":1000,"historico":[{"id":"qr-nov","origem":"qr",
+ "qrConfirmado":True,"excluido":True,"resetEm":1000,"atualizadoEm":1000,
+ "itens":[{"nome":"Cafe","atualizadoEm":500}]}]}
+cli._organizar_estado(_antiga)
+eq(_antiga["historico"][0]["excluido"],True,
+   "cli lapide antiga nao ressuscita")
+_exc={"estoque":[{"nome":"Café","tem":0,"meta":1,"minimo":0,
+ "variantes":[{"marca":"Caboclo","tem":0}]}],
+ "faltas":[{"id":"lap","nome":"Café","excluido":True,"automatica":False,
+ "excluidaManual":True,"assinaturaEstoque":"0|0|1|0","atualizadoEm":2000}]}
+eq(cli.sincronizar_falta_automatica(_exc,_exc["estoque"][0]),0,
+   "cli excluir cafe automatica nao renasce")
+eq(len([f for f in _exc["faltas"] if not f.get("excluido")]),0,
+   "cli cafe segue fora da falta")
+_leite={"itens":[],"estoque":[],"faltas":[
+ {"id":"a","nome":"Leite","qtd":2,"automatica":True,"origem":"estoque","atualizadoEm":1000},
+ {"id":"b","nome":"Leite","qtd":1,"automatica":False,"tamanhoEmbalagem":"1 L","atualizadoEm":2000}]}
+cli._dedup_lista_falta(_leite,"faltas",3000)
+_ativas=[f for f in _leite["faltas"] if not f.get("excluido")]
+eq(len(_ativas),1,"cli leite duplicado uma linha")
+eq(_ativas[0]["qtd"],3,"cli leite soma 1+2")
+_cen={"itens":[],"estoque":[],"faltas":[
+ {"id":"velha","nome":"Cenoura","qtd":1,"excluido":True,"excluidaManual":True,"atualizadoEm":1000},
+ {"id":"nova","nome":"Cenoura","qtd":1,"tamanhoEmbalagem":"1 kg","atualizadoEm":2000}]}
+cli._dedup_lista_falta(_cen,"faltas",3000)
+eq(len([f for f in _cen["faltas"] if not f.get("excluido")]),1,
+   "cli lapide dedupe nao mata item novo")
+cli._dedup_lista_falta(_cen,"faltas",4000)
+eq(len([f for f in _cen["faltas"] if not f.get("excluido")]),1,
+   "cli fusao seguinte mantem contador")
+
+# ===== auditoria 17/12/2026 =====
+# empate fusao: lapide vence item/falta/estoque
+_emp_local = {"itens": [{"id": "i1", "nome": "Arroz", "atualizadoEm": 1000}],
+              "faltas": [{"id": "f1", "nome": "Café", "atualizadoEm": 1000}],
+              "estoque": [{"id": "e1", "nome": "Café", "tem": 2,
+                           "atualizadoEm": 1000,
+                           "variantes": [{"marca": "Caboclo", "tem": 2,
+                                          "atualizadoEm": 1000}]}],
+              "historico": []}
+_emp_remoto = {"itens": [{"id": "i1", "nome": "Arroz", "excluido": True,
+                          "atualizadoEm": 1000}],
+               "faltas": [{"id": "f1", "nome": "Café", "excluido": True,
+                           "atualizadoEm": 1000}],
+               "estoque": [{"id": "e1", "nome": "Café", "tem": 0,
+                            "excluido": True, "atualizadoEm": 1000,
+                            "variantes": [{"marca": "Caboclo", "tem": 0,
+                                           "excluido": True,
+                                           "atualizadoEm": 1000}]}],
+               "historico": []}
+cli._proteger_completar(_emp_local, _emp_remoto)
+eq(True, _emp_local["itens"][0].get("excluido"), "cli empate lapide vence item")
+eq(True, _emp_local["faltas"][0].get("excluido"), "cli empate lapide vence falta")
+eq(True, _emp_local["estoque"][0].get("excluido"), "cli empate lapide vence estoque")
+# escalares por carimbo
+_esc = {"itens": [], "faltas": [], "estoque": [], "historico": [],
+        "limiteCentavos": 30000, "limiteAtualizadoEm": 1000,
+        "localCompra": "Outro", "localCompraEm": 1000, "atualizadoEm": 3000}
+cli._proteger_completar(_esc, {"itens": [], "faltas": [], "estoque": [],
+    "historico": [], "limiteCentavos": 50000, "limiteAtualizadoEm": 2000,
+    "localCompra": "Assaí", "localCompraEm": 2000, "atualizadoEm": 2000})
+eq(50000, _esc["limiteCentavos"], "cli fusao limite novo nao volta")
+eq("Assaí", _esc["localCompra"], "cli fusao local novo nao volta")
+# PUT devolve fundido: adota
+_adota = {"itens": []}
+eq(True, cli.adotar_resposta_put(_adota, {"ok": True, "estado": {"itens": [1]}}),
+   "cli adota estado do put")
+eq([1], _adota["itens"], "cli estado adotado")
+eq(False, cli.adotar_resposta_put(_adota, {"ok": True}),
+   "cli put antigo sem estado nao adota")
+# excluir lista/falta copias compativeis manual tamanho unico
+_exc_l = {"itens": [
+    {"id": "a", "nome": "Leite", "tamanhoEmbalagem": "1 L"},
+    {"id": "b", "nome": "Leite"},
+    {"id": "c", "nome": "Leite", "tamanhoEmbalagem": "500 ml"},
+    {"id": "d", "nome": "Leite", "tamanhoEmbalagem": "1 L",
+     "origem": "semanal", "status": "peguei"}]}
+cli.excluir_copias_compativeis(_exc_l["itens"], _exc_l["itens"][0])
+eq(True, _exc_l["itens"][0].get("excluidaManual"), "cli excluir lista manual")
+eq(False, bool(_exc_l["itens"][1].get("excluido")),
+   "cli excluir sem tamanho ambiguo fica")
+eq(False, bool(_exc_l["itens"][2].get("excluido")),
+   "cli excluir outro tamanho fica")
+eq(False, bool(_exc_l["itens"][3].get("excluido")),
+   "cli excluir semanal nao mistura")
+_exc_uni = {"itens": [{"id": "a", "nome": "Leite", "tamanhoEmbalagem": "1 L"},
+                      {"id": "b", "nome": "Leite"}]}
+cli.excluir_copias_compativeis(_exc_uni["itens"], _exc_uni["itens"][0])
+eq(True, _exc_uni["itens"][1].get("excluido"),
+   "cli excluir copia sem tamanho unico")
+_exc_f = {"faltas": [
+    {"id": "a", "nome": "Suco em pó", "sabor": "uva",
+     "tamanhoEmbalagem": "25 g"},
+    {"id": "b", "nome": "Suco em pó", "sabor": "uva"},
+    {"id": "c", "nome": "Suco em pó", "sabor": "limão"}]}
+cli.excluir_falta_manual(_exc_f, "Suco em pó uva 25 g")
+eq(True, _exc_f["faltas"][1].get("excluido"),
+   "cli excluir falta copia sem tamanho")
+eq(True, _exc_f["faltas"][1].get("excluidaManual"),
+   "cli excluir falta manual marca")
+eq(False, bool(_exc_f["faltas"][2].get("excluido")),
+   "cli excluir falta outro sabor fica")
+# falta automatica nao renasce com peguei; sem peguei cria
+_peg = {"itens": [{"id": "s1", "nome": "Café", "origem": "semanal",
+                   "status": "peguei", "qtd": 1}],
+        "faltas": [], "estoque": [], "historico": []}
+cli.definir_estoque(_peg, "Café", tem=0, meta=2)
+eq(0, len([f for f in _peg["faltas"] if not f.get("excluido")]),
+   "cli falta automatica nao renasce com peguei")
+_peg["itens"][0]["status"] = "pendente"
+cli.reconciliar_faltas_estoque(_peg)
+eq(1, len([f for f in _peg["faltas"] if not f.get("excluido")
+           and f.get("automatica")]),
+   "cli falta automatica volta sem peguei")
+# baixa filtra sabor/fragrancia/marca
+_bx = {"itens": [], "faltas": [], "historico": [], "estoque": [
+    {"nome": "Suco em pó", "tem": 10, "meta": 10, "variantes": [
+        {"marca": "Tang", "sabor": "uva", "tem": 5},
+        {"marca": "Tang", "sabor": "limão", "tem": 5}]}]}
+_rbx = cli.baixar_estoque(_bx, "Suco em pó", "Tang", 99, sabor="uva")
+eq(5, _rbx["baixado"], "cli baixa sabor so da variante")
+eq(5, _rbx["total_depois"], "cli baixa sabor nao toca outro")
+# desconto nao passa total
+_desc = {"historico": [{"id": "c1", "local": "Mercado",
+                        "subtotalCentavos": 1000, "descontoCentavos": 0,
+                        "totalCentavos": 1000, "itens": []}]}
+eq(False, cli.editar_compra_manual(_desc, "c1", local="Outro", desconto=1001),
+   "cli desconto maior recusa")
+eq("Mercado", _desc["historico"][0]["local"], "cli desconto maior nao muta")
+eq(True, cli.editar_compra_manual(_desc, "c1", desconto=1000),
+   "cli desconto igual total aceita")
+eq(0, _desc["historico"][0]["totalCentavos"], "cli desconto igual total zero")
+# Comprei soma qtd ja existente no armario (CLI repoe direto)
+_comp = {"itens": [], "historico": [], "estoque": [],
+         "faltas": [{"id": "f1", "nome": "Café", "qtd": 2}]}
+cli.definir_estoque(_comp, "Café", tem=1, meta=4)
+cli.comprar_falta(_comp, "Café", unidades=2)
+eq(3, cli.tem_total_estoque(cli.achar_estoque(_comp, "Café")),
+   "cli comprei soma qtd")
+# QR preserva peguei outro contexto/lapides; papel unidade nota
+_qr = {"itens": [
+        {"id": "m1", "nome": "Arroz", "categoria": "Mercearia", "status": "pendente", "qtd": 1},
+        {"id": "s1", "nome": "Queijo ralado", "categoria": "Frios", "origem": "semanal",
+         "status": "peguei", "qtd": 3, "precoCentavos": 399,
+         "flagCarrinho": True},
+        {"id": "lap", "nome": "Feijão", "excluido": True,
+         "atualizadoEm": 1000}],
+       "faltas": [], "historico": [], "referencias": {},
+       "estoque": [{"nome": "Papel higiênico", "tem": 0, "meta": 12,
+                    "unidadeEstoque": "rolos", "unidadesPorPacote": 12,
+                    "variantes": [{"marca": "Neve", "tem": 0}]}]}
+_nota_qr = {"ok": True, "local": "Mercado", "emitente": "X", "data": agora,
+            "chaveHash": "hashaudcli1", "subtotalCentavos": 3000,
+            "descontoCentavos": 0, "totalCentavos": 3000, "itens": [
+                {"nome": "ARROZ 5KG", "qtd": 1, "precoCentavos": 2000,
+                 "totalCentavos": 2000, "porPeso": False, "pesoGramas": 0,
+                 "codigo": "1", "unidade": "UN"},
+                {"nome": "PAPEL HIGIENICO NEVE 12 ROLOS", "qtd": 12,
+                 "precoCentavos": 83, "totalCentavos": 1000,
+                 "porPeso": False, "pesoGramas": 0, "codigo": "2",
+                 "unidade": "UN"}]}
+cli.arquivar_nota(_qr, _nota_qr)
+_qj = next(i for i in _qr["itens"] if i["nome"] == "Queijo ralado")
+eq("peguei", _qj["status"], "cli qr nao destroi peguei outro contexto")
+eq(399, _qj["precoCentavos"], "cli qr peguei preco intacto")
+eq(True, any(i["id"] == "lap" and i.get("excluido") for i in _qr["itens"]),
+   "cli qr lapide fica")
+eq(True, any(i["id"] == "m1" and i.get("excluido") for i in _qr["itens"]),
+   "cli qr casado vira lapide")
+eq(12, cli.tem_total_estoque(cli.achar_estoque(_qr, "Papel higiênico")),
+   "cli papel unidade nota nao multiplica")
+eq("pacote", cli.unidade_nota_papel("PT"), "cli papel PT pacote")
+eq("unidade", cli.unidade_nota_papel("UN"), "cli papel UN unidade")
+# previsto respeita flag (+peguei)
+_prev = {"itens": [
+    {"id": "a", "nome": "Arroz", "status": "pendente", "qtd": 1,
+     "precoRefCentavos": 2000, "flagCarrinho": True},
+    {"id": "b", "nome": "Feijão", "status": "pendente", "qtd": 1,
+     "precoRefCentavos": 1000},
+    {"id": "c", "nome": "Café", "status": "peguei", "qtd": 1,
+     "precoCentavos": 1500, "totalCentavos": 1500}],
+    "estoque": [], "faltas": []}
+eq(3500, cli.total_previsto(_prev), "cli previsto so flag e peguei")
+# dedupe base: vencedor mais novo, lapide vencedor-1
+_base_dup = {"itens": [
+    {"id": "velha", "nome": "Arroz", "categoria": "Mercearia", "qtd": 1,
+     "precoRefCentavos": 2129, "precoCentavos": 0, "totalCentavos": 2129,
+     "status": "pendente", "excluido": False, "atualizadoEm": 1000},
+    {"id": "nova", "nome": "Arroz", "categoria": "Mercearia", "qtd": 1,
+     "precoRefCentavos": 2129, "precoCentavos": 0, "totalCentavos": 2129,
+     "status": "pendente", "excluido": False, "atualizadoEm": 2000}],
+    "faltas": [], "estoque": []}
+# so roda a parte de grupos se a assinatura for da base; senao o
+# dedup lista/falta garante vencedor mais novo do mesmo jeito
+cli.deduplicar(_base_dup)
+_ativas_base = [i for i in _base_dup["itens"] if not i.get("excluido")]
+eq(1, len(_ativas_base), "cli dedupe uma copia ativa")
+eq("nova", _ativas_base[0]["id"], "cli dedupe mais novo vencedor")
+_lap_base = [i for i in _base_dup["itens"] if i.get("excluido")]
+eq(True, all(i["atualizadoEm"] < _ativas_base[0]["atualizadoEm"]
+             for i in _lap_base), "cli dedupe lapide vencedor-1")
+
 print(f"{ok} passaram, {falhas} falharam"); sys.exit(1 if falhas else 0)

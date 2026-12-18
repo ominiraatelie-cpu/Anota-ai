@@ -1,4 +1,4 @@
-// Worker ISOLADO do Anota Ai, Muse (Cloudflare). Nao compartilha nada com
+// Worker ISOLADO do Anota Aí (Cloudflare). Nao compartilha nada com
 // outros sistemas da Su.
 // Rotas (Authorization: Bearer <TOKEN do app>):
 //   GET/PUT /estado  -> estado JSON (lista, falta em casa, historico, limite)
@@ -8,6 +8,7 @@
 //   GET/PUT /pc      -> modelo HTML do PC (com __ENDPOINT__/__TOKEN__;
 //                       o arquivo da Su injeta o acesso dele ao baixar)
 //   GET /produto?ean= -> nome/marca/tamanho por codigo de barras
+//   GET /receita?q=   -> receita online (schema.org) c/ fonte do site
 //                       (Open Food/Beauty/Products Facts, cache KV)
 //   GET /pc/<chave>  -> PC hospedado (Su, 16/12/2026: "era isso que eu
 //                       queria"): link secreto derivado do TOKEN, pagina
@@ -69,8 +70,16 @@ function localSugerido(emitente) {
 }
 
 // ---------- MARCA (oscilacao so faz sentido por item+marca) ----------
+const cacheSemAcento = new Map();
 function semAcento(s) {
-  return (s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const chave = String(s || "");
+  let v = cacheSemAcento.get(chave);
+  if (v === undefined) {
+    v = chave.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    if (cacheSemAcento.size > 4000) cacheSemAcento.clear();
+    cacheSemAcento.set(chave, v);
+  }
+  return v;
 }
 const MARCAS = {
   "assai chef": "Assaí Chef",
@@ -756,7 +765,19 @@ function fragranciaProduto(nome, marca) {
   while (resto.length && ["e","de"].includes(resto[resto.length-1])) resto.pop();
   return resto.length ? fragranciaExibicao(resto.join(" ")) : "";
 }
+const cacheTipoProduto = new Map();
 export function tipoProduto(nome, marca, sabor, tamanho) {
+  const chaveCache = [nome || "", marca || "", sabor || "",
+    tamanho || ""].join("\u0001");
+  let achado = cacheTipoProduto.get(chaveCache);
+  if (!achado) {
+    achado = tipoProdutoSemCache(nome, marca, sabor, tamanho);
+    if (cacheTipoProduto.size > 2000) cacheTipoProduto.clear();
+    cacheTipoProduto.set(chaveCache, achado);
+  }
+  return achado;
+}
+function tipoProdutoSemCache(nome, marca, sabor, tamanho) {
   marca = marca || ""; sabor = sabor || ""; tamanho = tamanho || "";
   const bruto = String(nome || "").replace(/\s+/g, " ").trim();
   const display = bruto ? bruto.split(" ") : [];
@@ -1116,12 +1137,171 @@ function comCors(resp) {
   return r;
 }
 
+
+// ---------- receita online (Su 17/12/2026) ----------
+// Busca o prato, le o schema.org/Recipe (JSON-LD) da pagina da fonte
+// e devolve ingredientes + preparo COM o site de origem. Nada e
+// inventado: sem JSON-LD de receita, responde nao achei. Sem cache
+// no KV (economia de escrita); so memoria do isolate.
+const cacheReceita = new Map();
+function textoLimpoReceita(s) {
+  return decodificarEntidades(String(s || "")
+    .replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+}
+export function receitaDoJsonLd(html, urlFonte) {
+  const blocos = [...String(html || "").matchAll(
+    /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)];
+  for (const b of blocos) {
+    let dados; try { dados = JSON.parse(b[1].trim()); } catch (e) { continue; }
+    const fila = Array.isArray(dados) ? [...dados] : [dados];
+    while (fila.length) {
+      const d = fila.shift();
+      if (!d || typeof d !== "object") continue;
+      if (Array.isArray(d["@graph"])) fila.push(...d["@graph"]);
+      const tipos = [].concat(d["@type"] || []);
+      if (!tipos.some((t) => /recipe/i.test(String(t)))) continue;
+      const ings = [].concat(d.recipeIngredient || d.ingredients || [])
+        .map(textoLimpoReceita).filter(Boolean);
+      if (!ings.length) continue;
+      const passos = [];
+      const andar = (x) => {
+        if (!x) return;
+        if (typeof x === "string") { const t = textoLimpoReceita(x); if (t) passos.push(t); }
+        else if (Array.isArray(x)) x.forEach(andar);
+        else if (typeof x === "object") {
+          if (x.text) andar(x.text);
+          if (x.itemListElement) andar(x.itemListElement);
+        }
+      };
+      andar(d.recipeInstructions);
+      let fonte = "";
+      try { fonte = new URL(urlFonte).hostname.replace(/^www\./, ""); } catch (e) {}
+      return { nome: textoLimpoReceita(d.name), ingredientes: ings,
+        preparo: passos.join("\n"), fonte, url: urlFonte };
+    }
+  }
+  return null;
+}
+// Busca igual Google (Su 17/12/2026): "bolo de fuba Panelinha"
+// -> {prato, dominio, nome}. Sem site conhecido, dominio vazio.
+export function siteReceita(busca) {
+  const t = String(busca || "").trim().replace(/\s+/g, " ");
+  const sem = t.toLowerCase().normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+  const sites = [
+    ["panelinha", "panelinha.com.br", "Panelinha"],
+    ["tudo gostoso", "tudogostoso.com.br", "TudoGostoso"],
+    ["tudogostoso", "tudogostoso.com.br", "TudoGostoso"],
+    ["mais gostoso", "maisgostoso.com.br", "Mais Gostoso"],
+    ["maisgostoso", "maisgostoso.com.br", "Mais Gostoso"],
+    ["receiteria", "receiteria.com.br", "Receiteria"],
+    ["cybercook", "cybercook.com.br", "CyberCook"],
+    ["guia da cozinha", "guiadacozinha.com.br", "Guia da Cozinha"],
+    ["receitas nestle", "receitasnestle.com.br", "Receitas Nestlé"],
+    ["nestle", "receitasnestle.com.br", "Receitas Nestlé"],
+    ["gshow", "receitas.globo.com", "Receitas Globo"],
+    ["receitas globo", "receitas.globo.com", "Receitas Globo"]];
+  for (const [chave, dominio, nome] of sites) {
+    const pos = sem.lastIndexOf(chave);
+    if (pos > 0) {
+      const prato = t.slice(0, pos).trim()
+        .replace(/\s+(do|da|de|no|na)$/i, "").trim();
+      if (prato) return { prato, dominio, nome };
+    }
+    if (pos === 0 && sem.length > chave.length) {
+      const prato = t.slice(chave.length).trim();
+      if (prato) return { prato, dominio, nome };
+    }
+  }
+  return { prato: t, dominio: "", nome: "" };
+}
+export function linkDoDominio(url, dominio) {
+  if (!dominio) return true;
+  try { const host = new URL(url).hostname.toLowerCase();
+    const d = String(dominio).toLowerCase();
+    return host === d || host.endsWith("." + d);
+  } catch (e) { return false; }
+}
+async function consultarReceita(url) {
+  const q = (url.searchParams.get("q") || "").trim().slice(0, 80);
+  if (!q) return new Response(JSON.stringify({ erro: "me diz o prato" }),
+    { status: 400, headers: { "Content-Type": "application/json" } });
+  const site = siteReceita(q);
+  const chave = q.toLowerCase();
+  if (cacheReceita.has(chave))
+    return new Response(JSON.stringify(cacheReceita.get(chave)),
+      { headers: { "Content-Type": "application/json" } });
+  const cab = { "User-Agent": "Mozilla/5.0 (Linux; Android 14) AnotaAi",
+    "Accept-Language": "pt-BR,pt;q=0.9" };
+  let links = [];
+  const limpar = (u) => /^https:\/\//.test(u)
+    && !/duckduckgo\.|bing\.|microsoft\.|youtube\.|instagram\.|facebook\.|pinterest\.|google\./.test(u);
+  // site pedido e exigencia: Panelinha so panelinha.com.br, sem
+  // cair no TudoGostoso (print da Su: receita errada que ela conhece)
+  const motores = (!site.dominio || site.dominio === "tudogostoso.com.br")
+    ? ["https://www.tudogostoso.com.br/busca?q=",
+       "https://html.duckduckgo.com/html/?q=",
+       "https://www.bing.com/search?q="]
+    : ["https://html.duckduckgo.com/html/?q=",
+       "https://www.bing.com/search?q="];
+  for (const motor of motores) {
+    if (links.length >= 5) break;
+    try {
+      const busca = await fetch(motor
+        + encodeURIComponent(motor.includes("tudogostoso")
+          ? site.prato
+          : (site.dominio ? "site:" + site.dominio + " " : "")
+            + "receita " + site.prato + " ingredientes"),
+        { headers: cab, signal: AbortSignal.timeout(8000) });
+      const htmlBusca = await busca.text();
+      const achados = [
+        ...[...htmlBusca.matchAll(/uddg=([^&"']+)/g)]
+          .map((m) => { try { return decodeURIComponent(m[1]); }
+            catch (e) { return ""; } }),
+        ...[...htmlBusca.matchAll(/href="(https:\/\/[^"]+)"/g)]
+          .map((m) => m[1].replace(/&amp;/g, "&")),
+      ].filter(limpar);
+      links = [...new Set([...links, ...achados])]
+        .filter((l) => linkDoDominio(l, site.dominio));
+      links = links.slice(0, 6);
+    } catch (e) {}
+  }
+  for (const link of links) {
+    try {
+      const r = await fetch(link, { headers: cab,
+        signal: AbortSignal.timeout(8000) });
+      if (!r.ok) continue;
+      const rec = receitaDoJsonLd(await r.text(), link);
+      if (rec && rec.ingredientes.length >= 2) {
+        if (site.nome && linkDoDominio(link, site.dominio))
+          rec.fonte = site.nome + " · " + site.dominio;
+        if (cacheReceita.size > 40) cacheReceita.clear();
+        cacheReceita.set(chave, rec);
+        return new Response(JSON.stringify(rec),
+          { headers: { "Content-Type": "application/json" } });
+      }
+    } catch (e) {}
+  }
+  return new Response(JSON.stringify(
+    { erro: site.nome
+        ? "Não achei essa receita na " + site.nome
+          + " — não vou trocar a fonte"
+        : "não achei receita com ingredientes desse prato — confere o nome ou anota na mão" }),
+    { status: 404, headers: { "Content-Type": "application/json" } });
+}
+
 export default {
   async fetch(req, env) {
     // versao de PC (arquivo local da Su) sincroniza direto daqui;
     // o acesso continua exigindo o token do app em todas as rotas
     if (req.method === "OPTIONS") return comCors(new Response(null, { status: 204 }));
-    return comCors(await tratar(req, env));
+    try { return comCors(await tratar(req, env)); }
+    catch (e) {
+      // nunca 500 seco: app mostra o motivo e tenta de novo
+      return comCors(new Response(JSON.stringify(
+        { erro: "servidor tropecou: " + String(e && e.message || e).slice(0, 160) }),
+        { status: 500, headers: { "Content-Type": "application/json" } }));
+    }
   }
 };
 
@@ -1316,10 +1496,47 @@ function metaMinimoGrupoServidor(membros) {
   return {meta: 0, minimo: undefined, recipiente,
     metaAtualizadoEm: undefined, metaDerivada: false};
 }
+export function carimboCompraServidor(r) {
+  if (!r) return 0;
+  let c = Math.max(r.atualizadoEm || 0, r.arquivadoEm || 0);
+  for (const it of r.itens || []) c = Math.max(c, it?.atualizadoEm || 0);
+  return c;
+}
 export function fundirEstadoServidor(guardado, novo) {
   if (!guardado || typeof guardado !== "object") return novo;
   if (!novo || typeof novo !== "object") return guardado;
-  const out = { ...guardado, ...novo };
+  const resetGuardado = guardado.resetEm || 0;
+  const resetNovo = novo.resetEm || 0;
+  if (resetGuardado !== resetNovo)
+    return JSON.parse(JSON.stringify(
+      resetNovo > resetGuardado ? novo : guardado));
+  // escalares por carimbo proprio: copia antiga nao sobrescreve
+  // limite/local novos; desconhecido vale o estado mais novo
+  const baseEscalar = (novo.atualizadoEm || 0)
+      >= (guardado.atualizadoEm || 0) ? novo : guardado;
+  const outraEscalar = baseEscalar === novo ? guardado : novo;
+  const out = { ...outraEscalar, ...baseEscalar };
+  const carimboEscalar = (d, campo) =>
+    d[campo] || d.atualizadoEm || 0;
+  const donoLimite = carimboEscalar(novo, "limiteAtualizadoEm")
+      >= carimboEscalar(guardado, "limiteAtualizadoEm")
+    ? novo : guardado;
+  if (donoLimite.limiteCentavos !== undefined)
+    out.limiteCentavos = donoLimite.limiteCentavos;
+  out.limiteAtualizadoEm = Math.max(
+    carimboEscalar(novo, "limiteAtualizadoEm"),
+    carimboEscalar(guardado, "limiteAtualizadoEm"));
+  const donoLocal = carimboEscalar(novo, "localCompraEm")
+      >= carimboEscalar(guardado, "localCompraEm") ? novo : guardado;
+  if (donoLocal.localCompra !== undefined)
+    out.localCompra = donoLocal.localCompra;
+  out.localCompraEm = Math.max(carimboEscalar(novo, "localCompraEm"),
+    carimboEscalar(guardado, "localCompraEm"));
+  out.atualizadoEm = Math.max(novo.atualizadoEm || 0,
+    guardado.atualizadoEm || 0);
+  out.organizacaoVersao = Math.max(novo.organizacaoVersao || 0,
+    guardado.organizacaoVersao || 0);
+  out.versao = Math.max(novo.versao || 0, guardado.versao || 0);
   const copia = (x) => JSON.parse(JSON.stringify(x));
   for (const chave of ["itens", "faltas", "receitas", "historico"]) {
     const mapa = new Map();
@@ -1327,7 +1544,23 @@ export function fundirEstadoServidor(guardado, novo) {
       for (const i of fonte) {
         if (!i || !i.id) continue;
         const atual = mapa.get(i.id);
-        if (!atual || (i.atualizadoEm || 0) >= (atual.atualizadoEm || 0)) {
+        // compra arquivada depois do reset vence a lapide do reset
+        // (mesmo id qr-hash; v2.22 sem atualizadoEm no registro,
+        // carimbo vem dos itens) — novembro 17/12/2026
+        const posReset = chave === "historico" && atual && (
+          (!i.excluido && atual.excluido && atual.resetEm
+            && carimboCompraServidor(i) > atual.resetEm)
+          || (!atual.excluido && i.excluido && i.resetEm
+            && carimboCompraServidor(atual) > i.resetEm));
+        if (posReset) {
+          const ativa = copia(i.excluido ? atual : i);
+          ativa.excluido = false; delete ativa.resetEm;
+          ativa.arquivadoEm = carimboCompraServidor(ativa);
+          ativa.atualizadoEm = ativa.arquivadoEm;
+          mapa.set(i.id, ativa);
+        } else if (!atual || (i.atualizadoEm || 0) > (atual.atualizadoEm || 0)
+            || ((i.atualizadoEm || 0) === (atual.atualizadoEm || 0)
+                && i.excluido && !atual.excluido)) {
           const vencedora = copia(i);
           if (chave !== "receitas") canonizarItemServidor(vencedora);
           if (atual) for (const campo of ["codigoBarras",
@@ -1345,30 +1578,105 @@ export function fundirEstadoServidor(guardado, novo) {
       // vira lapide com o carimbo do vencedor (nao ressuscita nem
       // dobra). Sabor diferente nao funde (suco limao x guarana).
       const vencedores = [];
+      // Leite duplicado: falta sem tamanho + com tamanho junta
+      // somando qtd se o tamanho do tipo for unico (Su 17/12/2026)
+      const chaveFaltaSrv = (x) => {
+        const r = registroProduto(x);
+        return (x.origem === "receita"
+          ? "receita|" + semAcento(x.receitaNome || "") : "semanal")
+          + "|" + r.tipo + "|" + semAcento(r.sabor); };
+      const tamanhosPorTipo = new Map();
+      for (const x of lista) {
+        if (x.excluido && !x.excluidaManual) continue;
+        const t = registroProduto(x).tamanho;
+        if (t.dim) {
+          if (!tamanhosPorTipo.has(chaveFaltaSrv(x)))
+            tamanhosPorTipo.set(chaveFaltaSrv(x), new Set());
+          tamanhosPorTipo.get(chaveFaltaSrv(x)).add(t.chave); } }
+      const compativelFalta = (w, i) => {
+        // falta ativa+ativa (Leite) e lapide manual x copia ativa
+        // (lista/falta): tipo+sabor/tamanho compativel, tamanho
+        // unico pra copia sem tamanho nao ressuscitar
+        const lapideManual = (w.excluido && w.excluidaManual && !i.excluido)
+          || (i.excluido && i.excluidaManual && !w.excluido);
+        if (!lapideManual && (chave !== "faltas" || w.excluido || i.excluido))
+          return false;
+        if ((w.origem === "semanal") !== (i.origem === "semanal"))
+          return false;
+        if (chaveFaltaSrv(w) !== chaveFaltaSrv(i)) return false;
+        const tw = registroProduto(w).tamanho;
+        const ti = registroProduto(i).tamanho;
+        if (tw.dim && ti.dim) return mesmoTamanho(tw, ti);
+        return (tamanhosPorTipo.get(chaveFaltaSrv(i)) || new Set()).size <= 1; };
       for (const i of lista) {
-        const idx = vencedores.findIndex((w) => mesmoProduto(w, i)
-          && !(w.excluido && w.automatica)
-          && !(i.excluido && i.automatica));
+        const mesmaOrigem = (w) => {
+          const rw = w.origem === "receita", ri = i.origem === "receita";
+          return rw === ri && (!rw
+            || String(w.receitaNome || "").toLowerCase()
+               === String(i.receitaNome || "").toLowerCase()); };
+        const tamanhoAmbiguo = (w) => {
+          const tw = registroProduto(w).tamanho;
+          const ti = registroProduto(i).tamanho;
+          return chaveFaltaSrv(w) === chaveFaltaSrv(i)
+            && (!!tw.dim !== !!ti.dim)
+            && (tamanhosPorTipo.get(chaveFaltaSrv(i)) || new Set()).size > 1; };
+        const idx = vencedores.findIndex((w) => (mesmoProduto(w, i)
+            || compativelFalta(w, i))
+          && !tamanhoAmbiguo(w)
+          && mesmaOrigem(w)
+          && !(w.excluido && w.automatica && !w.excluidaManual)
+          && !(i.excluido && i.automatica && !i.excluidaManual));
         if (idx < 0) { vencedores.push(i); continue; }
         const w = vencedores[idx];
-        const vencedor = (i.atualizadoEm || 0) > (w.atualizadoEm || 0)
-          ? i : w;
+        const empate = (i.atualizadoEm || 0) === (w.atualizadoEm || 0);
+        const vencedor = empate && i.excluido && !w.excluido ? i
+          : empate && w.excluido && !i.excluido ? w
+          : (i.atualizadoEm || 0) > (w.atualizadoEm || 0) ? i : w;
         const perdedor = vencedor === i ? w : i;
         for (const campo of ["codigoBarras", "tamanhoEmbalagem", "sabor",
             "marcaPreferida", "categoria"])
           if (!vencedor[campo] && perdedor[campo])
             vencedor[campo] = perdedor[campo];
-        if (!vencedor.excluido && !perdedor.excluido
+        if (chave === "faltas" && !vencedor.excluido && !perdedor.excluido) {
+          const copiaExata = (vencedor.qtd || 1) === (perdedor.qtd || 1)
+            && !!registroProduto(vencedor).tamanho.dim
+               === !!registroProduto(perdedor).tamanho.dim
+            && !!vencedor.automatica === !!perdedor.automatica;
+          if (!copiaExata)
+            vencedor.qtd = (vencedor.qtd || 1) + (perdedor.qtd || 1);
+          if (perdedor.flagCarrinho) vencedor.flagCarrinho = true;
+          if (!perdedor.automatica || !vencedor.automatica)
+            vencedor.automatica = false;
+        } else if (!vencedor.excluido && !perdedor.excluido
             && (vencedor.atualizadoEm || 0)
                === (perdedor.atualizadoEm || 0))
           vencedor.qtd = Math.max(vencedor.qtd || 1, perdedor.qtd || 1);
         perdedor.excluido = true;
-        perdedor.atualizadoEm = Math.max(perdedor.atualizadoEm || 0,
-          vencedor.atualizadoEm || 0);
+        // lapide de dedupe 1ms atras do vencedor: empate fazia a
+        // lapide vencer a fusao seguinte e o item ativo sumia da
+        // lista (video Su v2.39: contador 10 vira 7)
+        perdedor.atualizadoEm = vencedor.excluido
+          ? Math.max(perdedor.atualizadoEm || 0,
+              vencedor.atualizadoEm || 0)
+          : Math.min(perdedor.atualizadoEm || 0,
+              Math.max(0, (vencedor.atualizadoEm || 0) - 1));
         vencedores[idx] = vencedor;
         vencedores.push(perdedor);
       }
       lista = vencedores;
+      if (chave === "faltas") {
+        const manter = [];
+        for (const x of lista) {
+          if (!x.excluido || !x.automatica || x.excluidaManual) {
+            manter.push(x); continue; }
+          const idx = manter.findIndex((y) => y.excluido && y.automatica
+            && !y.excluidaManual && mesmoProduto(y, x));
+          if (idx < 0) manter.push(x);
+          else if ((x.atualizadoEm || 0) > (manter[idx].atualizadoEm || 0))
+            manter[idx] = x;
+        }
+        lista = manter;
+      }
     }
     if (lista.length) out[chave] = lista;
   }
@@ -1398,8 +1706,11 @@ export function fundirEstadoServidor(guardado, novo) {
       if (!grupo) { grupos.push({item, fontes:[item]}); continue; }
       grupo.fontes.push(item);
       const atual = grupo.item;
-      const maisNovo = (item.atualizadoEm || 0) >= (atual.atualizadoEm || 0)
-        ? item : atual;
+      const maisNovo = (item.atualizadoEm || 0) === (atual.atualizadoEm || 0)
+          && !!item.excluido !== !!atual.excluido
+        ? (item.excluido ? item : atual)
+        : (item.atualizadoEm || 0) >= (atual.atualizadoEm || 0)
+          ? item : atual;
       const maisVelho = maisNovo === item ? atual : item;
       const fundido = copia(maisNovo);
       // com lapide envolvida vale o nome do ativo (id reaproveitado
@@ -1470,7 +1781,14 @@ export function fundirEstadoServidor(guardado, novo) {
         i.marca || i.marcaPreferida || "", i.sabor || i.fragrancia || "").tipo;
       const saborI = semAcento(saborItemServidor(i));
       if (lapides.some((lap) =>
-          (lap.atualizadoEm || 0) > (i.atualizadoEm || 0)
+          ((lap.atualizadoEm || 0) > (i.atualizadoEm || 0)
+            // empate: lapide vence so o MESMO item (id/nome+sabor),
+            // nao o recipiente do tipo inteiro
+            || ((lap.atualizadoEm || 0) === (i.atualizadoEm || 0)
+                && ((lap.id && lap.id === i.id)
+                    || (semAcento(lap.nome || "")
+                          === semAcento(i.nome || "")
+                        && semAcento(saborItemServidor(lap)) === saborI))))
           && tipoProduto(lap.nome || "",
                lap.marca || lap.marcaPreferida || "",
                lap.sabor || "").tipo === tipoI
@@ -1482,7 +1800,49 @@ export function fundirEstadoServidor(guardado, novo) {
     }
     out.estoque = itensEst;
   }
+  // fotos de etiqueta: uniao por id no backend isolado, teto 60;
+  // cliente antigo sem a chave (ou com lista vazia) nao apaga guardada
+  {
+    const mapaFotos = new Map();
+    for (const fonte of [guardado.fotosEtiqueta || [],
+        novo.fotosEtiqueta || []])
+      for (const f of fonte) {
+        if (!f || !f.id) continue;
+        const atual = mapaFotos.get(f.id);
+        if (!atual || (f.atualizadoEm || 0) >= (atual.atualizadoEm || 0))
+          mapaFotos.set(f.id, copia(f));
+      }
+    if (mapaFotos.size)
+      out.fotosEtiqueta = [...mapaFotos.values()]
+        .sort((a, b) => (a.data || 0) - (b.data || 0)).slice(-60);
+  }
+  // recupera compra QR pos-reset engolida pela lapide (itens com
+  // carimbo posterior ao reset provam arquivamento novo)
+  for (const r of out.historico || []) {
+    if (r?.excluido && r.resetEm && (r.qrConfirmado || r.origem === "qr")
+        && carimboCompraServidor(r) > r.resetEm) {
+      r.excluido = false; delete r.resetEm;
+      r.arquivadoEm = carimboCompraServidor(r);
+      r.atualizadoEm = r.arquivadoEm;
+    }
+  }
+  // sem compra ativa, referencia solta e lixo pre-reset
+  if (!(out.historico || []).some((r) => r && !r.excluido)) {
+    out.referencias = {}; out.referenciasTamanho = {};
+    out.referenciasGondola = {}; out.referenciasGondolaTamanho = {};
+  }
   return out;
+}
+
+
+// JSON canonico (chaves ordenadas) pra comparar conteudo sem
+// depender da ordem em que cada cliente serializou.
+function jsonCanonicoKv(v) {
+  if (Array.isArray(v)) return "[" + v.map(jsonCanonicoKv).join(",") + "]";
+  if (v && typeof v === "object")
+    return "{" + Object.keys(v).sort().map((k) =>
+      JSON.stringify(k) + ":" + jsonCanonicoKv(v[k])).join(",") + "}";
+  return JSON.stringify(v);
 }
 
 async function tratar(req, env) {
@@ -1507,6 +1867,8 @@ async function tratar(req, env) {
       return new Response("nao autorizado", { status: 401 });
     if (url.pathname === "/produto" && req.method === "GET")
       return consultarProduto(url, env);
+    if (url.pathname === "/receita" && req.method === "GET")
+      return consultarReceita(url);
     if (url.pathname === "/qr" && (req.method === "POST" || req.method === "GET"))
       return consultarQr(req);
     if (url.pathname === "/estado" || url.pathname === "/versao"
@@ -1519,13 +1881,24 @@ async function tratar(req, env) {
       if (req.method === "PUT") {
         let corpo = await req.text();
         const parsed = JSON.parse(corpo);
-        if (chave === "estado") {
-          const guardado = await env.MERCADO_KV.get(chave);
-          if (guardado) corpo = JSON.stringify(
-            fundirEstadoServidor(JSON.parse(guardado), parsed));
-        }
+        const guardado = await env.MERCADO_KV.get(chave);
+        if (chave === "estado" && guardado) corpo = JSON.stringify(
+          fundirEstadoServidor(JSON.parse(guardado), parsed));
+        // KV gratis: escrita e o limite apertado (1.000/dia; leitura
+        // sao 100.000). Sincronizacao repetida sem mudanca (PC
+        // conferindo a cada minuto, app reenviando o mesmo estado)
+        // nao gasta escrita: so grava se o conteudo mudou de verdade
+        // (comparacao canonica, ordem de chave nao conta).
+        const respostaPut = (extra) => new Response(JSON.stringify(
+          chave === "estado"
+            ? { ok: true, ...extra, estado: JSON.parse(corpo) }
+            : { ok: true, ...extra }),
+          { headers: { "Content-Type": "application/json" } });
+        if (guardado && jsonCanonicoKv(JSON.parse(guardado))
+            === jsonCanonicoKv(JSON.parse(corpo)))
+          return respostaPut({ semAlteracao: true });
         await env.MERCADO_KV.put(chave, corpo);
-        return new Response('{"ok":true}', { headers: { "Content-Type": "application/json" } });
+        return respostaPut({});
       }
     }
     if (url.pathname === "/apk") {

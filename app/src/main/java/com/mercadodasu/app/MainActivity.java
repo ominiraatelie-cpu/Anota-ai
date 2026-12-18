@@ -5,7 +5,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable; import android.graphics.drawable.StateListDrawable;
 import android.content.res.ColorStateList; import android.net.Uri; import android.os.*;
 import android.speech.*; import android.speech.tts.TextToSpeech; import android.text.*;
-import android.graphics.BitmapFactory; import android.media.ExifInterface;
+import android.graphics.BitmapFactory; import android.media.AudioManager; import android.media.ExifInterface;
 import com.google.zxing.*; import com.google.zxing.common.HybridBinarizer;
 import com.google.zxing.qrcode.QRCodeReader;
 import android.view.*; import android.widget.*; import android.webkit.*;
@@ -19,13 +19,21 @@ public class MainActivity extends Activity {
     COR_TEXTO_CAB=0xFF3F5F78, VERMELHO=0xFFC62828, CINZA=0xFF3F5F78, FUNDO=0xFFEAF4FB, BORDA_CARD=0xFFC9DEEE,
     CEU_CLARO=0xFF1976B8, CEU_ESCURO=0xFF1976B8;
   Estado estado; SharedPreferences prefs; LinearLayout conteudo; TextView txtTotal, txtLimite, txtSync;
-  LinearLayout[] abasNav=null; LinearLayout barraTotalCarrinho=null; TextView txtTotalCarrinho=null; ProgressBar barraProgressoCarrinho=null; String listaComprando="falta"; static final String[] TELAS_NAV={"listas","estoque","historico","comparativo"};
+  LinearLayout[] abasNav=null; LinearLayout barraTotalCarrinho=null; TextView txtTotalCarrinho=null; ProgressBar barraProgressoCarrinho=null; String listaComprando="falta"; static final String[] TELAS_NAV={"listas","carrinho","estoque","historico","comparativo"};
   LinearLayout barraListas=null; Button[] botoesListas=null; String ultimaLista="falta";
+  ScrollView rolagemPrincipal=null; String telaRolagemAnterior=null;
   ProgressBar barra; String tela="falta"; JSONObject notaQr=null; boolean fecharListaQr=true; SpeechRecognizer reconhecedor; TextToSpeech tts;
   boolean maosLivres=false, ouvindo=false, modoCompras=false, buscaAberta=false;
   // push-to-talk: segurar o botao = ouvir; soltar = anotar (pedido da Su)
   boolean segurandoMic=false, micTravado=false; long apertouMicEm=0, gravacaoDesde=0; LinearLayout linhaEnviarMic=null; Button btnEnviarMic=null; String falaAcumulada="", parcialAtual="";
-  Button btnMic=null; TextView dicaMic=null; LinearLayout barraHistorico=null;
+  Button btnMic=null; TextView dicaMic=null; TextView rotuloMic=null; LinearLayout barraHistorico=null; LinearLayout faixaMic=null;
+  Button btnMaosLivres=null; Button btnEtiqueta=null; Toast avisoAtual=null; String ultimoAviso="";
+  long ultimoAvisoEm=0; int geracaoAvisoVoz=0;
+  // Microfone sem barulho (Su 17/12/2026): o apito e do reconhecedor do
+  // Android a cada start/stop/rearme. Silencia so as saidas onde o apito
+  // mora, por instantes, e restaura o volume exato dela sempre.
+  boolean audioApitoSilenciado=false; int[] volumesAntesApito=null;
+  int geracaoSilencioApito=0, falhasSeguidasVoz=0, geracaoEscuta=0;
   LinearLayout barraAdicionar=null; Button btnAdicionar=null;
   Button btnSeletor=null;
   boolean emConteudo=false; // desenhando os cards: letra/respiro seguem o tamanho do card
@@ -347,18 +355,23 @@ public class MainActivity extends Activity {
     LinearLayout linha=new LinearLayout(this);
     linha.setOrientation(LinearLayout.HORIZONTAL);
     linha.setGravity(Gravity.CENTER_VERTICAL);
+    linha.setBackgroundColor(Color.WHITE); // opaco: sem fantasma rolando
     TextView t=tituloCategoria(cat
       +(recolhida?"  ·  "+qtd+" oculto"+(qtd==1?"":"s"):""));
-    t.setContentDescription(cat+(recolhida?", oculta, toca em Mostrar"
-      :", toca em Ocultar pra esconder"));
+    t.setContentDescription(cat+(recolhida?", oculta, toca na seta pra mostrar"
+      :", toca na seta pra ocultar"));
     linha.addView(t,new LinearLayout.LayoutParams(
       0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
-    Button btn=botaoAcaoPrevia(recolhida?"Mostrar":"Ocultar",false);
-    btn.setContentDescription((recolhida?"Mostrar ":"Ocultar ")+cat);
-    btn.setOnClickListener(v->{ prefs.edit().putBoolean(
+    // Su 17/12/2026: so a setinha, sem botao Ocultar/Mostrar enorme.
+    // Area de toque continua confortavel (44dp) mesmo com a seta pequena.
+    TextView seta=textoPrevia(recolhida?"▸":"▾",20,COR_CAT,true);
+    seta.setGravity(Gravity.CENTER);
+    seta.setContentDescription((recolhida?"Mostrar ":"Ocultar ")+cat);
+    linha.addView(seta,new LinearLayout.LayoutParams(dp(44),dp(44)));
+    linha.setClickable(true);
+    linha.setOnClickListener(v->{ prefs.edit().putBoolean(
       "recolhida_"+tela+"_"+Logica.semAcento(cat),!recolhida).apply();
       desenhar(); });
-    linha.addView(btn);
     return linha; }
   boolean blocoOculto(){ return prefs!=null
     &&prefs.getBoolean("oculto_"+tela,false)
@@ -378,6 +391,32 @@ public class MainActivity extends Activity {
     b.setMinWidth(0); b.setMinimumWidth(0); b.setMinHeight(0);
     b.setMinimumHeight(0); b.setSingleLine(true);
     b.setGravity(Gravity.CENTER); return b; }
+  /** Quadradinho da lista (Su 17/12/2026): azul cheio quando
+      clica = sobe pro carrinho no Cheguei; vazio = fica fora,
+      anotado. Sem bandeirinha. */
+  TextView botaoFlagCarrinho(final JSONObject i){
+    boolean sel=Estado.flagCarrinho(i);
+    TextView f=textoPrevia("",17,Color.WHITE,false);
+    f.setGravity(Gravity.CENTER); f.setIncludeFontPadding(false);
+    f.setBackground(fundoBotao(sel?COR:Color.WHITE,9,sel?0:BORDA_CARD));
+    f.setContentDescription(sel
+      ?"Desmarcar quadradinho de "+nome(i)+": sai do carrinho"
+      :"Marcar quadradinho em "+nome(i)+": entra no carrinho");
+    f.setOnClickListener(v->{ boolean novo=estado.alternarFlagCarrinho(i);
+      mudou(); toast(novo?nome(i)+" entrou no carrinho 🛒"
+        :nome(i)+" saiu do carrinho — continua anotado na lista"); });
+    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(38),dp(38));
+    lp.rightMargin=dp(9); f.setLayoutParams(lp);
+    return f; }
+  View instrucaoFlag(){
+    LinearLayout c=new LinearLayout(this);
+    c.setOrientation(LinearLayout.VERTICAL);
+    c.setBackgroundColor(Color.WHITE);
+    c.setPadding(0,dp(12),0,dp(2));
+    c.addView(texto("Marque só o que vai subir pro carrinho",
+      16,COR_TEXTO,true));
+    c.addView(textoApoio("Sem marcar o quadradinho, fica fora da lista do mercado."));
+    return c; }
   Button botaoPequeno(String s){ Button b=new Button(this); b.setText(s); b.setTextSize(14.5f*escalaLetra());
     b.setTextColor(COR_ESC); b.setBackground(fundoBotao(Color.WHITE,99,BORDA_CARD));
     b.setPadding(dp(10),dp(6),dp(10),dp(6)); b.setAllCaps(false);
@@ -401,6 +440,10 @@ public class MainActivity extends Activity {
       estado.garantirPapelRolos(); // papel higienico conta em rolos
       estado.marcarOrganizacaoAtual();
       salvarLocal(); }
+    // compra QR arquivada pos-reset engolida pela lapide do reset
+    // (novembro 17/12/2026): recupera do estado local e ja grava,
+    // sincronizacao sobe sozinha sem ela recadastrar a nota
+    if(estado.recuperarComprasReset()>0)salvarLocal();
     estado.receitas(); // garante a aba Receitas (exemplo editavel)
     tts=new TextToSpeech(this,st->{ if(st==TextToSpeech.SUCCESS)tts.setLanguage(new Locale("pt","BR")); });
     ultimoJson=estado.paraJson();
@@ -426,16 +469,48 @@ public class MainActivity extends Activity {
       tela="estoque"; desenhar(); }
   }
   @Override protected void onPause(){ super.onPause();
-    if(dialogoApelido!=null&&dialogoApelido.isShowing())dialogoApelido.dismiss(); }
+    // economia KV: debounce maior, mas sair do app nao atrasa o envio
+    if(syncAgendado!=null){ handler.removeCallbacks(syncAgendado);
+      syncAgendado=null; executarSyncSeLivre(); }
+    if(dialogoApelido!=null&&dialogoApelido.isShowing())dialogoApelido.dismiss();
+    // Saiu da tela/app: escuta para na hora, sem apito em segundo plano.
+    boolean estavaMaosLivres=maosLivres; maosLivres=false; pararEscuta();
+    if(estavaMaosLivres)montarTela(); }
   @Override protected void onDestroy(){ if(dialogoApelido!=null)dialogoApelido.dismiss();
+    maosLivres=false; pararEscuta(); restaurarAudioApito();
     if(reconhecedor!=null)reconhecedor.destroy(); if(tts!=null)tts.shutdown(); super.onDestroy(); }
 
-  void toast(String msg){ Toast.makeText(this,msg,Toast.LENGTH_LONG).show(); }
+  /** Um aviso por vez: cancela o anterior e nao repete o mesmo texto
+      em sequencia cobrindo Falar item/nav (video dela 17/12/2026). */
+  void toast(String msg){
+    long agora=System.currentTimeMillis();
+    if(msg.equals(ultimoAviso)&&agora-ultimoAvisoEm<4000)return;
+    ultimoAviso=msg; ultimoAvisoEm=agora;
+    if(avisoAtual!=null)avisoAtual.cancel();
+    avisoAtual=Toast.makeText(this,msg,Toast.LENGTH_SHORT);
+    avisoAtual.show(); }
+  /** Modal opaco (video v2.33): fundo branco solido, texto da tela
+      atras nao atravessa o modal. */
+  void mostrarModalOpaco(AlertDialog d){
+    d.show();
+    if(d.getWindow()!=null){
+      d.getWindow().setBackgroundDrawable(fundo(Color.WHITE,24));
+      d.getWindow().setDimAmount(0.45f); } }
+  /** Aviso de voz mora na faixa da dica, sem toast sobreposto. */
+  void avisoVoz(String msg){
+    if(dicaMic==null){ toast(msg); return; }
+    if(avisoAtual!=null)avisoAtual.cancel();
+    final int geracao=++geracaoAvisoVoz;
+    dicaMic.setText(msg); dicaMic.setTextColor(COR_ESC);
+    dicaMic.setVisibility(View.VISIBLE);
+    handler.postDelayed(()->{
+      if(geracao==geracaoAvisoVoz)pintarBotaoMic(); },4500); }
   void salvarLocal(){ prefs.edit().putString("estado",estado.paraJson()).apply(); }
-  void mudou(){ String atual=estado.paraJson();
+  void salvarLocal(String json){ prefs.edit().putString("estado",json).apply(); }
+  void mudou(){ estado.tocar(); String atual=estado.paraJson();
     if(ultimoJson!=null&&!ultimoJson.equals(atual)){ pilhaDesfazer.push(ultimoJson);
       while(pilhaDesfazer.size()>20)pilhaDesfazer.removeLast(); }
-    ultimoJson=atual; estado.tocar(); salvarLocal(); desenhar(); sincronizar(true); }
+    ultimoJson=atual; salvarLocal(atual); desenhar(); sincronizar(true); }
   void desfazerUltima(){ if(pilhaDesfazer.isEmpty()){
       Toast.makeText(this,"Nada pra desfazer",Toast.LENGTH_SHORT).show(); return; }
     estado=Estado.deJson(pilhaDesfazer.pop()); ultimoJson=estado.paraJson(); ultimoResumo=null;
@@ -482,7 +557,7 @@ public class MainActivity extends Activity {
     linhaMarca.setGravity(Gravity.CENTER_VERTICAL);
     Space espMarca=new Space(this);
     linhaMarca.addView(espMarca,new LinearLayout.LayoutParams(dp(42),dp(42)));
-    TextView nomeApp=textoPrevia("Anota Aí, Muse 🛒",22,COR_TEXTO,true);
+    TextView nomeApp=textoPrevia("Anota Aí",22,COR_TEXTO,true);
     nomeApp.setGravity(Gravity.CENTER); nomeApp.setSingleLine(true);
     linhaMarca.addView(nomeApp,new LinearLayout.LayoutParams(
       0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
@@ -500,6 +575,7 @@ public class MainActivity extends Activity {
     // topo: titulo grande da tela + seletor + botao + redondo
     LinearLayout cab=new LinearLayout(this); cab.setOrientation(LinearLayout.VERTICAL);
     cab.setBackgroundColor(Color.WHITE); cab.setClipChildren(true); cab.setClipToPadding(true);
+    cab.setElevation(0); // sem sombra: fantasma sobre item rolando (video v2.39)
     cab.setPadding(0,dp(14),0,0);
     LinearLayout linhaTitulo=new LinearLayout(this); linhaTitulo.setOrientation(LinearLayout.HORIZONTAL);
     linhaTitulo.setGravity(Gravity.CENTER_VERTICAL);
@@ -530,10 +606,15 @@ public class MainActivity extends Activity {
     btnAdicionar.setOnClickListener(v->adicionarDigitando());
     linhaTitulo.addView(btnAdicionar,new LinearLayout.LayoutParams(dp(44),dp(44)));
     cab.addView(linhaTitulo);
-    txtLimite=textoPrevia("",16,0xFF3F5F78,false); txtLimite.setPadding(0,dp(7),0,0);
+    txtLimite=textoPrevia("",16,0xFF3F5F78,false);
+    txtLimite.setSingleLine(false);
+    txtLimite.setIncludeFontPadding(true);
+    txtLimite.setPadding(0,dp(7),0,dp(2));
     cab.addView(txtLimite);
     txtSync=texto("",12.5f,COR_TEXTO_CAB,false);
-    txtSync.setIncludeFontPadding(false);
+    txtSync.setSingleLine(false);
+    txtSync.setIncludeFontPadding(true);
+    txtSync.setPadding(0,dp(2),0,dp(2));
     txtSync.setVisibility(View.GONE); // so aparece se der problema
     cab.addView(txtSync);
     barra=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
@@ -544,7 +625,10 @@ public class MainActivity extends Activity {
     // LISTAS: Semanal / Mensal / Receitas em pilula (previa aprovada)
     barraListas=new LinearLayout(this);
     barraListas.setOrientation(LinearLayout.HORIZONTAL);
-    barraListas.setPadding(0,dp(14),0,0);
+    barraListas.setBackgroundColor(Color.WHITE);
+    barraListas.setElevation(0); // sem sombra sobre a lista rolando
+    barraListas.setClipChildren(true); barraListas.setClipToPadding(true);
+    barraListas.setPadding(0,dp(14),0,dp(10));
     String[][] listasOps={{"falta","Semanal"},{"lista","Mensal"},
       {"receitas","Receitas"}};
     botoesListas=new Button[listasOps.length];
@@ -554,7 +638,8 @@ public class MainActivity extends Activity {
       b.setTextSize(16*escalaLetra()/Logica.LETRA_MEDIA); b.setAllCaps(false);
       b.setMinWidth(0); b.setMinimumWidth(0); b.setMinHeight(0); b.setMinimumHeight(0);
       b.setPadding(dp(17),dp(10),dp(17),dp(10)); b.setGravity(Gravity.CENTER);
-      b.setOnClickListener(v->{ tela=destino; ultimaLista=destino;
+      b.setOnClickListener(v->{ if(!destino.equals(tela))pararMaosLivresAoTrocarTela();
+        tela=destino; ultimaLista=destino;
         desenhar(); });
       botoesListas[k]=b;
       if(k>0){ Space spL=new Space(this);
@@ -566,7 +651,8 @@ public class MainActivity extends Activity {
     folha.addView(barraListas,lpAbas);
     // busca: filtra enquanto digita, sem botao; campo persistente pra nao perder o foco
     LinearLayout linhaBusca=new LinearLayout(this); linhaBusca.setOrientation(LinearLayout.HORIZONTAL);
-    linhaBusca.setPadding(0,dp(8),0,0); linhaBusca.setGravity(Gravity.CENTER_VERTICAL);
+    linhaBusca.setBackgroundColor(Color.WHITE);
+    linhaBusca.setPadding(0,dp(8),0,dp(8)); linhaBusca.setGravity(Gravity.CENTER_VERTICAL);
     final EditText campoBusca=campo("🔎 Buscar item na lista",busca,InputType.TYPE_CLASS_TEXT);
     campoBusca.setTextSize(17*escalaLetra()); campoBusca.setSingleLine(true);
     campoBusca.addTextChangedListener(new TextWatcher(){
@@ -579,20 +665,29 @@ public class MainActivity extends Activity {
     // filtro do Historico FIXO fora da rolagem
     barraHistorico=new LinearLayout(this);
     barraHistorico.setOrientation(LinearLayout.VERTICAL);
-    barraHistorico.setPadding(0,dp(8),0,dp(2));
+    barraHistorico.setBackgroundColor(Color.WHITE);
+    barraHistorico.setPadding(0,dp(8),0,dp(8));
     barraHistorico.setVisibility(View.GONE);
     folha.addView(barraHistorico);
     // folha branca unica sobre o fundo azul clarinho. Respiro final
     // grande (conteudo + espacador no desenhar): o falar flutuante
     // NUNCA cobre o ultimo item, nem em lista longa/fonte grande.
     ScrollView rol=new ScrollView(this);
+    rolagemPrincipal=rol;
     rol.setPadding(0,0,0,0); rol.setClipToPadding(true);
     rol.setClipChildren(true); rol.setBackgroundColor(Color.WHITE);
+    // rolagem limpa, sem fantasma: sem fading edge, sem overscroll
+    // brilhando e sem barra de rolagem por cima da quantidade
+    rol.setVerticalFadingEdgeEnabled(false);
+    rol.setHorizontalFadingEdgeEnabled(false);
+    rol.setOverScrollMode(View.OVER_SCROLL_NEVER);
+    rol.setVerticalScrollBarEnabled(false);
+    rol.setScrollbarFadingEnabled(true);
     conteudo=new LinearLayout(this);
     conteudo.setOrientation(LinearLayout.VERTICAL);
     conteudo.setClipChildren(true); conteudo.setClipToPadding(true);
     conteudo.setBackgroundColor(Color.WHITE);
-    conteudo.setPadding(0,dp(2),0,dp(24));
+    conteudo.setPadding(0,dp(12),0,dp(24));
     rol.addView(conteudo,new ViewGroup.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT));
     folha.addView(rol,new LinearLayout.LayoutParams(
@@ -620,7 +715,8 @@ public class MainActivity extends Activity {
     dica.setGravity(Gravity.CENTER);
     dica.setPadding(dp(16),dp(2),dp(16),dp(4));
     dica.setBackgroundColor(0xFFEAF6FD);
-    dicaMic=dica; dica.setVisibility(maosLivres?View.VISIBLE:View.GONE); raiz.addView(dica);
+    dicaMic=dica; dica.setVisibility((maosLivres||modoCompras)
+      ?View.VISIBLE:View.GONE); raiz.addView(dica);
     // total correndo fixo no modo comprando (Su 17/12/2026): item
     // riscado entra aqui na hora, sem precisar rolar a lista
     barraTotalCarrinho=new LinearLayout(this);
@@ -644,12 +740,12 @@ public class MainActivity extends Activity {
     // navegacao inferior da previa: icone + nome, ativa em pilula
     LinearLayout nav=new LinearLayout(this); nav.setOrientation(LinearLayout.HORIZONTAL);
     nav.setBackgroundColor(Color.WHITE);
-    nav.setPadding(dp(8),dp(8),dp(8),dp(12));
-    String[][] navOps={{"📋","Listas"},{"📦","Estoque"},
+    nav.setPadding(dp(4),dp(8),dp(4),dp(12));
+    String[][] navOps={{"📋","Listas"},{"🛒","Carrinho"},{"📦","Estoque"},
       {"🕘","Histórico"},{"📈","Comparativo"}};
-    String[] navDestinos={null,"estoque","historico","comparativo"};
-    abasNav=new LinearLayout[4];
-    for(int k=0;k<4;k++){
+    String[] navDestinos={null,"carrinho","estoque","historico","comparativo"};
+    abasNav=new LinearLayout[5];
+    for(int k=0;k<5;k++){
       final String destino=navDestinos[k];
       LinearLayout itemNav=new LinearLayout(this);
       itemNav.setOrientation(LinearLayout.VERTICAL);
@@ -658,15 +754,17 @@ public class MainActivity extends Activity {
       itemNav.setContentDescription(navOps[k][1]);
       TextView icNav=textoPrevia(navOps[k][0],20,CINZA,false);
       icNav.setGravity(Gravity.CENTER); icNav.setIncludeFontPadding(false);
-      TextView txNav=textoPrevia(navOps[k][1],13,CINZA,false);
+      TextView txNav=textoPrevia(navOps[k][1],12,CINZA,false);
       txNav.setGravity(Gravity.CENTER); txNav.setIncludeFontPadding(false);
+      txNav.setSingleLine(true);
       txNav.setPadding(0,dp(3),0,0);
       itemNav.addView(icNav); itemNav.addView(txNav);
-      itemNav.setOnClickListener(v->{ tela=destino==null?ultimaLista:destino;
+      itemNav.setOnClickListener(v->{ String nova=destino==null?ultimaLista:destino;
+        if(!nova.equals(tela))pararMaosLivresAoTrocarTela(); tela=nova;
         desenhar(); });
       abasNav[k]=itemNav;
       LinearLayout.LayoutParams lpNav=new LinearLayout.LayoutParams(0,dp(56),1f);
-      if(k>0)lpNav.leftMargin=dp(4);
+      if(k>0)lpNav.leftMargin=dp(2);
       nav.addView(itemNav,lpNav); }
     View divisorNav=new View(this); divisorNav.setBackgroundColor(0xFFE3EDF5);
     raiz.addView(divisorNav,new LinearLayout.LayoutParams(
@@ -690,13 +788,35 @@ public class MainActivity extends Activity {
       if("apertar".equals(acao)){ v.setPressed(true); apertarMic(); }
       else if("soltar".equals(acao)){ v.setPressed(false); soltarMic(); }
       return true; });
-    LinearLayout faixaMic=new LinearLayout(this);
+    faixaMic=new LinearLayout(this);
     faixaMic.setOrientation(LinearLayout.HORIZONTAL);
     faixaMic.setGravity(Gravity.CENTER_VERTICAL|Gravity.END);
     faixaMic.setPadding(dp(16),dp(4),dp(20),dp(4));
     faixaMic.setBackgroundColor(Color.WHITE);
-    TextView rotuloMic=textoPrevia("Falar item",15,0xFF3F5F78,true);
-    rotuloMic.setPadding(0,0,dp(10),0);
+    btnEtiqueta=botaoSecundario("📷 Etiqueta");
+    btnEtiqueta.setTextSize(14*escalaLetra());
+    btnEtiqueta.setContentDescription(
+      "Ler etiqueta da gôndola por foto, sem salvar na galeria");
+    btnEtiqueta.setVisibility(("carrinho".equals(tela)||modoCompras)
+      ?View.VISIBLE:View.GONE);
+    btnEtiqueta.setOnClickListener(v->pedirCameraEtiqueta());
+    faixaMic.addView(btnEtiqueta,new LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.WRAP_CONTENT,dp(44)));
+    Space spEtiqueta=new Space(this);
+    faixaMic.addView(spEtiqueta,new LinearLayout.LayoutParams(dp(8),1));
+    btnMaosLivres=botaoSecundario(maosLivres
+      ?"■ Parar mãos livres":"🙌 Mãos livres");
+    btnMaosLivres.setTextSize(14*escalaLetra());
+    btnMaosLivres.setVisibility((modoCompras||maosLivres)
+      ?View.VISIBLE:View.GONE);
+    btnMaosLivres.setOnClickListener(v->alternarMaosLivres());
+    faixaMic.addView(btnMaosLivres,new LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.WRAP_CONTENT,dp(44)));
+    Space spMaos=new Space(this);
+    faixaMic.addView(spMaos,new LinearLayout.LayoutParams(dp(8),1));
+    rotuloMic=textoPrevia("Falar item",15,0xFF3F5F78,true);
+    rotuloMic.setSingleLine(true);
+    rotuloMic.setPadding(dp(6),0,dp(10),0);
     faixaMic.addView(rotuloMic);
     faixaMic.addView(mic,new LinearLayout.LayoutParams(dp(60),dp(60)));
     // faixa do mic entra ANTES da nav: a rolagem termina acima dela
@@ -722,11 +842,11 @@ public class MainActivity extends Activity {
   void alternarMaosLivres(){
     if(!maosLivres){
       new AlertDialog.Builder(this).setTitle("🙌 Modo mercado mãos-livres")
-        .setMessage("Escuto comando após comando. Fala começando com “Muse”.\n\n⚠ Gasta bateria e pode apitar a cada comando.")
+        .setMessage("Escuto comando após comando, sem apito. Fala começando com “Muse”.\n\n⚠ Gasta bateria enquanto estiver ligado. Se ficar em silêncio, desligo sozinho.")
         .setPositiveButton("Ligar e escutar",(d,w)->{ maosLivres=true; montarTela(); pedirMicrofone(true); })
         .setNegativeButton("Cancelar",null).show();
     } else { maosLivres=false; pararEscuta(); montarTela();
-      Toast.makeText(this,"Mãos livres desligado",Toast.LENGTH_SHORT).show(); } }
+      avisoVoz("Mãos livres desligado. Toca em Falar item, fala e toca Enviar."); } }
   /** Menu do seletor AGRUPADO por assunto (Su 17/12/2026: o menu
       "ta uma bagunca, misturou coisa"): Nesta tela = seletor;
       Semanal/Compras = acoes daquela aba; Voz e App separados.
@@ -775,15 +895,17 @@ public class MainActivity extends Activity {
           if(modoCompras&&"falta".equals(listaComprando))terminarModoCompras();
           else iniciarModoCompras(); },dlg);
       opcaoMenu(caixa,"📷 Ler QR do cupom",this::abrirLeitorQr,dlg);
+      opcaoMenu(caixa,"🏷️ Ler etiqueta da gôndola",
+        this::pedirCameraEtiqueta,dlg);
       opcaoMenu(caixa,"🛒 Jogar tudo na lista mensal",
         this::jogarTudoFaltaNaLista,dlg); }
     if("lista".equals(tela)){
       grupoMenu(caixa,"Compras");
-      opcaoMenu(caixa,modoCompras&&"lista".equals(listaComprando)?"✓ Terminei"
-        :"🛒 Cheguei no mercado",()->{
-          if(modoCompras&&"lista".equals(listaComprando))terminarModoCompras();
-          else iniciarModoCompras(); },dlg);
+      opcaoMenu(caixa,"🛒 Carrinho — Cheguei no mercado",()->{
+          listaComprando="lista"; tela="carrinho"; desenhar(); },dlg);
       opcaoMenu(caixa,"📷 Ler QR do cupom",this::abrirLeitorQr,dlg);
+      opcaoMenu(caixa,"🏷️ Ler etiqueta da gôndola",
+        this::pedirCameraEtiqueta,dlg);
       JSONObject pre=estado.preLista();
       boolean prePendente=pre!=null&&"pendente".equals(pre.optString("status"));
       opcaoMenu(caixa,prePendente?"📋 Revisar pré-lista"
@@ -809,7 +931,7 @@ public class MainActivity extends Activity {
     ScrollView rolMenu=new ScrollView(this); rolMenu.addView(caixa);
     dlg[0]=new AlertDialog.Builder(this).setTitle("⇅ Opções")
       .setView(rolMenu).setNegativeButton("Fechar",null).create();
-    dlg[0].show(); }
+    mostrarModalOpaco(dlg[0]); }
 
   /** Configuracoes (engrenagem da previa aprovada): casa propria do
       que estava espalhado no seletor — App, Voz, Compra e Avisos,
@@ -826,6 +948,8 @@ public class MainActivity extends Activity {
     opcaoMenu(caixa,"⬆ Atualizar o app (v"+versaoAtualNome()+")",
       this::verificarAtualizacao,dlg);
     opcaoMenu(caixa,"↩ Desfazer última ação",this::desfazerUltima,dlg);
+    opcaoMenu(caixa,"⬇ Exportar histórico (backup)",
+      this::exportarHistorico,dlg);
     grupoMenu(caixa,"Voz");
     opcaoMenu(caixa,maosLivres?"🙌 Mãos livres: ligado"
       :"🙌 Mãos livres: desligado",this::alternarMaosLivres,dlg);
@@ -854,24 +978,38 @@ public class MainActivity extends Activity {
     ScrollView rolCfg=new ScrollView(this); rolCfg.addView(caixa);
     dlg[0]=new AlertDialog.Builder(this).setTitle("⚙ Configurações")
       .setView(rolCfg).setNegativeButton("Fechar",null).create();
-    dlg[0].show(); }
+    mostrarModalOpaco(dlg[0]); }
   /** Compartilhar com a familia: envia a lista atual em texto pelo
       compartilhamento do Android (WhatsApp etc.), com total e
       divisao quando ela informar. Sem prometer tempo real. */
   void abrirCompartilharFamilia(){
     java.util.List<String> linhas=new ArrayList<>();
-    JSONArray faltas=estado.faltas();
-    for(int k=0;k<faltas.length();k++){ JSONObject f=faltas.optJSONObject(k);
-      if(f!=null&&!f.optBoolean("excluido"))
-        linhas.add(Logica.emojiItem(nome(f),f.optString("categoria","Outros"))
-          +" "+nome(f)+" — "+Logica.rotuloQuantidade(f.optInt("qtd",1),
-            f.optString("unidade","un"))); }
+    boolean mensal="lista".equals(tela)
+      ||(!"falta".equals(tela)&&"lista".equals(ultimaLista));
+    if(mensal){
+      JSONArray itensComp=estado.itens();
+      for(int k=0;k<itensComp.length();k++){
+        JSONObject i=itensComp.optJSONObject(k);
+        if(i==null||i.optBoolean("excluido")||Estado.itemSemanal(i)
+            ||"faltante".equals(i.optString("status")))continue;
+        linhas.add(("peguei".equals(i.optString("status"))?"✓ ":"")
+          +Logica.emojiItem(nome(i),i.optString("categoria","Outros"))
+          +" "+nome(i)+" — "+Logica.rotuloQuantidade(
+            estado.quantidadeComprarItem(i),i.optString("unidade","un"))); }
+    } else {
+      JSONArray faltas=estado.faltas();
+      for(int k=0;k<faltas.length();k++){ JSONObject f=faltas.optJSONObject(k);
+        if(f!=null&&!f.optBoolean("excluido"))
+          linhas.add(Logica.emojiItem(nome(f),f.optString("categoria","Outros"))
+            +" "+nome(f)+" — "+Logica.rotuloQuantidade(f.optInt("qtd",1),
+              f.optString("unidade","un"))); } }
     LinearLayout form=new LinearLayout(this);
     form.setOrientation(LinearLayout.VERTICAL);
     form.setPadding(dp(18),dp(6),dp(18),dp(6));
     TextView explica=textoApoio(linhas.isEmpty()
-      ?"A lista semanal está vazia. Adiciona os itens e compartilha."
-      :"Manda a lista semanal em texto pra família. Se for dividir "
+      ?"A lista está vazia. Adiciona os itens e compartilha."
+      :"Manda a lista "+(mensal?"mensal":"semanal")
+        +" em texto pra família. Se for dividir "
         +"uma compra ou evento, põe o total e quantas pessoas.");
     form.addView(explica);
     form.addView(rotuloCampo("Nome da compra ou evento (opcional)"));
@@ -879,10 +1017,10 @@ public class MainActivity extends Activity {
       InputType.TYPE_CLASS_TEXT);
     form.addView(campoTitulo);
     form.addView(rotuloCampo("Total da compra (R$, opcional)"));
-    long carrinho=estado.totalCarrinho("falta");
-    final EditText campoTotal=campo("Total (R$)",
-      carrinho>0?precoTexto(carrinho):"",
-      InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
+    long carrinho=estado.totalCarrinho(mensal?"lista":"falta");
+    if(carrinho<=0)carrinho=estado.estimativaLista(
+      mensal?"lista":"falta")[0];
+    final EditText campoTotal=campoDinheiro("Total (R$)",carrinho);
     form.addView(campoTotal);
     form.addView(rotuloCampo("Dividir por quantas pessoas?"));
     final EditText campoPessoas=campo("Pessoas","",
@@ -914,7 +1052,8 @@ public class MainActivity extends Activity {
   void jogarTudoFaltaNaLista(){
     JSONArray fs=estado.faltas(); int n=0;
     for(int k=0;k<fs.length();k++){ JSONObject f=fs.optJSONObject(k);
-      if(f!=null&&!f.optBoolean("excluido")){
+      if(f!=null&&!f.optBoolean("excluido")
+          &&!"receita".equals(f.optString("origem"))){
         estado.jogarFaltaNaLista(f); n++; } }
     tela="lista"; ultimaLista="lista"; mudou();
     Toast.makeText(this,plural(n,"item","itens")
@@ -991,6 +1130,7 @@ public class MainActivity extends Activity {
     if(melhor<0)melhor=precoInfoEstoque(i.optString("nome"),"")[0];
     return melhor; }
   String contextoCompraAtual(){
+    if("carrinho".equals(tela))return listaComprando;
     if(modoCompras)return listaComprando;
     if("falta".equals(tela)||"lista".equals(tela))return tela;
     return ultimaLista; }
@@ -998,9 +1138,10 @@ public class MainActivity extends Activity {
     if(barraTotalCarrinho==null||txtTotalCarrinho==null)return;
     String contexto=contextoCompraAtual();
     long total=estado.totalCarrinho(contexto);
-    int[] prog=estado.progresso(contexto);
-    boolean mostrar=modoCompras||(total>0
-      &&("falta".equals(tela)||"lista".equals(tela)));
+    int[] prog=estado.progressoCarrinho(contexto);
+    // uma vez so (prints Su): total do carrinho mora no painel da
+    // aba Carrinho. Nas Listas a barra verde redundante nao aparece.
+    boolean mostrar=false;
     barraTotalCarrinho.setVisibility(mostrar?View.VISIBLE:View.GONE);
     if(btnMic!=null&&btnMic.getLayoutParams() instanceof FrameLayout.LayoutParams){
       FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)btnMic.getLayoutParams();
@@ -1030,10 +1171,14 @@ public class MainActivity extends Activity {
     txtTotalCarrinho.setText(textoRodape); }
   Button botaoCheguei(String contexto){
     boolean comprandoAqui=modoCompras&&contexto.equals(listaComprando);
+    int[] sel=estado.selecaoCarrinho(contexto);
     Button b=botaoPrimario(comprandoAqui?"✓ Terminei"
-      :"🛒 Cheguei no mercado — iniciar compras"
-        +("lista".equals(contexto)
-          ?"\nlimite "+Logica.fmt(estado.limite()):""));
+      :sel[0]==0
+        ?"🛒 Cheguei no mercado\ncompra livre, sem lista — espelho do caixa"
+        :"🛒 Cheguei no mercado   "+sel[0]+" de "+sel[1]
+          +"\nsubir os "+sel[0]+" selecionados"
+          +("lista".equals(contexto)
+            ?" · limite "+Logica.fmt(estado.limite()):""));
     b.setSingleLine(false); b.setEllipsize(null);
     b.setPadding(dp(14),dp(10),dp(14),dp(10));
     b.setTextSize(16*escalaLetra()/Logica.LETRA_MEDIA);
@@ -1041,7 +1186,12 @@ public class MainActivity extends Activity {
     b.setElevation(dp(3));
     b.setOnClickListener(v->{
       if(comprandoAqui)terminarModoCompras();
-      else { tela=contexto; ultimaLista=contexto; iniciarModoCompras(); } });
+      else { // Cheguei desvinculado da lista (Su 18/12/2026):
+        // sem selecionado = compra livre; com selecionado sobe a lista
+        listaComprando=estado.selecaoCarrinho(contexto)[0]==0
+          &&estado.progressoCarrinho(contexto)[0]==0?"livre":contexto;
+        if(!"livre".equals(listaComprando))ultimaLista=contexto;
+        tela="carrinho"; iniciarModoCompras(); } });
     LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT,
       ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1050,11 +1200,18 @@ public class MainActivity extends Activity {
     b.setLayoutParams(lp);
     return b; }
   void desenhar(){
+    boolean trocouTela=telaRolagemAnterior==null
+      ||!telaRolagemAnterior.equals(tela);
+    telaRolagemAnterior=tela;
+    final int rolagemAntes=trocouTela||rolagemPrincipal==null?0
+      :rolagemPrincipal.getScrollY();
     if(abasNav!=null) for(int k=0;k<abasNav.length;k++){
       boolean ativa=TELAS_NAV[k].equals(tela)
         ||("listas".equals(TELAS_NAV[k])&&("falta".equals(tela)
           ||"lista".equals(tela)||"receitas".equals(tela)
-          ||"prelista".equals(tela)||"qr".equals(tela)));
+          ||"prelista".equals(tela)))
+        // conferir cupom e do Historico, nao das Listas (video Su)
+        ||("historico".equals(TELAS_NAV[k])&&"qr".equals(tela));
       abasNav[k].setBackground(ativa?fundo(0xFFEAF4FB,14):null);
       for(int j=0;j<abasNav[k].getChildCount();j++){
         TextView filho=(TextView)abasNav[k].getChildAt(j);
@@ -1063,6 +1220,9 @@ public class MainActivity extends Activity {
           :Typeface.DEFAULT); } }
     boolean nasListas="falta".equals(tela)||"lista".equals(tela)
       ||"receitas".equals(tela);
+    if(btnEtiqueta!=null)btnEtiqueta.setVisibility(
+      ("carrinho".equals(tela)||modoCompras)
+        ?View.VISIBLE:View.GONE);
     if(nasListas)ultimaLista=tela;
     if(barraListas!=null){
       barraListas.setVisibility(nasListas?View.VISIBLE:View.GONE);
@@ -1073,9 +1233,12 @@ public class MainActivity extends Activity {
         botoesListas[k].setTextColor(ativaLista?Color.WHITE:0xFF3F5F78);
         botoesListas[k].setTypeface(ativaLista
           ?Typeface.DEFAULT_BOLD:Typeface.DEFAULT); } }
-    long carrinho=estado.totalCarrinho("lista"), limite=estado.limite(), faltam=Logica.faltamLimite(limite,carrinho);
+    boolean precisaMensal="lista".equals(tela)||modoCompras;
+    long carrinho=precisaMensal?estado.totalCarrinho("lista"):0,
+      limite=estado.limite(), faltam=Logica.faltamLimite(limite,carrinho);
     atualizarRodapeCarrinho();
-    txtTotal.setText(nasListas?"Listas"
+    txtTotal.setText("carrinho".equals(tela)?"Carrinho"
+      :nasListas?"Listas"
       :"historico".equals(tela)?"Histórico"
       :"comparativo".equals(tela)?"Comparativo"
       :"qr".equals(tela)?"Conferir cupom"
@@ -1083,7 +1246,7 @@ public class MainActivity extends Activity {
       :"Estoque");
     barra.setProgress(limite>0?(int)Math.min(1000,carrinho*1000/limite):0);
     barra.getProgressDrawable().setColorFilter(faltam<0?VERMELHO:COR,PorterDuff.Mode.SRC_IN);
-    int[] prog=estado.progresso("lista");
+    int[] prog=precisaMensal?estado.progresso("lista"):new int[]{0,0};
     String resumoLimite;
     if(faltam<0) resumoLimite="⚠ Passou "+Logica.fmt(-faltam)+" do limite de "+Logica.fmt(limite);
     else if(carrinho==0) resumoLimite="Limite "+Logica.fmt(limite)+"  ·  previsto "+Logica.fmt(estado.totalPrevisto());
@@ -1123,6 +1286,28 @@ public class MainActivity extends Activity {
       btnAdicionar.setVisibility(rotuloAdd.isEmpty()?View.INVISIBLE:View.VISIBLE);
       btnAdicionar.setContentDescription(rotuloAdd.isEmpty()
         ?"Adicionar":rotuloAdd.replace("+ ","Adicionar: ")); }
+    boolean naConferenciaQr="qr".equals(tela);
+    if(btnSeletor!=null)btnSeletor.setVisibility(
+      naConferenciaQr?View.GONE:View.VISIBLE);
+    if(faixaMic!=null)faixaMic.setVisibility(
+      naConferenciaQr||"carrinho".equals(tela)?View.GONE:View.VISIBLE);
+    // Historico/Comparativo: voz continua, mas faixa compacta — a
+    // acao principal ali e Ler QR/comparar, nao uma faixa branca
+    // gigante empurrando o conteudo (print Su v2.23).
+    boolean faixaCompacta="historico".equals(tela)
+      ||"comparativo".equals(tela);
+    if(faixaMic!=null)faixaMic.setPadding(dp(16),
+      dp(faixaCompacta?1:4),dp(20),dp(faixaCompacta?1:4));
+    if(btnMic!=null){ LinearLayout.LayoutParams lpMic=
+        (LinearLayout.LayoutParams)btnMic.getLayoutParams();
+      int tamMic=dp(faixaCompacta?46:60);
+      if(lpMic.width!=tamMic||lpMic.height!=tamMic){
+        lpMic.width=tamMic; lpMic.height=tamMic;
+        btnMic.setLayoutParams(lpMic); }
+      btnMic.setTextSize(faixaCompacta?22:28); }
+    if(rotuloMic!=null)rotuloMic.setTextSize(
+      (faixaCompacta?14:15)*escalaLetra()/Logica.LETRA_MEDIA);
+    if(dicaMic!=null&&naConferenciaQr)dicaMic.setVisibility(View.GONE);
     boolean oculto=blocoOculto();
     if(oculto&&btnAdicionar!=null)btnAdicionar.setVisibility(View.INVISIBLE);
     if(oculto&&barraBusca!=null)barraBusca.setVisibility(View.GONE);
@@ -1136,9 +1321,13 @@ public class MainActivity extends Activity {
       c.addView(texto("🙈 Bloco oculto",17,COR_ESC,true));
       c.addView(textoApoio("Toca em Mostrar pra ver de novo."));
       c.setLayoutParams(margemCard()); conteudo.addView(c);
-      emConteudo=false; return; }
+      emConteudo=false;
+      if(trocouTela&&rolagemPrincipal!=null)
+        rolagemPrincipal.post(()->rolagemPrincipal.scrollTo(0,0));
+      return; }
     if(ultimoResumo!=null) conteudo.addView(cartaoVoz());
     if("qr".equals(tela)&&notaQr!=null) desenharConferenciaQr();
+    else if("carrinho".equals(tela)) desenharCarrinho();
     else if("historico".equals(tela)) desenharHistorico(); else if("falta".equals(tela)) desenharFaltas();
     else if("receitas".equals(tela)) desenharReceitas();
     else if("comparativo".equals(tela)) desenharComparativo();
@@ -1149,10 +1338,22 @@ public class MainActivity extends Activity {
     Space respiroFinal=new Space(this);
     conteudo.addView(respiroFinal,new LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT,
-      Math.round(dp(28)*escalaLetra())));
+      Math.round(dp(72)*escalaLetra())));
     emConteudo=false;
+    // Trocar de aba/tela abre no topo: a ScrollView reaproveitada
+    // guardava a posicao e a Semanal parecia vazia (print Su:
+    // estimativa de 7 itens, itens acima fora da vista). Redesenho
+    // da mesma tela mantem a posicao (marcar quadradinho etc.).
+    if(rolagemPrincipal!=null)
+      rolagemPrincipal.post(()->rolagemPrincipal.scrollTo(0,
+        trocouTela?0:rolagemAntes));
   }
   String contextoCabecalho(){
+    if("carrinho".equals(tela)) return modoCompras
+      ?("livre".equals(listaComprando)?"Compra livre"
+        :"falta".equals(listaComprando)?"Semanal":"Mensal")
+        +" · você está no mercado"
+      :"Cheguei no mercado: compra livre ou com lista";
     if("falta".equals(tela)) return modoCompras&&"falta".equals(listaComprando)
       ?"Comprando a lista semanal · fala item e preço"
       :"O que falta em casa esta semana";
@@ -1167,21 +1368,25 @@ public class MainActivity extends Activity {
     if("prelista".equals(tela)) return "Sem valores · revisa e confirma";
     if("qr".equals(tela)) return "Confere antes de arquivar no histórico";
     return ""; }
+  /** Aviso curto discreto (Su: card Anotado horrivel ocupando a
+      tela): uma linha so, sem card grande, Desfazer pequeno. */
   View cartaoVoz(){
-    LinearLayout c=new LinearLayout(this); c.setOrientation(LinearLayout.VERTICAL);
-    aplicarCardDestaque(c);
-    c.addView(texto("✓ Anotado: "+ultimoResumo,20,COR_ESC,true));
-    LinearLayout linha=new LinearLayout(this); linha.setOrientation(LinearLayout.HORIZONTAL); linha.setPadding(0,dp(8),0,0);
-    Button corrigir=botaoDetalhe("✏️ Corrigir"), desfazer=botaoDetalhe("↩ Desfazer");
+    LinearLayout c=new LinearLayout(this);
+    c.setOrientation(LinearLayout.HORIZONTAL);
+    c.setGravity(Gravity.CENTER_VERTICAL);
+    c.setPadding(dp(4),dp(6),dp(4),dp(6));
+    TextView aviso=texto("✓ "+ultimoResumo,14.5f,COR_ESC,false);
+    aviso.setSingleLine(true);
+    aviso.setEllipsize(android.text.TextUtils.TruncateAt.END);
+    c.addView(aviso,new LinearLayout.LayoutParams(0,
+      ViewGroup.LayoutParams.WRAP_CONTENT,1));
+    Button desfazer=botaoAcaoPrevia("↩ Desfazer",false);
     desfazer.setTextColor(VERMELHO);
-    corrigir.setOnClickListener(v->{ if(ultimoItem!=null)abrirItem(ultimoItem); });
-    desfazer.setOnClickListener(v->{ if(estadoAntesVoz!=null){estado=Estado.deJson(estadoAntesVoz);ultimoResumo=null;mudou();} });
-    linha.addView(corrigir,lpBotaoDetalhe(true));
-    linha.addView(desfazer,lpBotaoDetalhe(false));
-    c.addView(linha);
-    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
-    lp.bottomMargin=dp(10); c.setLayoutParams(lp); return c;
-  }
+    desfazer.setOnClickListener(v->{ if(estadoAntesVoz!=null){
+      estado=Estado.deJson(estadoAntesVoz); ultimoResumo=null;
+      mudou(); } });
+    c.addView(desfazer);
+    return c; }
   View cartaoLocal(){
     LinearLayout c=new LinearLayout(this); c.setOrientation(LinearLayout.HORIZONTAL);
     c.setGravity(Gravity.CENTER_VERTICAL); aplicarCard(c);
@@ -1236,8 +1441,682 @@ public class MainActivity extends Activity {
     form.addView(linhaSec);
     d.show();
   }
+
+  /** Carrinho estilo Mapew no desenho da Su (azul ceu, folha
+      branca, respiro): total gigante, limite e faltam, com botoes
+      nomeados Falar item / Etiqueta / Adicionar manual visiveis
+      dentro do painel, sem cobrir item nenhum. */
+  View painelCarrinho(String contexto){
+    // IGUAL a previa aprovada pela Su 17/12/2026 ("perfeita"):
+    // folha branca, TOTAL DO CARRINHO, gigante, limite/faltam,
+    // lista completa verde. Botoes Falar/Etiqueta/Manual no fim
+    // da lista (acoesCarrinho), uma vez so.
+    long total=estado.totalCarrinho(contexto);
+    int[] prog=estado.progressoCarrinho(contexto);
+    LinearLayout painel=new LinearLayout(this);
+    painel.setOrientation(LinearLayout.VERTICAL);
+    painel.setBackgroundColor(Color.WHITE);
+    painel.setPadding(0,dp(18),0,dp(6));
+    TextView rotulo=texto("TOTAL DO CARRINHO",13,0xFF52738C,true);
+    rotulo.setLetterSpacing(0.18f); painel.addView(rotulo);
+    TextView gigante=texto(Logica.fmt(total),44,COR_ESC,true);
+    gigante.setPadding(0,dp(4),0,0); painel.addView(gigante);
+    painel.addView(texto(prog[0]+(prog[0]==1?" item":" itens")
+      +" no carrinho",15,0xFF52738C,false));
+    long limite=estado.limite();
+    long faltam=Logica.faltamLimite(limite,total);
+    LinearLayout linhaLimite=new LinearLayout(this);
+    linhaLimite.setOrientation(LinearLayout.HORIZONTAL);
+    linhaLimite.setPadding(0,dp(16),0,0);
+    linhaLimite.addView(texto("Limite de gasto",15,COR_TEXTO,true),
+      new LinearLayout.LayoutParams(0,
+        ViewGroup.LayoutParams.WRAP_CONTENT,1));
+    TextView txtFaltam=texto(faltam>=0
+      ?"faltam "+Logica.fmt(faltam)
+      :"⚠ passou "+Logica.fmt(-faltam),15,
+      faltam<0?VERMELHO:COR,true);
+    txtFaltam.setGravity(Gravity.END);
+    linhaLimite.addView(txtFaltam);
+    linhaLimite.setOnClickListener(v->editarLimite());
+    painel.addView(linhaLimite);
+    ProgressBar barraLimite=new ProgressBar(this,null,
+      android.R.attr.progressBarStyleHorizontal);
+    barraLimite.setMax(1000);
+    barraLimite.setProgress(limite>0
+      ?(int)Math.min(1000,total*1000/limite):0);
+    barraLimite.getProgressDrawable().setColorFilter(
+      faltam<0?VERMELHO:COR,PorterDuff.Mode.SRC_IN);
+    LinearLayout.LayoutParams lpBarra=new LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT,dp(7));
+    lpBarra.topMargin=dp(8); lpBarra.bottomMargin=dp(6);
+    painel.addView(barraLimite,lpBarra);
+    painel.addView(texto("limite "+Logica.fmt(limite),13,0xFF52738C,false));
+    if(Logica.listaCompleta(prog[0],prog[1])){
+      LinearLayout completa=new LinearLayout(this);
+      completa.setOrientation(LinearLayout.VERTICAL);
+      completa.setBackground(fundo(0xFFE3F4E8,16));
+      completa.setPadding(dp(16),dp(12),dp(16),dp(12));
+      completa.addView(texto("✅ Lista completa",17,0xFF176B3A,true));
+      completa.addView(texto(prog[0]+" de "+prog[1]
+        +" no carrinho, nada esquecido",14,0xFF3F5F4A,false));
+      LinearLayout.LayoutParams lpCompleta=new LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.WRAP_CONTENT);
+      lpCompleta.topMargin=dp(14); lpCompleta.bottomMargin=dp(8);
+      painel.addView(completa,lpCompleta);
+    }
+    return painel; }
+  /** Linha do item pegou igual a previa: check verde (toca = tirar
+      do carrinho), emoji, nome riscado, sub, valor a direita. */
+  View linhaCarrinhoPegou(final JSONObject i){
+    LinearLayout c=new LinearLayout(this);
+    c.setOrientation(LinearLayout.HORIZONTAL);
+    c.setGravity(Gravity.CENTER_VERTICAL);
+    c.setBackgroundColor(Color.WHITE);
+    c.setPadding(0,dp(11),0,dp(11));
+    TextView check=texto("✓",17,Color.WHITE,true);
+    check.setGravity(Gravity.CENTER);
+    check.setBackground(fundo(0xFF1FA855,8));
+    check.setContentDescription("Desfazer "+nome(i)+": volta pra lista");
+    check.setOnClickListener(v->{ estadoAntesVoz=estado.paraJson();
+      String aviso=estado.desfazerComprado(i);
+      ultimoResumo=aviso; ultimoItem=null; mudou(); toast(aviso); });
+    c.addView(check,new LinearLayout.LayoutParams(dp(34),dp(34)));
+    TextView em=textoEmoji(nome(i),i.optString("categoria","Outros"));
+    em.setPadding(dp(10),0,dp(4),0); c.addView(em);
+    LinearLayout meio=new LinearLayout(this);
+    meio.setOrientation(LinearLayout.VERTICAL);
+    String marcaLinha=Estado.marcaDoItem(i);
+    TextView tn=texto(nome(i)+(marcaLinha.isEmpty()?"":" · "+marcaLinha),
+      17,CINZA,false);
+    tn.setSingleLine(true);
+    tn.setEllipsize(android.text.TextUtils.TruncateAt.END);
+    tn.setPaintFlags(tn.getPaintFlags()|Paint.STRIKE_THRU_TEXT_FLAG);
+    meio.addView(tn);
+    String sub=i.optBoolean("porPeso")
+      ?i.optInt("pesoGramas")+" g"
+      :Logica.rotuloQuantidade(i.optInt("qtd",1),
+        i.optString("unidade","un"))
+        +(i.optString("tamanhoEmbalagem","").isEmpty()?""
+          :" × "+i.optString("tamanhoEmbalagem"));
+    meio.addView(texto(sub,13.5f,CINZA,false));
+    c.addView(meio,new LinearLayout.LayoutParams(0,
+      ViewGroup.LayoutParams.WRAP_CONTENT,1));
+    TextView valor=texto(Logica.fmt(Estado.subtotalItem(i)),17,COR_ESC,true);
+    valor.setSingleLine(true); valor.setPadding(dp(10),0,dp(8),0);
+    c.addView(valor);
+    // comprado: so Excluir (check verde e o desfazer) — Comprei
+    // duplicado espremia o nome ate quebrar "Ov/os" (print Su)
+    Button excluirCarrinho=botaoAcaoPrevia("🗑 Excluir",false);
+    excluirCarrinho.setTextColor(VERMELHO);
+    excluirCarrinho.setContentDescription(
+      "Excluir "+nome(i)+" do carrinho");
+    excluirCarrinho.setOnClickListener(v->{
+      estadoAntesVoz=estado.paraJson();
+      String aviso=estado.excluirDoCarrinho(i);
+      ultimoResumo=aviso; ultimoItem=null; mudou(); toast(aviso); });
+    c.addView(excluirCarrinho);
+    c.setOnClickListener(v->abrirItem(i));
+    return c; }
+  /** Botoes do Carrinho nomeados e juntos numa fileira so
+      (Su 17/12/2026, print): Etiqueta, Maos livres e Falar
+      item, tres larguras iguais, fonte que encolhe pra caber
+      sem cortar no Moto G52 nem com letra maior. */
+  void acoesCarrinho(String contexto){
+    LinearLayout linha=new LinearLayout(this);
+    linha.setOrientation(LinearLayout.HORIZONTAL);
+    linha.setPadding(0,dp(16),0,0);
+    Button etiqueta=botaoSecundario("📷 Etiqueta");
+    etiqueta.setContentDescription(
+      "Ler etiqueta da gôndola por foto, sem salvar na galeria");
+    etiqueta.setOnClickListener(v->pedirCameraEtiqueta());
+    Button maos=botaoSecundario(maosLivres
+      ?"■ Parar mãos livres":"🙌 Mãos livres");
+    maos.setContentDescription(maosLivres
+      ?"Parar mãos livres":"Ligar mãos livres no mercado");
+    maos.setOnClickListener(v->alternarMaosLivres());
+    Button falar=botaoPrimario("🎤 Falar item");
+    falar.setContentDescription(
+      "Falar item: toca, fala item e preço, toca de novo pra anotar");
+    falar.setOnTouchListener((v,ev)->{
+      if(v.getParent()!=null)
+        v.getParent().requestDisallowInterceptTouchEvent(true);
+      String acao=Logica.acaoToqueMic(ev.getActionMasked());
+      if("apertar".equals(acao)){ v.setPressed(true); apertarMic(); }
+      else if("soltar".equals(acao)){ v.setPressed(false); soltarMic(); }
+      return true; });
+    Button[] botoes={etiqueta,maos,falar};
+    for(int k=0;k<botoes.length;k++){
+      Button b=botoes[k];
+      b.setSingleLine(true);
+      b.setPadding(dp(4),dp(4),dp(4),dp(4));
+      b.setMinWidth(0); b.setMinimumWidth(0);
+      // encolhe a fonte pra caber inteiro, nunca corta o nome
+      b.setAutoSizeTextTypeUniformWithConfiguration(
+        11,Math.round(15*escalaLetra()/Logica.LETRA_MEDIA),1,
+        android.util.TypedValue.COMPLEX_UNIT_SP);
+      LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(
+        0,dp(54),1);
+      if(k>0)lp.leftMargin=dp(6);
+      linha.addView(b,lp); }
+    conteudo.addView(linha);
+    Button manual=new Button(this);
+    manual.setText("+  Adicionar item manual");
+    manual.setTextSize(16*escalaLetra()/Logica.LETRA_MEDIA);
+    manual.setTextColor(COR); manual.setAllCaps(false);
+    GradientDrawable tracejado=new GradientDrawable();
+    tracejado.setColor(Color.WHITE); tracejado.setCornerRadius(dp(14));
+    tracejado.setStroke(Math.max(1,dp(1)),0xFF9CC8E8,dp(6),dp(4));
+    manual.setBackground(tracejado);
+    manual.setOnClickListener(v->{
+      if("falta".equals(contexto))novaFaltaManual();
+      else novoItemManual("livre".equals(contexto)); });
+    LinearLayout.LayoutParams lpM=new LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT,dp(52));
+    lpM.topMargin=dp(10); conteudo.addView(manual,lpM); }
+  /** Estimativa no rodape da lista (ideia Mapew): valor pelos
+      precos conhecidos, itens e quantos ainda nao tem preco. */
+  int ocultosNaCategoria(String contexto){
+    return ocultosNaCategoria(contexto,false); }
+  int ocultosNaCategoria(String contexto,boolean soFlag){
+    int n=0;
+    if("falta".equals(contexto)){
+      JSONArray fs=estado.faltas();
+      for(int k=0;k<fs.length();k++){ JSONObject f=fs.optJSONObject(k);
+        if(f==null||f.optBoolean("excluido"))continue;
+        if(soFlag&&!Estado.flagCarrinho(f))continue;
+        if("receita".equals(f.optString("origem"))){
+          String nomeRec=f.optString("receitaNome","Receita");
+          String chaveRec="lista_receita_oculta_"
+            +Logica.semAcento(nomeRec).replaceAll("[^a-z0-9]+","_");
+          if(recolhidoPref(chaveRec,false))n++;
+        } else {
+          String cat=f.optString("categoria","");
+          if(cat.isEmpty())cat=Logica.categoriaSugerida(nome(f));
+          if(categoriaRecolhida(cat))n++; } }
+    } else {
+      JSONArray a=estado.itens();
+      for(int k=0;k<a.length();k++){ JSONObject i=a.optJSONObject(k);
+        if(i==null||i.optBoolean("excluido")||Estado.itemSemanal(i)
+            ||"peguei".equals(i.optString("status"))
+            ||"faltante".equals(i.optString("status")))continue;
+        if(soFlag&&!Estado.flagCarrinho(i))continue;
+        String cat=i.optString("categoria","");
+        if(cat.isEmpty())cat=Logica.categoriaSugerida(nome(i));
+        if(categoriaRecolhida(cat))n++; } }
+    return n; }
+  View linhaEstimativa(String contexto){
+    long[] est=estado.estimativaLista(contexto);
+    if(est[1]<=0)return null;
+    TextView t=texto(Logica.textoEstimativa(est[0],(int)est[1],
+      (int)est[2],ocultosNaCategoria(contexto,true)),
+      14.5f,COR_TEXTO,true);
+    t.setBackground(fundo(COR_SUAVE,14));
+    t.setLineSpacing(0,1.15f);
+    t.setPadding(dp(14),dp(11),dp(14),dp(12));
+    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT,
+      ViewGroup.LayoutParams.WRAP_CONTENT);
+    lp.topMargin=dp(14); lp.bottomMargin=dp(18);
+    t.setLayoutParams(lp);
+    return t; }
+  View botaoCompartilharLista(){
+    LinearLayout linha=new LinearLayout(this);
+    linha.setOrientation(LinearLayout.HORIZONTAL);
+    linha.setBackgroundColor(Color.WHITE);
+    linha.setPadding(0,dp(2),0,dp(2));
+    Button b=botaoSecundario("👥 Compartilhar");
+    b.setTextSize(14.5f*escalaLetra()/Logica.LETRA_MEDIA);
+    b.setSingleLine(true); b.setPadding(dp(6),dp(4),dp(6),dp(4));
+    b.setMinHeight(dp(52)); b.setMinimumHeight(dp(52));
+    b.setOnClickListener(v->abrirCompartilharFamilia());
+    Button catalogo=botaoSecundario("🗂 Ver catálogo");
+    catalogo.setTextSize(14.5f*escalaLetra()/Logica.LETRA_MEDIA);
+    catalogo.setSingleLine(true);
+    catalogo.setPadding(dp(6),dp(4),dp(6),dp(4));
+    catalogo.setMinHeight(dp(52)); catalogo.setMinimumHeight(dp(52));
+    catalogo.setOnClickListener(v->abrirCatalogo(
+      "lista".equals(tela)?"lista":"falta"));
+    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(52),1);
+    lp.topMargin=dp(10);
+    linha.addView(b,lp);
+    LinearLayout.LayoutParams lp2=new LinearLayout.LayoutParams(0,dp(52),1);
+    lp2.topMargin=dp(10); lp2.leftMargin=dp(8);
+    linha.addView(catalogo,lp2);
+    return linha; }
+
+  /** Seletor de quantidade -/+ com unidade (Su v2.30: catalogo e
+      campo rapido adicionavam sem perguntar quantidade). */
+  View seletorQuantidade(final int[] qtd,final String[] unidade){
+    return seletorQuantidade(qtd,unidade,false); }
+  View seletorQuantidade(final int[] qtd,final String[] unidade,
+      boolean compacto){
+    LinearLayout linha=new LinearLayout(this);
+    linha.setOrientation(LinearLayout.HORIZONTAL);
+    linha.setGravity(Gravity.CENTER_VERTICAL);
+    Button menos=botaoSecundario("−");
+    menos.setTextSize(20); menos.setContentDescription("Diminuir quantidade");
+    final TextView rotulo=textoPrevia(
+      Logica.rotuloQuantidade(qtd[0],unidade[0]),16,COR_TEXTO,true);
+    rotulo.setGravity(Gravity.CENTER); rotulo.setSingleLine(true);
+    rotulo.setMinWidth(dp(compacto?48:62));
+    Button mais=botaoSecundario("+");
+    mais.setTextSize(20); mais.setContentDescription("Aumentar quantidade");
+    menos.setOnClickListener(v->{ qtd[0]=Math.max(1,qtd[0]-1);
+      rotulo.setText(Logica.rotuloQuantidade(qtd[0],unidade[0])); });
+    mais.setOnClickListener(v->{ qtd[0]=Math.min(999,qtd[0]+1);
+      rotulo.setText(Logica.rotuloQuantidade(qtd[0],unidade[0])); });
+    linha.addView(menos,new LinearLayout.LayoutParams(
+      dp(compacto?36:42),dp(44)));
+    linha.addView(rotulo);
+    linha.addView(mais,new LinearLayout.LayoutParams(
+      dp(compacto?36:42),dp(44)));
+    return linha; }
+  /** Aba Carrinho / Cheguei no mercado (Su: aba separada, visivel e
+      nomeada; Listas anotam, Carrinho compra, Estoque e armario). */
+  void desenharCarrinho(){
+    String contexto=listaComprando;
+    LinearLayout escolha=new LinearLayout(this);
+    escolha.setOrientation(LinearLayout.HORIZONTAL);
+    escolha.setPadding(0,dp(10),0,0);
+    String[][] ops={{"livre","🛒 Livre"},{"falta","🏠 Semanal"},{"lista","🗓 Mensal"}};
+    for(int k=0;k<ops.length;k++){ final String destino=ops[k][0];
+      boolean ativa=destino.equals(contexto);
+      Button b=botaoSecundario(ops[k][1]);
+      b.setTextSize(16*escalaLetra()/Logica.LETRA_MEDIA);
+      b.setBackground(fundoBotao(ativa?COR:0xFFEAF4FB,999,ativa?0:BORDA_CARD));
+      b.setTextColor(ativa?Color.WHITE:COR_ESC);
+      b.setOnClickListener(v->{ if(modoCompras&&!destino.equals(listaComprando)){
+          toast("Termina esta compra antes de trocar de lista 🙂"); return; }
+        listaComprando=destino;
+        if(!"livre".equals(destino))ultimaLista=destino; desenhar(); });
+      LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(48),1);
+      if(k>0)lp.leftMargin=dp(8);
+      escolha.addView(b,lp); }
+    if(!modoCompras){
+      // Marcou o check na lista, item ENTRA no carrinho (Su
+      // 18/12/2026): aba mostra marcados (falta pegar) e peguei
+      // mesmo antes do Cheguei; Cheguei abre a compra livre/com lista.
+      conteudo.addView(escolha);
+      conteudo.addView(botaoCheguei(contexto));
+      int[] selCar=estado.selecaoCarrinho(contexto);
+      conteudo.addView(textoApoio(
+        "Compra livre: toca Cheguei e vai anotando o que pegar "
+        +"(voz, etiqueta ou manual), espelho do caixa pra conferir "
+        +"a nota. Lista é opcional: marcou o quadradinho na lista, "
+        +"o item entra aqui ("+selCar[0]+" de "+selCar[1]+" marcados)."));
+    }
+    conteudo.addView(painelCarrinho(contexto));
+    if("livre".equals(contexto)){
+      // compra livre: peguei de qualquer origem + marcados das
+      // listas como opcional (subir se ela quiser)
+      boolean algumLivre=false;
+      JSONArray aLivre=estado.itens();
+      for(int k=0;k<aLivre.length();k++){ JSONObject i=aLivre.optJSONObject(k);
+        if(i!=null&&!i.optBoolean("excluido")
+            &&"peguei".equals(i.optString("status"))){
+          algumLivre=true; conteudo.addView(linhaCarrinhoPegou(i)); } }
+      if(!algumLivre)conteudo.addView(textoApoio(
+        "Carrinho vazio. Fala o item e o preço, lê a etiqueta ou "
+        +"adiciona manual — sem precisar de lista."));
+    } else if("falta".equals(contexto)){
+      java.util.Set<String> jaComprados=new java.util.HashSet<>();
+      JSONArray itensJa=estado.itens();
+      for(int k=0;k<itensJa.length();k++){
+        JSONObject ij=itensJa.optJSONObject(k);
+        if(ij!=null&&!ij.optBoolean("excluido")
+            &&Estado.itemSemanal(ij)
+            &&"peguei".equals(ij.optString("status")))
+          jaComprados.add(Logica.semAcento(
+            Logica.tipoProduto(nome(ij),Estado.marcaDoItem(ij)))); }
+      JSONArray fs=estado.faltas(); boolean alguma=false;
+      for(int k=0;k<fs.length();k++){ final JSONObject f=fs.optJSONObject(k);
+        if(f==null||f.optBoolean("excluido")
+            ||!Estado.flagCarrinho(f)
+            ||jaComprados.contains(Logica.semAcento(
+              Logica.tipoProduto(nome(f),
+                Estado.marcaPreferida(f)))))continue; alguma=true;
+        LinearLayout c=new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        aplicarCard(c); c.setPadding(0,dp(12),0,dp(11));
+        LinearLayout linha=new LinearLayout(this);
+        linha.setOrientation(LinearLayout.HORIZONTAL);
+        linha.setGravity(Gravity.CENTER_VERTICAL);
+        linha.addView(textoEmoji(nome(f),f.optString("categoria","Outros")));
+        LinearLayout meio=new LinearLayout(this);
+        meio.setOrientation(LinearLayout.VERTICAL);
+        meio.addView(textoPrevia(nome(f),18,COR_TEXTO,false));
+        meio.addView(texto(Logica.rotuloQuantidade(f.optInt("qtd",1),
+          f.optString("unidade","un"))+" · falta pegar",14,CINZA,false));
+        linha.addView(meio,new LinearLayout.LayoutParams(
+          0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
+        Button comprei=botaoAcaoPrevia("✓ Comprei",true);
+        comprei.setOnClickListener(v->dialogoCompreiCarrinho(f));
+        linha.addView(comprei);
+        Button excluirCar=botaoAcaoPrevia("🗑 Excluir",false);
+        excluirCar.setTextColor(VERMELHO);
+        excluirCar.setContentDescription("Excluir "+nome(f)
+          +" do carrinho: volta pra lista desmarcado");
+        excluirCar.setOnClickListener(v->{
+          estadoAntesVoz=estado.paraJson();
+          String aviso=estado.excluirDoCarrinho(f);
+          ultimoResumo=aviso; ultimoItem=null; mudou(); toast(aviso); });
+        linha.addView(excluirCar);
+        linha.setOnClickListener(v->abrirFalta(f));
+        c.addView(linha); conteudo.addView(c); }
+      JSONArray a=estado.itens();
+      for(int k=0;k<a.length();k++){ JSONObject i=a.optJSONObject(k);
+        if(i!=null&&!i.optBoolean("excluido")&&Estado.itemSemanal(i)
+            &&"peguei".equals(i.optString("status"))){
+          alguma=true; conteudo.addView(linhaCarrinhoPegou(i)); } }
+      if(!alguma)conteudo.addView(textoApoio(
+        "Nada marcado na Semanal. Marca o quadradinho em Listas → Semanal."));
+    } else {
+      JSONArray a=estado.itens(); boolean algum=false;
+      java.util.List<JSONObject> vis=new ArrayList<>();
+      for(int k=0;k<a.length();k++){ JSONObject i=a.optJSONObject(k);
+        if(i!=null&&!i.optBoolean("excluido")&&!Estado.itemSemanal(i)
+            &&("peguei".equals(i.optString("status"))
+              ||Estado.flagCarrinho(i)))vis.add(i); }
+      vis.sort((x,y)->{ int px="peguei".equals(x.optString("status"))?1:0;
+        int py="peguei".equals(y.optString("status"))?1:0;
+        return px!=py?Integer.compare(px,py):compararCategoriaNome(x,y); });
+      for(JSONObject i:vis){ algum=true;
+        conteudo.addView("peguei".equals(i.optString("status"))
+          ?linhaCarrinhoPegou(i):linhaItem(i,true)); }
+      if(!algum)conteudo.addView(textoApoio(
+        "Nada marcado na Mensal. Marca o quadradinho em Listas → Mensal.")); }
+    acoesCarrinho(contexto);
+    if(modoCompras)conteudo.addView(botaoCheguei(contexto));
+    if(estado.totalCarrinho(contexto)>0&&!modoCompras){
+      Button fechar=botaoPrimario("Fechar compra no caixa");
+      fechar.setOnClickListener(v->fecharCompra(contexto));
+      LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,dp(ALT_BOTAO));
+      lp.topMargin=dp(10); conteudo.addView(fechar,lp); } }
+  /** Comprei: confirma quantidade/unidade/preco de gondola e move
+      pro carrinho. NAO vai pro armario; desfazer restaura a lista. */
+  void dialogoCompreiCarrinho(final JSONObject f){
+    LinearLayout caixa=new LinearLayout(this);
+    caixa.setOrientation(LinearLayout.VERTICAL);
+    caixa.setPadding(dp(18),dp(8),dp(18),0);
+    caixa.addView(texto("Risca e soma no carrinho. "
+      +"Não vai pro armário ainda.",15,CINZA,false));
+    final int[] qtd={Math.max(1,f.optInt("qtd",1))};
+    final String[] unidade={Logica.unidadeValida(f.optString("unidade","un"))};
+    caixa.addView(rotuloCampo("Quantidade"));
+    LinearLayout linhaQ=new LinearLayout(this);
+    linhaQ.setOrientation(LinearLayout.HORIZONTAL);
+    linhaQ.setGravity(Gravity.CENTER_VERTICAL);
+    linhaQ.addView(seletorQuantidade(qtd,unidade));
+    final Spinner spUnidade=seletorUnidade(unidade[0]);
+    spUnidade.setOnItemSelectedListener(
+      new android.widget.AdapterView.OnItemSelectedListener(){
+        public void onItemSelected(android.widget.AdapterView<?> pai,
+            View v,int pos,long id){ unidade[0]=Logica.UNIDADES[pos]; }
+        public void onNothingSelected(android.widget.AdapterView<?> pai){} });
+    LinearLayout.LayoutParams lpSp=new LinearLayout.LayoutParams(0,dp(48),1);
+    lpSp.leftMargin=dp(8); linhaQ.addView(spUnidade,lpSp);
+    caixa.addView(linhaQ);
+    boolean porPeso=f.optBoolean("porPeso")||estado.nomePorPeso(nome(f));
+    final EditText campoPeso=porPeso?campo("Peso em gramas (pode deixar vazio)",
+      "",InputType.TYPE_CLASS_NUMBER):null;
+    if(porPeso){ caixa.addView(rotuloCampo("Peso (gramas)"));
+      caixa.addView(campoPeso); }
+    long precoRef=f.optLong("precoReferenciaCentavos");
+    if(precoRef<=0)precoRef=estado.referencia(nome(f),
+      Estado.marcaPreferida(f));
+    final EditText campoPreco=campoDinheiro(
+      porPeso?"Preço total de gôndola (R$)":"Preço de gôndola, cada um (R$)",
+      precoRef);
+    caixa.addView(rotuloCampo(porPeso
+      ?"Preço total de gôndola (R$)":"Preço de gôndola, cada um (R$)"));
+    caixa.addView(campoPreco);
+    new AlertDialog.Builder(this)
+      .setTitle("✓ Comprei "+nome(f))
+      .setView(caixa)
+      .setPositiveButton("✓ Comprei",(d,w)->{
+        estadoAntesVoz=estado.paraJson();
+        int peso=campoPeso==null?0:Math.max(0,parseIntSeguro(
+          campoPeso.getText().toString(),0));
+        long preco=Logica.parsePrecoDigitado(campoPreco.getText().toString());
+        String aviso=estado.comprarFalta(f,qtd[0],peso,preco,unidade[0]);
+        ultimoResumo=aviso;
+        ultimoItem=null;
+        JSONArray a=estado.itens();
+        for(int k=a.length()-1;k>=0;k--){ JSONObject i=a.optJSONObject(k);
+          if(i!=null&&Estado.itemSemanal(i)
+              &&"peguei".equals(i.optString("status"))
+              &&Logica.semAcento(i.optString("nome"))
+                .equals(Logica.semAcento(nome(f)))){ ultimoItem=i; break; } }
+        listaComprando="falta"; tela="carrinho";
+        mudou(); toast(aviso); })
+      .setNegativeButton("Voltar",null).show(); }
+  /** Catalogo proprio: UMA linha por TIPO+TAMANHO, tamanho
+      discriminado (Margarina 500 g e 1 kg), marca nao aparece
+      nem separa (Su 17/12/2026). Buscar, categorias, quantidade
+      -/+ e + adiciona tipo+tamanho na lista atual. */
+  void abrirCatalogo(final String contexto){
+    LinearLayout form=new LinearLayout(this);
+    form.setOrientation(LinearLayout.VERTICAL);
+    form.setPadding(dp(18),dp(8),dp(18),dp(8));
+    form.addView(texto("O que você quer comprar?",20,COR_TEXTO,true));
+    final EditText buscaCat=campo("🔎 Buscar no catálogo","",
+      InputType.TYPE_CLASS_TEXT);
+    form.addView(buscaCat);
+    final LinearLayout listaCat=new LinearLayout(this);
+    listaCat.setOrientation(LinearLayout.VERTICAL);
+    ScrollView rolCat=new ScrollView(this);
+    rolCat.addView(listaCat);
+    form.addView(rolCat,new LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT,dp(430)));
+    final java.util.List<JSONObject> todos=estado.catalogoItens();
+    final java.util.Map<String,int[]> quantidadesCat=new java.util.HashMap<>();
+    final Runnable[] desenharCat=new Runnable[1];
+    desenharCat[0]=()->{
+      listaCat.removeAllViews();
+      String q=Logica.semAcento(buscaCat.getText().toString()).trim();
+      String categoriaAtual=null; int mostrados=0;
+      for(JSONObject itemCat:todos){
+        String nomeCat=itemCat.optString("nome","");
+        String tamanhoCat=itemCat.optString("tamanho","");
+        if(!q.isEmpty()&&!Logica.semAcento(nomeCat).contains(q)
+            &&!Logica.semAcento(tamanhoCat).contains(q))continue;
+        String cat=itemCat.optString("categoria","Outros");
+        if(!cat.equals(categoriaAtual)){
+          categoriaAtual=cat;
+          TextView titCat=texto(cat,16,COR_CAT,true);
+          titCat.setPadding(0,dp(14),0,dp(2));
+          listaCat.addView(titCat); }
+        mostrados++;
+        LinearLayout linhaCat=new LinearLayout(this);
+        linhaCat.setOrientation(LinearLayout.HORIZONTAL);
+        linhaCat.setGravity(Gravity.CENTER_VERTICAL);
+        linhaCat.setPadding(0,dp(8),0,dp(8));
+        LinearLayout meioCat=new LinearLayout(this);
+        meioCat.setOrientation(LinearLayout.VERTICAL);
+        meioCat.addView(texto(Logica.emojiItem(nomeCat,cat)+" "+nomeCat,
+          17,COR_TEXTO,false));
+        meioCat.addView(texto((tamanhoCat.isEmpty()?"":tamanhoCat+" · ")
+          +itemCat.optString("unidade","un"),13,CINZA,false));
+        linhaCat.addView(meioCat,new LinearLayout.LayoutParams(
+          0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
+        String chaveCat=Logica.semAcento(nomeCat)+"|"
+          +Logica.semAcento(tamanhoCat);
+        final int[] qtdCat=quantidadesCat.computeIfAbsent(
+          chaveCat,k->new int[]{1});
+        final String[] unidadeCat={
+          Logica.unidadeValida(itemCat.optString("unidade","un"))};
+        linhaCat.addView(seletorQuantidade(qtdCat,unidadeCat,true));
+        Button mais=botaoPrimario("+");
+        mais.setTextSize(20);
+        mais.setContentDescription("Adicionar "+nomeCat
+          +(tamanhoCat.isEmpty()?"":" "+tamanhoCat)+" na lista");
+        mais.setOnClickListener(v->{
+          int qtdAdd=Math.max(1,qtdCat[0]);
+          if("falta".equals(contexto)){
+            JSONObject fAdd=estado.adicionarFaltaTamanho(
+              nomeCat,qtdAdd,tamanhoCat);
+            try{ fAdd.put("unidade",unidadeCat[0]);
+              fAdd.put("atualizadoEm",System.currentTimeMillis());
+            }catch(Exception e){}
+            mudou(); toast(Logica.rotuloQuantidade(qtdAdd,unidadeCat[0])
+              +" de "+nomeCat+" na Semanal 🏠");
+          } else {
+            JSONObject existente=estado.acharPorNome(
+              tamanhoCat.isEmpty()?nomeCat:nomeCat+" "+tamanhoCat);
+            if(existente!=null&&!existente.optBoolean("excluido")
+                &&!Estado.itemSemanal(existente)
+                &&!"peguei".equals(existente.optString("status"))){
+              try{ existente.put("qtd",
+                  Math.max(1,existente.optInt("qtd",1))+qtdAdd);
+                existente.put("unidade",unidadeCat[0]);
+                if(!tamanhoCat.isEmpty())
+                  existente.put("tamanhoEmbalagem",tamanhoCat);
+                existente.put("atualizadoEm",System.currentTimeMillis());
+              }catch(Exception e){}
+            } else {
+              JSONObject novoCat=Estado.novoItem(nomeCat,cat,qtdAdd,
+                estado.referencia(nomeCat,""),"");
+              try{ novoCat.put("unidade",unidadeCat[0]);
+                if(!tamanhoCat.isEmpty())
+                  novoCat.put("tamanhoEmbalagem",tamanhoCat);
+              }catch(Exception e){}
+              estado.adicionar(novoCat); }
+            mudou(); toast(Logica.rotuloQuantidade(qtdAdd,unidadeCat[0])
+              +" de "+nomeCat+" na Mensal 🛒"); }
+          desenharCat[0].run(); });
+        LinearLayout.LayoutParams lpMais=new LinearLayout.LayoutParams(dp(46),dp(48));
+        lpMais.leftMargin=dp(6);
+        linhaCat.addView(mais,lpMais);
+        listaCat.addView(linhaCat); }
+      if(mostrados==0)listaCat.addView(textoApoio(
+        "Nada no seu catálogo com esse nome ainda.")); };
+    buscaCat.addTextChangedListener(new TextWatcher(){
+      public void beforeTextChanged(CharSequence s,int a,int b,int c){}
+      public void onTextChanged(CharSequence s,int a,int b,int c){}
+      public void afterTextChanged(Editable e){ desenharCat[0].run(); } });
+    desenharCat[0].run();
+    new AlertDialog.Builder(this).setTitle("🗂 Catálogo")
+      .setView(form).setPositiveButton("Pronto",null).show(); }
+
+  /** Campo rapido no topo da lista: digita com autocomplete,
+      escolhe quantidade -/+ e unidade, toca + Adicionar.
+      Aceita "2 leite 4,50" (quantidade digitada manda). */
+  View campoRapidoTopo(final String contexto){
+    LinearLayout caixa=new LinearLayout(this);
+    caixa.setOrientation(LinearLayout.VERTICAL);
+    caixa.setBackgroundColor(Color.WHITE);
+    caixa.setPadding(0,dp(4),0,dp(6));
+    LinearLayout linha=new LinearLayout(this);
+    linha.setOrientation(LinearLayout.HORIZONTAL);
+    linha.setGravity(Gravity.CENTER_VERTICAL);
+    final EditText campoRapido=campo("＋  O que falta pegar?","",
+      InputType.TYPE_CLASS_TEXT);
+    campoRapido.setBackground(fundo(Color.WHITE,99));
+    campoRapido.setPadding(dp(16),dp(12),dp(16),dp(12));
+    final String[] marcaRapida={""};
+    final String[] categoriaRapida={""};
+    final int[] qtdRapida={1};
+    final String[] unidadeRapida={"un"};
+    Button adicionar=botaoPrimario("+ Adicionar");
+    adicionar.setTextSize(15*escalaLetra()/Logica.LETRA_MEDIA);
+    adicionar.setOnClickListener(v->{
+      String textoRapido=campoRapido.getText().toString().trim();
+      if(textoRapido.isEmpty()){
+        toast("Me diz o que falta pegar 🙂");
+        campoRapido.requestFocus(); return; }
+      String[] rapido=Logica.interpretarAdicaoRapida(textoRapido);
+      String[] nomeMarca=Logica.extrairMarca(rapido[0]);
+      String marcaItem=marcaRapida[0].isEmpty()
+        ?nomeMarca[1]:marcaRapida[0];
+      boolean qtdDigitada=textoRapido.matches("^\\d+\\s+.*");
+      int q=qtdDigitada?Math.max(1,Integer.parseInt(rapido[1]))
+        :Math.max(1,qtdRapida[0]);
+      long precoRapido=Long.parseLong(rapido[2]);
+      if("falta".equals(contexto)){
+        JSONObject existenteF=estado.acharFalta(nomeMarca[0]);
+        int antesF=existenteF!=null?existenteF.optInt("qtd",1):0;
+        JSONObject f=estado.adicionarFalta(nomeMarca[0],q,marcaItem);
+        try{ f.put("qtd",antesF+q);
+          f.put("unidade",unidadeRapida[0]);
+          if(!categoriaRapida[0].isEmpty())
+            f.put("categoria",categoriaRapida[0]);
+          if(precoRapido>0)
+            f.put("precoReferenciaCentavos",precoRapido);
+          f.put("atualizadoEm",System.currentTimeMillis());
+        }catch(Exception e){}
+        mudou(); toast(Logica.rotuloQuantidade(q,unidadeRapida[0])
+          +" de "+nomeMarca[0]+" na Semanal 🏠");
+      } else {
+        JSONObject existente=estado.acharPorNome(nomeMarca[0]);
+        if(existente!=null&&!existente.optBoolean("excluido")
+            &&!Estado.itemSemanal(existente)
+            &&!"peguei".equals(existente.optString("status"))){
+          try{ existente.put("qtd",
+              Math.max(1,existente.optInt("qtd",1))+q);
+            existente.put("unidade",unidadeRapida[0]);
+            if(precoRapido>0)
+              existente.put("precoRefCentavos",precoRapido);
+            existente.put("atualizadoEm",System.currentTimeMillis());
+          }catch(Exception e){}
+        } else {
+          long ref=precoRapido>0?precoRapido
+            :estado.referencia(nomeMarca[0],marcaItem);
+          JSONObject i=Estado.novoItem(nomeMarca[0],
+            categoriaRapida[0].isEmpty()
+              ?Logica.categoriaSugerida(nomeMarca[0]):categoriaRapida[0],
+            q,ref,marcaItem);
+          try{ i.put("unidade",unidadeRapida[0]); }catch(Exception e){}
+          estado.adicionar(i); }
+        mudou(); toast(Logica.rotuloQuantidade(q,unidadeRapida[0])
+          +" de "+nomeMarca[0]+" na Mensal 🛒"); } });
+    campoRapido.setOnEditorActionListener((v,acao,ev)->{
+      adicionar.performClick(); return true; });
+    linha.addView(campoRapido,new LinearLayout.LayoutParams(
+      0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
+    LinearLayout.LayoutParams lpAdd=new LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.WRAP_CONTENT,dp(50));
+    lpAdd.leftMargin=dp(8);
+    linha.addView(adicionar,lpAdd);
+    caixa.addView(linha);
+    LinearLayout linhaQtd=new LinearLayout(this);
+    linhaQtd.setOrientation(LinearLayout.HORIZONTAL);
+    linhaQtd.setGravity(Gravity.CENTER_VERTICAL);
+    linhaQtd.setPadding(0,dp(6),0,0);
+    linhaQtd.addView(texto("Quantidade",15,COR_TEXTO,true));
+    Space spQ=new Space(this);
+    linhaQtd.addView(spQ,new LinearLayout.LayoutParams(dp(8),1));
+    linhaQtd.addView(seletorQuantidade(qtdRapida,unidadeRapida));
+    final Spinner spUnidadeRapida=seletorUnidade(unidadeRapida[0]);
+    spUnidadeRapida.setOnItemSelectedListener(
+      new android.widget.AdapterView.OnItemSelectedListener(){
+        public void onItemSelected(android.widget.AdapterView<?> pai,
+            View v,int pos,long id){ unidadeRapida[0]=Logica.UNIDADES[pos]; }
+        public void onNothingSelected(android.widget.AdapterView<?> pai){} });
+    LinearLayout.LayoutParams lpSpR=new LinearLayout.LayoutParams(0,dp(48),1);
+    lpSpR.leftMargin=dp(8);
+    linhaQtd.addView(spUnidadeRapida,lpSpR);
+    caixa.addView(linhaQtd);
+    LinearLayout caixaSug=caixaAutocomplete(caixa);
+    ligarAutocomplete(campoRapido,caixaSug,sug->{
+      campoRapido.setText(sug.optString("nome",""));
+      marcaRapida[0]=sug.optString("marca","");
+      categoriaRapida[0]=sug.optString("categoria","");
+      String unSug=Logica.unidadeValida(sug.optString("unidade","un"));
+      unidadeRapida[0]=unSug;
+      for(int k=0;k<Logica.UNIDADES.length;k++)
+        if(Logica.UNIDADES[k].equals(unSug))spUnidadeRapida.setSelection(k); });
+    LinearLayout.LayoutParams lpCaixa=new LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT,
+      ViewGroup.LayoutParams.WRAP_CONTENT);
+    lpCaixa.topMargin=dp(10); lpCaixa.bottomMargin=dp(4);
+    caixa.setLayoutParams(lpCaixa);
+    return caixa; }
   void desenharLista(){
-    conteudo.addView(botaoCheguei("lista"));
+    conteudo.addView(botaoCompartilharLista());
+    conteudo.addView(campoRapidoTopo("lista"));
+    conteudo.addView(instrucaoFlag());
     // itens logo em seguida, na ordem do seletor (corredor ou nome);
     // carrinho semanal nao polui a Mensal
     JSONArray itens=estado.itens(); boolean algum=false;
@@ -1273,6 +2152,14 @@ public class MainActivity extends Activity {
         Toast.makeText(this,n+" itens da última compra entraram na lista",Toast.LENGTH_LONG).show(); });
       LinearLayout.LayoutParams lpR=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,dp(40));
       lpR.topMargin=dp(10); conteudo.addView(repetir,lpR); }
+    View estimativaMensal=linhaEstimativa("lista");
+    if(estimativaMensal!=null)conteudo.addView(estimativaMensal);
+    if(algum&&!modoCompras){
+      conteudo.addView(botaoCheguei("lista"));
+      int[] selMen=estado.selecaoCarrinho("lista");
+      if(selMen[1]>selMen[0])conteudo.addView(textoApoio(
+        "Os "+(selMen[1]-selMen[0])+" sem marcar ficam fora — "
+        +"continuam anotados aqui.")); }
     if(estado.totalCarrinho("lista")>0&&!modoCompras){ Button fechar=botaoPrimario("Fechar compra no caixa");
       fechar.setOnClickListener(v->fecharCompra("lista"));
       LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,dp(ALT_BOTAO));
@@ -1280,20 +2167,20 @@ public class MainActivity extends Activity {
   }
   // ===== modo compras: ela fala, o app risca/soma/compara =====
   void iniciarModoCompras(){
-    if("falta".equals(tela)||"lista".equals(tela))listaComprando=tela;
+    if("livre".equals(listaComprando)&&"carrinho".equals(tela)){ /* livre fica */ }
+    else if("falta".equals(tela)||"lista".equals(tela))listaComprando=tela;
     else if(!"falta".equals(ultimaLista)&&!"lista".equals(ultimaLista))
-      listaComprando="lista";
+      listaComprando="livre";
     else listaComprando=ultimaLista;
-    modoCompras=true; tela=listaComprando; ultimaLista=listaComprando;
-    maosLivres=true; montarTela();
-    toast("🛒 Comprando a lista "
-      +("falta".equals(listaComprando)?"semanal":"mensal")
-      +": fala item a item, com quantidade, marca e preço");
-    pedirMicrofone(true);
+    modoCompras=true; tela="carrinho";
+    if(!"livre".equals(listaComprando))ultimaLista=listaComprando;
+    // Padrao silencioso: aperta Falar item, fala, aperta Enviar.
+    // Maos livres NAO liga sozinho; so no botao explicito.
+    maosLivres=false; pararEscuta(); montarTela(); pintarBotaoMic();
   }
   void terminarModoCompras(){
     String contexto=modoCompras?listaComprando:contextoCompraAtual();
-    listaComprando=contexto; tela=contexto; ultimaLista=contexto;
+    listaComprando=contexto; tela="carrinho"; ultimaLista=contexto;
     modoCompras=false; maosLivres=false; pararEscuta(); montarTela();
     long carrinho=estado.totalCarrinho(contexto), limite=estado.limite();
     long infiltrados=0, referencia=0; int riscados=0, faltantes=0;
@@ -1313,15 +2200,29 @@ public class MainActivity extends Activity {
             ?i.optLong("precoGondolaCentavos"):i.optLong("precoCentavos");
           if(refG>0&&gondola>0)
             referencia+=(gondola-refG)*i.optInt("qtd",1); } }
-      else { faltantes++;
+      else if(Estado.flagCarrinho(i)){ faltantes++;
         if(faltou.length()>0)faltou.append(", ");
         faltou.append(nome(i)); } }
     if("falta".equals(contexto)){
       JSONArray fs=estado.faltas();
       for(int k=0;k<fs.length();k++){ JSONObject f=fs.optJSONObject(k);
-        if(f!=null&&!f.optBoolean("excluido")){ faltantes++;
+        if(f!=null&&!f.optBoolean("excluido")
+            &&Estado.flagCarrinho(f)){ faltantes++;
           if(faltou.length()>0)faltou.append(", ");
           faltou.append(nome(f)); } } }
+    if(carrinho<=0||riscados==0){
+      final String contextoZero=contexto;
+      new AlertDialog.Builder(this).setTitle("Carrinho zerado")
+        .setMessage(riscados==0
+          ?"Nada foi riscado ainda, então não vou arquivar compra de R$ 0,00 no histórico."
+          :"Tem item riscado sem preço, então o carrinho está R$ 0,00. Não vou arquivar assim; volta e informa o preço de gôndola.")
+        .setPositiveButton("Continuar comprando",(d,w)->{
+          listaComprando=contextoZero; ultimaLista=contextoZero;
+          tela="carrinho"; iniciarModoCompras(); })
+        .setNegativeButton("Sair sem arquivar",(d,w)->{
+          montarTela(); avisoVoz("Saiu da compra sem arquivar nada."); })
+        .show();
+      return; }
     StringBuilder resumo=new StringBuilder();
     resumo.append("Valor previsto da nota: ").append(Logica.fmt(carrinho))
       .append("\n🛒 No carrinho: ").append(Logica.fmt(carrinho))
@@ -1332,7 +2233,9 @@ public class MainActivity extends Activity {
         :"\n⚠ Passou "+Logica.fmt(-faltam)+" do limite de "+Logica.fmt(limite));
       if(infiltrados>0)resumo.append("\n🧺 Infiltrados na mensal: ").append(Logica.fmt(infiltrados));
       resumo.append("\n🛒 Mensal: ").append(Logica.fmt(carrinho));
-    } else resumo.append("\n🧺 Semanal: ").append(Logica.fmt(carrinho));
+    } else if("livre".equals(contexto))
+      resumo.append("\n🛒 Compra livre: ").append(Logica.fmt(carrinho));
+    else resumo.append("\n🧺 Semanal: ").append(Logica.fmt(carrinho));
     if(referencia!=0)
       resumo.append(referencia>0
         ?"\n📈 Gôndola "+Logica.fmt(referencia)+" a mais que na compra anterior"
@@ -1345,23 +2248,30 @@ public class MainActivity extends Activity {
       .setPositiveButton("📷 Ler QR do cupom",(d,w)->abrirLeitorQr())
       .setNeutralButton("Fechar manual",(d,w)->fecharCompra(contextoFinal))
       .setNegativeButton("Continuar comprando",(d,w)->{
-        tela=contextoFinal; ultimaLista=contextoFinal; iniciarModoCompras(); })
+        listaComprando=contextoFinal; ultimaLista=contextoFinal;
+        tela="carrinho"; iniciarModoCompras(); })
       .show();
   }
   int ordemBase(String nome){ for(int k=0;k<Estado.BASE.length;k++)
       if(Logica.semAcento((String)Estado.BASE[k][0]).equals(Logica.semAcento(nome)))return k;
     return 1000; }
-  View linhaItem(final JSONObject i){
-    LinearLayout c=new LinearLayout(this); c.setOrientation(LinearLayout.HORIZONTAL);
-    c.setGravity(Gravity.CENTER_VERTICAL); aplicarCard(c);
-    c.setPadding(0,dpCard(13),0,dpCard(13));
+  View linhaItem(final JSONObject i){ return linhaItem(i,false); }
+  View linhaItem(final JSONObject i,final boolean noCarrinho){
+    LinearLayout c=new LinearLayout(this); c.setOrientation(LinearLayout.VERTICAL);
+    aplicarCard(c);
+    c.setPadding(0,dpCard(13),0,dpCard(11));
+    LinearLayout topoItem=new LinearLayout(this);
+    topoItem.setOrientation(LinearLayout.HORIZONTAL);
+    topoItem.setGravity(Gravity.CENTER_VERTICAL);
     String status=i.optString("status");
     boolean pegou="peguei".equals(status);
+    boolean comFlag=Estado.flagCarrinho(i);
+    if(!pegou)c.setBackground(fundo(comFlag?COR_SUAVE:Color.WHITE,14));
     LinearLayout meio=new LinearLayout(this); meio.setOrientation(LinearLayout.VERTICAL);
     // Mensal pendente sem marca (Su: marca e na hora da compra);
     // marca aparece depois que pegou/registrou
     String marcaLinha=pegou?Estado.marcaDoItem(i):"";
-    TextView tn=textoSpec("",18,pegou?CINZA:COR_TEXTO,false);
+    TextView tn=textoSpec("",18,pegou||!comFlag?CINZA:COR_TEXTO,false);
     android.text.SpannableString rot=new android.text.SpannableString(
       nome(i)+(marcaLinha.isEmpty()?"":" · "+marcaLinha)
       +(i.optBoolean("infiltrado")?" · infiltrado":""));
@@ -1387,17 +2297,61 @@ public class MainActivity extends Activity {
           +(comprarMeta>0?" · comprar "+comprarMeta
             :" · já tem o bastante"); } }
     if("faltante".equals(status))sub=(sub.isEmpty()?"":sub+"  ·  ")+"→ vai pra próxima lista";
+    if(!pegou&&!comFlag)sub=(sub.isEmpty()?"":sub+"  ·  ")+"fica fora";
     if(!sub.isEmpty())meio.addView(texto(sub,14,CINZA,false));
-    c.addView(textoEmoji(nome(i),i.optString("categoria","Outros")));
-    c.addView(meio,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
+    if(!pegou)topoItem.addView(botaoFlagCarrinho(i));
+    topoItem.addView(textoEmoji(nome(i),i.optString("categoria","Outros")));
+    topoItem.addView(meio,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
     if(pegou){ TextView valor=textoSpec(Logica.fmt(Estado.subtotalItem(i)),18,COR,true);
-      valor.setSingleLine(true); valor.setPadding(dp(10),0,0,0); c.addView(valor); }
+      valor.setSingleLine(true); valor.setPadding(dp(10),0,dp(8),0); topoItem.addView(valor);
+      Button tirar=botaoAcaoPrevia("Excluir",false); tirar.setTextColor(VERMELHO);
+      tirar.setContentDescription("Excluir "+nome(i)+" do carrinho");
+      tirar.setOnClickListener(v->{ estadoAntesVoz=estado.paraJson();
+        String aviso=estado.excluirDoCarrinho(i);
+        ultimoResumo=aviso; ultimoItem=null; mudou(); toast(aviso); });
+      topoItem.addView(tirar); }
     else { int comprarDir=estado.quantidadeComprarItem(i);
       TextView qtdDir=textoSpec(comprarDir<=0?"comprar 0"
         :Logica.rotuloQuantidade(comprarDir,i.optString("unidade","un")),
         18,COR,true);
       qtdDir.setGravity(Gravity.END); qtdDir.setSingleLine(true);
-      qtdDir.setPadding(dp(10),0,0,0); c.addView(qtdDir); }
+      qtdDir.setPadding(dp(10),0,0,0); topoItem.addView(qtdDir); }
+    c.addView(topoItem);
+    if(!pegou){
+      // Comprei e Excluir nomeados na linha (Su: cade o excluir na
+      // lista) — sem esconder no modal
+      LinearLayout acoesItem=new LinearLayout(this);
+      acoesItem.setOrientation(LinearLayout.HORIZONTAL);
+      acoesItem.setPadding(dp(92),dp(9),0,0);
+      Button compreiItem=botaoAcaoPrevia("✓ Comprei",true);
+      compreiItem.setContentDescription("Comprei "+nome(i));
+      compreiItem.setOnClickListener(v->abrirItem(i));
+      acoesItem.addView(compreiItem);
+      Button excluirItem=botaoAcaoPrevia("🗑 Excluir",false);
+      excluirItem.setTextColor(VERMELHO);
+      excluirItem.setContentDescription(noCarrinho
+        ?"Excluir "+nome(i)+" do carrinho: volta pra lista desmarcado"
+        :"Excluir "+nome(i)+" da lista");
+      excluirItem.setOnClickListener(v->{
+        estadoAntesVoz=estado.paraJson();
+        if(noCarrinho){
+          String aviso=estado.excluirDoCarrinho(i);
+          ultimoResumo=aviso; ultimoItem=null; mudou(); toast(aviso);
+          return; }
+        estado.excluirItemLista(i);
+        try{ JSONObject ref=new JSONObject();
+          ref.put("nome",nome(i));
+          if(!Estado.saborItem(i).isEmpty())
+            ref.put("sabor",Estado.saborItem(i));
+          estado.excluirFaltaManual(ref);
+        }catch(Exception e){}
+        mudou(); toast(nome(i)+" saiu da lista 🗑"); });
+      LinearLayout.LayoutParams lpExcI=new LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT,
+        ViewGroup.LayoutParams.WRAP_CONTENT);
+      lpExcI.leftMargin=dp(8);
+      acoesItem.addView(excluirItem,lpExcI);
+      c.addView(acoesItem); }
     c.setOnClickListener(v->abrirItem(i));
     LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
     c.setLayoutParams(lp); return c;
@@ -1540,8 +2494,10 @@ public class MainActivity extends Activity {
   void desenharHistorico(){
     // filtro Mensal/Extra no TOPO, impossivel de perder (no print nao aparecia)
     JSONArray h=estado.historicoVisivel();
+    // Acao principal SEMPRE visivel, vazio ou com compras: salvar
+    // novembro nao pode fazer o Ler QR sumir (print Su v2.23).
+    conteudo.addView(botaoQr());
     if(h.length()==0){ if(barraHistorico!=null)barraHistorico.setVisibility(View.GONE);
-      conteudo.addView(botaoQr());
       LinearLayout vazio=colunaCard();
       vazio.addView(texto("🧾 Nenhuma compra fechada ainda",19,COR_ESC,true));
       TextView subV=textoApoio("Fecha uma compra ou lê o QR do cupom.");
@@ -1555,7 +2511,7 @@ public class MainActivity extends Activity {
       if(!x.isEmpty()&&vistosHist.add(Logica.semAcento(x)))locaisHist.add(x); }
     if(barraHistorico!=null){
       barraHistorico.removeAllViews();
-      barraHistorico.setVisibility(View.GONE);
+      barraHistorico.setVisibility(View.VISIBLE);
       // UMA fileira so, chips compactos rolaveis: tipo, QR e locais
       // (print da Su: filtros enormes em duas fileiras ocupando a tela)
       HorizontalScrollView rolChips=new HorizontalScrollView(this);
@@ -1571,13 +2527,6 @@ public class MainActivity extends Activity {
           ViewGroup.LayoutParams.WRAP_CONTENT,dp(36));
         if(k>0)lpChip.leftMargin=dp(8);
         linhaChips.addView(chip,lpChip); }
-      Button chipQr=botao("📷 QR",COR,Color.WHITE);
-      chipQr.setTextSize(15f*escalaLetra());
-      chipQr.setPadding(dp(12),dp(2),dp(12),dp(2));
-      chipQr.setOnClickListener(v->abrirLeitorQr());
-      LinearLayout.LayoutParams lpQr=new LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,dp(36));
-      lpQr.leftMargin=dp(8); linhaChips.addView(chipQr,lpQr);
       if(locaisHist.size()>1){
         java.util.List<String> opcoes=new ArrayList<>();
         opcoes.add(""); opcoes.addAll(locaisHist);
@@ -1683,6 +2632,37 @@ public class MainActivity extends Activity {
         else if(abertoMes)mesesAbertos.remove(chave);
         else mesesAbertos.add(chave);
         desenhar(); });
+      if(!aberto&&!compras.isEmpty()){
+        // Mes fechado nao vira vazio gigante: a compra mais recente
+        // aparece resumida (data/local/tipo/valor), itens so ao abrir.
+        JSONObject ultima=compras.get(0);
+        for(JSONObject r0:compras)
+          if(r0.optLong("data")>ultima.optLong("data"))ultima=r0;
+        LinearLayout linhaUltima=new LinearLayout(this);
+        linhaUltima.setOrientation(LinearLayout.HORIZONTAL);
+        linhaUltima.setGravity(Gravity.CENTER_VERTICAL);
+        linhaUltima.setPadding(0,dp(10),0,dp(6));
+        String localUltima=Estado.localDoRegistro(ultima);
+        String tipoUltima=Estado.TIPO_POR_FORA.equals(
+          Estado.tipoCompra(ultima))?"Semanal/Extra"
+          :Estado.TIPO_MISTA.equals(Estado.tipoCompra(ultima))
+            ?"Mista":"Mensal";
+        SimpleDateFormat dfUltima=new SimpleDateFormat(
+          "dd/MM",new Locale("pt","BR"));
+        linhaUltima.addView(textoSpec(dfUltima.format(
+          new Date(ultima.optLong("data")))
+          +(localUltima.isEmpty()?"":" · "
+            +estado.apelidoLocal(localUltima))
+          +" · "+tipoUltima,16,COR_TEXTO,false),
+          new LinearLayout.LayoutParams(0,
+            ViewGroup.LayoutParams.WRAP_CONTENT,1));
+        TextView valorUltima=textoSpec(
+          Logica.fmt(ultima.optLong("totalCentavos")),16,COR,true);
+        valorUltima.setSingleLine(true);
+        valorUltima.setGravity(Gravity.END);
+        valorUltima.setPadding(dp(10),0,0,0);
+        linhaUltima.addView(valorUltima);
+        cabMes.addView(linhaUltima); }
       LinearLayout.LayoutParams lpM=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
       lpM.topMargin=dp(4); cabMes.setLayoutParams(lpM); conteudo.addView(cabMes);
       if(!aberto)continue;
@@ -1822,6 +2802,15 @@ public class MainActivity extends Activity {
           valorTotal.setPadding(dp(10),0,0,0);
           linhaTotal.addView(valorTotal);
           c.addView(linhaTotal);
+          // desconto manual e o caminho principal (foto ruim, Su):
+          // QR travado so completa discriminado, manual recalcula
+          Button colocarDesconto=botaoPrimario(Estado.compraTravadaQr(r)
+            ?"🏷️ Completar desconto":"🏷️ Colocar desconto");
+          colocarDesconto.setOnClickListener(v->colocarDescontoManual(r,
+            Estado.compraTravadaQr(r),false,()->mudou()));
+          LinearLayout.LayoutParams lpDescHist=new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,dp(ALT_BOTAO));
+          lpDescHist.topMargin=dp(10); c.addView(colocarDesconto,lpDescHist);
           if(!Estado.compraTravadaQr(r)){
             // editar e excluir moram no card aberto, nunca a um toque
             // solto; QR confirmado nao mostra nenhum dos dois (regra dela)
@@ -1841,10 +2830,6 @@ public class MainActivity extends Activity {
           else comprasAbertas.add(idCompra); desenhar(); });
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
         c.setLayoutParams(lp); conteudo.addView(c); } }
-    Button exportar=botaoSecundario("⬇ Exportar histórico (backup)");
-    exportar.setOnClickListener(v->exportarHistorico());
-    LinearLayout.LayoutParams lpE=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,dp(ALT_BOTAO));
-    lpE.topMargin=dp(14); conteudo.addView(exportar,lpE);
   }
   /** Excluir compra MANUAL do historico (Su: "Em historico exclui
       compra faltou"): confirmacao com data/local/valor antes, some
@@ -1867,6 +2852,81 @@ public class MainActivity extends Activity {
           toast("Compra excluída do histórico 🗑"); }
         else toast("Não consegui excluir essa compra"); })
       .setNegativeButton("Cancelar",null).show(); }
+  /** Colocar desconto NA MAO (Su 17/12/2026: foto do cupom ruim, campo
+      manual e o caminho principal). Total da nota + desconto opcional
+      por item, sem ratear. QR arquivado so completa o discriminado. */
+  void colocarDescontoManual(final JSONObject compra,
+      final boolean qrArquivado,final boolean totalLiquidoNota,
+      final Runnable depois){
+    if(compra==null)return;
+    LinearLayout form=new LinearLayout(this);
+    form.setOrientation(LinearLayout.VERTICAL);
+    form.setPadding(dp(18),dp(8),dp(18),dp(8));
+    form.addView(texto("Se a nota não leu o desconto, coloca aqui. "
+      +"Só o total já vale; desconto por item é opcional e nunca "
+      +"é rateado pra item nenhum. Pode digitar com ponto: 1.60 vale "
+      +"R$ 1,60.",15,CINZA,false));
+    TextView rotTotal=texto("Desconto da nota (R$)",16,COR_TEXTO,true);
+    rotTotal.setPadding(0,dp(12),0,dp(2)); form.addView(rotTotal);
+    final EditText campoTotal=campoDinheiro("Ex.: 11,98",
+      compra.optLong("descontoCentavos"));
+    form.addView(campoTotal);
+    JSONArray its=compra.optJSONArray("itens");
+    final java.util.List<EditText> camposItens=new ArrayList<>();
+    if(its!=null&&its.length()>0){
+      TextView rotItens=texto("Desconto neste item (opcional)",
+        16,COR_TEXTO,true);
+      rotItens.setPadding(0,dp(14),0,dp(2)); form.addView(rotItens);
+      for(int k=0;k<its.length();k++){ JSONObject it=its.optJSONObject(k);
+        if(it==null){ camposItens.add(null); continue; }
+        String nomeItem=Estado.rotuloItem(it)
+          +(Estado.rotuloTamanhoItem(it).isEmpty()?""
+            :" · "+Estado.rotuloTamanhoItem(it));
+        if(Estado.itemPorPeso(it)){
+          long kgDesc=it.optLong("precoKgCentavos")>0
+            ?it.optLong("precoKgCentavos"):it.optLong("precoCentavos");
+          nomeItem+=" · "+Logica.fmtPesoKg(Estado.pesoGramasItem(it))
+            +(kgDesc>0?" · "+Logica.fmt(kgDesc)+"/kg":""); }
+        TextView rot=texto(nomeItem+" · cheio "+Logica.fmt(Estado.subtotalItem(it)),
+          15,COR_TEXTO,false);
+        rot.setPadding(0,dp(8),0,dp(2)); form.addView(rot);
+        EditText c=campoDinheiro("Ex.: 1,60",
+          it.optLong("descontoCentavos"));
+        camposItens.add(c); form.addView(c); } }
+    ScrollView rol=new ScrollView(this); rol.addView(form);
+    // erro mora DENTRO do modal, acima dos botoes: toast cobria
+    // Cancelar/Salvar no print dela (17/12/2026)
+    final TextView erroDesconto=texto("",15,VERMELHO,true);
+    erroDesconto.setPadding(dp(18),dp(8),dp(18),dp(4));
+    erroDesconto.setVisibility(View.GONE);
+    LinearLayout raizDesconto=new LinearLayout(this);
+    raizDesconto.setOrientation(LinearLayout.VERTICAL);
+    raizDesconto.addView(rol,new LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT,0,1));
+    raizDesconto.addView(erroDesconto);
+    final AlertDialog dlg=new AlertDialog.Builder(this)
+      .setTitle("🏷️ Colocar desconto").setView(raizDesconto)
+      .setPositiveButton("Salvar desconto",null)
+      .setNegativeButton("Cancelar",null).create();
+    dlg.setOnShowListener(d->dlg.getButton(AlertDialog.BUTTON_POSITIVE)
+      .setOnClickListener(v->{
+        long[] descItens=new long[camposItens.size()];
+        for(int k=0;k<camposItens.size();k++)
+          descItens[k]=camposItens.get(k)==null?0
+            :Logica.parsePrecoDigitado(camposItens.get(k).getText().toString());
+        String resultado=Estado.aplicarDescontoManual(compra,
+          Logica.parsePrecoDigitado(campoTotal.getText().toString()),
+          descItens,qrArquivado,totalLiquidoNota);
+        if(resultado.startsWith("ERRO:")){
+          erroDesconto.setText("⚠️ "+resultado.substring(5).trim());
+          erroDesconto.setVisibility(View.VISIBLE); return; }
+        dlg.dismiss();
+        if(depois!=null)depois.run();
+        if(resultado.startsWith("⚠️"))
+          new AlertDialog.Builder(this).setTitle("⚠️ Confere o desconto")
+            .setMessage(resultado).setPositiveButton("Entendi",null).show();
+        else toast("Desconto guardado ✓"); }));
+    dlg.show(); }
   void editarCompraManual(final JSONObject r){
     if(Estado.compraTravadaQr(r)){
       toast("Compra confirmada por QR não pode ser editada 📷"); return; }
@@ -1874,8 +2934,8 @@ public class MainActivity extends Activity {
     form.setPadding(dp(18),dp(8),dp(18),0);
     final EditText local=campo("Local da compra",Estado.localDoRegistro(r),
       InputType.TYPE_CLASS_TEXT); form.addView(local);
-    final EditText desconto=campo("Desconto (R$)",precoTexto(r.optLong("descontoCentavos")),
-      InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
+    final EditText desconto=campoDinheiro("Desconto da nota (R$)",
+      r.optLong("descontoCentavos"));
     form.addView(desconto);
     SimpleDateFormat dfData=new SimpleDateFormat("dd/MM/yyyy",new Locale("pt","BR"));
     final EditText data=campo("Data (dd/mm/aaaa)",dfData.format(new Date(r.optLong("data"))),
@@ -2136,8 +3196,73 @@ public class MainActivity extends Activity {
     else if("estoque".equals(tela))dialogoEstoque(null);
     else if("receitas".equals(tela))editarReceita(null);
     else if("lista".equals(tela))novoItemManual(false); }
+  /** Linha da Falta/Lista da receita: Comprei e Excluir visiveis
+      na propria linha (Su: lista comprei excluir). Receita nao tem
+      botao Lista: fica no bloco dela, separada. */
+  View linhaFaltaCard(final JSONObject f){
+    boolean receita="receita".equals(f.optString("origem"));
+    boolean comFlag=Estado.flagCarrinho(f);
+    LinearLayout c=new LinearLayout(this); c.setOrientation(LinearLayout.VERTICAL);
+    aplicarCard(c); c.setPadding(0,dp(12),0,dp(11));
+    c.setBackground(fundo(comFlag?COR_SUAVE:Color.WHITE,14));
+    LinearLayout linhaFalta=new LinearLayout(this);
+    linhaFalta.setOrientation(LinearLayout.HORIZONTAL);
+    linhaFalta.setGravity(Gravity.CENTER_VERTICAL);
+    LinearLayout colFalta=new LinearLayout(this);
+    colFalta.setOrientation(LinearLayout.VERTICAL);
+    TextView tnFalta=textoPrevia(nome(f),19,
+      comFlag?COR_TEXTO:CINZA,false);
+    tnFalta.setTypeface(Typeface.create("sans-serif-medium",
+      Typeface.NORMAL));
+    colFalta.addView(tnFalta);
+    if(!comFlag)colFalta.addView(texto("fica fora",13.5f,CINZA,false));
+    TextView emojiFalta=textoPrevia(
+      Logica.emojiItem(nome(f),f.optString("categoria","Outros")),
+      21,COR_TEXTO,false);
+    emojiFalta.setGravity(Gravity.CENTER);
+    emojiFalta.setIncludeFontPadding(false);
+    LinearLayout.LayoutParams lpEmojiF=new LinearLayout.LayoutParams(
+      dp(34),ViewGroup.LayoutParams.WRAP_CONTENT);
+    lpEmojiF.rightMargin=dp(11); emojiFalta.setLayoutParams(lpEmojiF);
+    linhaFalta.addView(botaoFlagCarrinho(f));
+    linhaFalta.addView(emojiFalta);
+    linhaFalta.addView(colFalta,
+      new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
+    TextView qtdFalta=textoPrevia(Logica.rotuloQuantidade(f.optInt("qtd",1),
+      f.optString("unidade","un")),19,COR,true);
+    qtdFalta.setGravity(Gravity.END); qtdFalta.setSingleLine(true);
+    qtdFalta.setMinWidth(dp(28)); linhaFalta.addView(qtdFalta);
+    linhaFalta.setOnClickListener(v->abrirFalta(f));
+    c.addView(linhaFalta);
+    LinearLayout acoesFalta=new LinearLayout(this);
+    acoesFalta.setOrientation(LinearLayout.HORIZONTAL);
+    acoesFalta.setPadding(dp(92),dp(9),0,0);
+    Button compreiFalta=botaoAcaoPrevia("✓ Comprei",true);
+    compreiFalta.setOnClickListener(v->dialogoCompreiCarrinho(f));
+    LinearLayout.LayoutParams lpCompF=new LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.WRAP_CONTENT,ViewGroup.LayoutParams.WRAP_CONTENT);
+    acoesFalta.addView(compreiFalta,lpCompF);
+    Button excluirFalta=botaoAcaoPrevia("🗑 Excluir",false);
+    excluirFalta.setTextColor(VERMELHO);
+    excluirFalta.setContentDescription("Excluir "+nome(f)
+      +(receita?" da lista da receita":" da Falta"));
+    excluirFalta.setOnClickListener(v->{
+      estadoAntesVoz=estado.paraJson();
+      estado.excluirFaltaManual(f); mudou();
+      toast(nome(f)+" saiu "+(receita?"da lista da receita":"da Falta")); });
+    LinearLayout.LayoutParams lpExcF=new LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.WRAP_CONTENT,ViewGroup.LayoutParams.WRAP_CONTENT);
+    lpExcF.leftMargin=dp(8);
+    acoesFalta.addView(excluirFalta,lpExcF);
+    c.addView(acoesFalta);
+    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT,
+      ViewGroup.LayoutParams.WRAP_CONTENT);
+    c.setLayoutParams(lp);
+    return c; }
   void desenharFaltas(){
-    conteudo.addView(botaoCheguei("falta"));
+    conteudo.addView(botaoCompartilharLista());
+    conteudo.addView(campoRapidoTopo("falta"));
     // redesenho NAO organiza estado (travamento v2.4): organizacao
     // roda uma vez na abertura/fusao, com carimbo no estado.
     // promocao: item extra repetido vira mensal/semanal se ela quiser
@@ -2169,8 +3294,16 @@ public class MainActivity extends Activity {
     JSONArray faltas=estado.faltas(); boolean alguma=false;
     SimpleDateFormat df=new SimpleDateFormat("dd/MM",new Locale("pt","BR"));
     java.util.List<JSONObject> faltasVis=new java.util.ArrayList<>();
+    java.util.Map<String,java.util.List<JSONObject>> listasReceita=
+      new java.util.LinkedHashMap<>();
     for(int k=0;k<faltas.length();k++){ JSONObject f=faltas.optJSONObject(k);
-      if(f!=null&&!f.optBoolean("excluido"))faltasVis.add(f); }
+      if(f==null||f.optBoolean("excluido"))continue;
+      if("receita".equals(f.optString("origem"))){
+        String nomeRec=f.optString("receitaNome","Receita");
+        if(nomeRec.isEmpty())nomeRec="Receita";
+        listasReceita.computeIfAbsent(nomeRec,
+          x->new java.util.ArrayList<>()).add(f);
+      } else faltasVis.add(f); }
     boolean faltaPorNome="nome".equals(ordenacaoAtual());
     faltasVis.sort((a,b)->{ if(faltaPorNome)return compararNome(a,b);
       String ca=a.optString("categoria",""),cb=b.optString("categoria","");
@@ -2186,12 +3319,32 @@ public class MainActivity extends Activity {
     LinearLayout resumoFalta=new LinearLayout(this);
     resumoFalta.setOrientation(LinearLayout.HORIZONTAL);
     resumoFalta.setGravity(Gravity.BOTTOM);
+    resumoFalta.setBackgroundColor(Color.WHITE);
     resumoFalta.setPadding(0,dp(19),0,dp(2));
     resumoFalta.addView(textoPrevia("Falta em casa",18,COR_TEXTO,true),
       new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
-    resumoFalta.addView(textoPrevia(plural(faltasVis.size(),"item","itens"),
+    int totalFalta=estado.selecaoCarrinho("falta")[1];
+    int ocultosFalta=ocultosNaCategoria("falta");
+    resumoFalta.addView(textoPrevia(plural(totalFalta,"item","itens")
+      +(ocultosFalta>0?" · "+ocultosFalta
+        +(ocultosFalta==1?" oculto":" ocultos"):""),
       14,0xFF52738C,false));
     conteudo.addView(resumoFalta);
+    if(!faltasVis.isEmpty()||!listasReceita.isEmpty())
+      conteudo.addView(instrucaoFlag());
+    // Lista da receita separada das outras (Su 17/12/2026): bloco
+    // proprio por receita, recolhivel, sem misturar na Falta semanal
+    for(java.util.Map.Entry<String,java.util.List<JSONObject>> grupo
+        :listasReceita.entrySet()){
+      alguma=true;
+      String chaveRec="lista_receita_oculta_"
+        +Logica.semAcento(grupo.getKey()).replaceAll("[^a-z0-9]+","_");
+      conteudo.addView(cabecalhoRecolhivel(
+        "👩‍🍳 Lista da receita · "+grupo.getKey(),chaveRec,false));
+      if(recolhidoPref(chaveRec,false))continue;
+      java.util.List<JSONObject> itensRec=grupo.getValue();
+      itensRec.sort((a,b)->compararNome(a,b));
+      for(JSONObject f:itensRec)conteudo.addView(linhaFaltaCard(f)); }
     java.util.List<JSONObject> carrinhoSemanal=new ArrayList<>();
     JSONArray itensSemanal=estado.itens();
     for(int k=0;k<itensSemanal.length();k++){
@@ -2199,12 +3352,6 @@ public class MainActivity extends Activity {
       if(i!=null&&!i.optBoolean("excluido")&&Estado.itemSemanal(i)
           &&"peguei".equals(i.optString("status")))
         carrinhoSemanal.add(i); }
-    if(!carrinhoSemanal.isEmpty()){
-      TextView tituloCarrinho=textoPrevia("🛒 No carrinho · "
-        +Logica.fmt(estado.totalCarrinho("falta")),17,0xFF176B3A,true);
-      tituloCarrinho.setPadding(0,dp(14),0,dp(2));
-      conteudo.addView(tituloCarrinho);
-      for(JSONObject i:carrinhoSemanal)conteudo.addView(linhaItem(i)); }
     java.util.Map<String,Integer> qtdPorCategoria=new java.util.HashMap<>();
     for(JSONObject f0:faltasVis){
       String cat0=f0.optString("categoria","");
@@ -2225,81 +3372,15 @@ public class MainActivity extends Activity {
         } else conteudo.addView(tituloCategoriaRecolhivel(
           cabecalhoFalta,qtdPorCategoria.getOrDefault(cabecalhoFalta,0))); }
       if(!faltaPorNome&&categoriaRecolhida(cabecalhoFalta))continue;
-      LinearLayout c=new LinearLayout(this); c.setOrientation(LinearLayout.VERTICAL);
-      aplicarCard(c); c.setPadding(0,dp(12),0,dp(11));
-      LinearLayout linhaFalta=new LinearLayout(this);
-      linhaFalta.setOrientation(LinearLayout.HORIZONTAL);
-      linhaFalta.setGravity(Gravity.CENTER_VERTICAL);
-      LinearLayout colFalta=new LinearLayout(this);
-      colFalta.setOrientation(LinearLayout.VERTICAL);
-      // previa: so o item, sem marca (marca e na compra)
-      TextView tnFalta=textoPrevia(nome(f),19,COR_TEXTO,false);
-      tnFalta.setTypeface(Typeface.create("sans-serif-medium",
-        Typeface.NORMAL));
-      colFalta.addView(tnFalta);
-      TextView emojiFalta=textoPrevia(
-        Logica.emojiItem(nome(f),f.optString("categoria","Outros")),
-        21,COR_TEXTO,false);
-      emojiFalta.setGravity(Gravity.CENTER);
-      emojiFalta.setIncludeFontPadding(false);
-      LinearLayout.LayoutParams lpEmojiF=new LinearLayout.LayoutParams(
-        dp(34),ViewGroup.LayoutParams.WRAP_CONTENT);
-      lpEmojiF.rightMargin=dp(11); emojiFalta.setLayoutParams(lpEmojiF);
-      linhaFalta.addView(emojiFalta);
-      linhaFalta.addView(colFalta,
-        new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
-      TextView qtdFalta=textoPrevia(Logica.rotuloQuantidade(f.optInt("qtd",1),
-        f.optString("unidade","un")),19,COR,true);
-      qtdFalta.setGravity(Gravity.END); qtdFalta.setSingleLine(true);
-      qtdFalta.setMinWidth(dp(28)); linhaFalta.addView(qtdFalta);
-      linhaFalta.setOnClickListener(v->abrirFalta(f));
-      c.addView(linhaFalta);
-      // acoes da Semanal faceis de achar: pequenas, alinhadas sob o
-      // nome, sem botao enorme. Toque no item abre detalhe/tirar.
-      LinearLayout acoesFalta=new LinearLayout(this);
-      acoesFalta.setOrientation(LinearLayout.HORIZONTAL);
-      acoesFalta.setPadding(dp(45),dp(9),0,0);
-      Button jogarFalta=botaoAcaoPrevia("🛒 Lista",false);
-      jogarFalta.setOnClickListener(v->{
-        String aviso=estado.jogarFaltaNaLista(f); mudou(); toast(aviso); });
-      Button compreiFalta=botaoAcaoPrevia("✓ Comprei",true);
-      compreiFalta.setOnClickListener(v->{
-        if(f.optBoolean("porPeso")||estado.nomePorPeso(nome(f)))
-          dialogoCompreiPorPeso(f);
-        else { String aviso=estado.comprarFalta(f); mudou(); toast(aviso); } });
-      acoesFalta.addView(jogarFalta);
-      LinearLayout.LayoutParams lpCompF=new LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,ViewGroup.LayoutParams.WRAP_CONTENT);
-      lpCompF.leftMargin=dp(8);
-      acoesFalta.addView(compreiFalta,lpCompF);
-      c.addView(acoesFalta);
-      LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
-      c.setLayoutParams(lp); conteudo.addView(c); }
-    if(alguma){
-      Button jogarTudo=botaoPrimario("🛒 Jogar tudo na lista mensal");
-      jogarTudo.setTextSize(17*escalaLetra()/Logica.LETRA_MEDIA);
-      jogarTudo.setBackground(fundoBotao(COR,15,0));
-      jogarTudo.setElevation(dp(3));
-      jogarTudo.setOnClickListener(v->jogarTudoFaltaNaLista());
-      LinearLayout.LayoutParams lpJogar=new LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT,dp(50));
-      lpJogar.topMargin=dp(18);
-      conteudo.addView(jogarTudo,lpJogar);
-      TextView dicaFalta=new TextView(this);
-      android.text.SpannableString dicaTxt=new android.text.SpannableString(
-        "Acabou alguma coisa?\nToque no microfone e fale. Eu anoto aqui pra você.");
-      dicaTxt.setSpan(new android.text.style.StyleSpan(Typeface.BOLD),
-        0,20,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-      dicaFalta.setText(dicaTxt);
-      dicaFalta.setTextSize(14.5f*escalaLetra()/Logica.LETRA_MEDIA);
-      dicaFalta.setTextColor(0xFF3F5F78);
-      dicaFalta.setLineSpacing(0,1.35f);
-      dicaFalta.setBackground(fundo(0xFFF7FBFE,16));
-      dicaFalta.setPadding(dp(15),dp(13),dp(15),dp(13));
-      LinearLayout.LayoutParams lpDica=new LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
-      lpDica.topMargin=dp(14); lpDica.rightMargin=dp(78);
-      conteudo.addView(dicaFalta,lpDica); }
+      conteudo.addView(linhaFaltaCard(f)); }
+    View estimativaSemanal=linhaEstimativa("falta");
+    if(estimativaSemanal!=null)conteudo.addView(estimativaSemanal);
+    if(alguma&&!modoCompras){
+      conteudo.addView(botaoCheguei("falta"));
+      int[] selSem=estado.selecaoCarrinho("falta");
+      if(selSem[1]>selSem[0])conteudo.addView(textoApoio(
+        "Os "+(selSem[1]-selSem[0])+" sem marcar ficam fora — "
+        +"continuam anotados aqui.")); }
     if(!alguma&&carrinhoSemanal.isEmpty()){
       // estado vazio com UM caminho so (ideia do concorrente, no
       // padrao visual da previa): desenho, frase e um botao.
@@ -2544,6 +3625,7 @@ public class MainActivity extends Activity {
   void abrirFalta(final JSONObject f){
     LinearLayout caixa=new LinearLayout(this);
     caixa.setOrientation(LinearLayout.VERTICAL);
+    caixa.setBackgroundColor(Color.WHITE);
     caixa.setPadding(dp(20),dp(10),dp(20),dp(14));
     String marca=Estado.marcaPreferida(f);
     StringBuilder info=new StringBuilder();
@@ -2563,27 +3645,22 @@ public class MainActivity extends Activity {
     LinearLayout acoes=new LinearLayout(this);
     acoes.setOrientation(LinearLayout.HORIZONTAL);
     acoes.setPadding(0,dp(14),0,0);
-    Button jogar=botaoDetalhe("🛒 Lista");
-    jogar.setOnClickListener(v->{ String aviso=estado.jogarFaltaNaLista(f);
-      d.dismiss(); mudou(); toast(aviso); });
     Button comprei=botaoDetalhe("✓ Comprei");
     comprei.setOnClickListener(v->{ d.dismiss();
-      if(f.optBoolean("porPeso")||estado.nomePorPeso(nome(f)))
-        dialogoCompreiPorPeso(f);
-      else { String aviso=estado.comprarFalta(f); mudou(); toast(aviso); } });
-    Button excluir=botaoDetalhe("🗑 Tirar");
+      dialogoCompreiCarrinho(f); });
+    Button excluir=botaoDetalhe("🗑 Excluir");
     excluir.setTextColor(VERMELHO);
-    excluir.setOnClickListener(v->{ estado.resolverFalta(f);
+    excluir.setOnClickListener(v->{ estado.excluirFaltaManual(f);
       d.dismiss(); mudou(); toast(nome(f)+" saiu da Falta"); });
-    acoes.addView(jogar,lpBotaoDetalhe(true));
-    acoes.addView(comprei,lpBotaoDetalhe(false));
+    acoes.addView(comprei,lpBotaoDetalhe(true));
     acoes.addView(excluir,lpBotaoDetalhe(false));
     caixa.addView(acoes);
-    d.show(); }
+    mostrarModalOpaco(d); }
   void novaFaltaManual(){
     LinearLayout form=new LinearLayout(this); form.setOrientation(LinearLayout.VERTICAL); form.setPadding(dp(18),dp(8),dp(18),0);
     final EditText nome=campo("O que acabou em casa?","",InputType.TYPE_CLASS_TEXT);
     form.addView(rotuloCampo("O que acabou em casa")); form.addView(nome);
+    final LinearLayout caixaSugFalta=caixaAutocomplete(form);
     form.addView(textoApoio("Pode escrever junto: 2 leite 4,50"));
     final EditText qtd=campo("Quantidade","1",InputType.TYPE_CLASS_NUMBER);
     final Spinner unidadeFalta=linhaQuantidadeUnidade(form,qtd,"un");
@@ -2594,7 +3671,21 @@ public class MainActivity extends Activity {
     form.addView(rotuloCampo("Categoria"));
     final Spinner catSel=seletorCategoria("Outros"); form.addView(catSel);
     final String[] codigoFalta=linhaCodigoBarras(form,nome,marcaFalta,catSel);
-    nome.setOnFocusChangeListener((v,temFoco)->{ if(!temFoco)
+    final boolean[] catFaltaEscolhida={false};
+    ligarAutocomplete(nome,caixaSugFalta,sug->{
+      nome.setText(sug.optString("nome",""));
+      marcaFalta.setText(sug.optString("marca",""));
+      catSel.setSelection(Estado.ordemCategoria(
+        sug.optString("categoria","Outros")));
+      catFaltaEscolhida[0]=true;
+      if(!sug.optString("tamanho","").isEmpty())
+        codigoFalta[1]=sug.optString("tamanho","");
+      if(codigoFalta.length>2){
+        String varF=!sug.optString("fragrancia","").isEmpty()
+          ?sug.optString("fragrancia",""):sug.optString("sabor","");
+        if(!varF.isEmpty())codigoFalta[2]=varF; } });
+    nome.setOnFocusChangeListener((v,temFoco)->{ if(!temFoco
+        &&!catFaltaEscolhida[0])
       catSel.setSelection(Estado.ordemCategoria(
         Logica.categoriaSugerida(nome.getText().toString()))); });
     ScrollView rolFalta=new ScrollView(this); rolFalta.addView(form);
@@ -2624,6 +3715,53 @@ public class MainActivity extends Activity {
           f.put("atualizadoEm",System.currentTimeMillis()); }catch(Exception e){}
         mudou(); });
   }
+  /** Autocomplete do nome (Su 17/12/2026): digitou 2+ letras,
+      aparecem itens do estoque/listas/historico com emoji, marca e
+      tamanho; tocar preenche o formulario, nada salva sozinho. */
+  LinearLayout caixaAutocomplete(LinearLayout form){
+    LinearLayout caixa=new LinearLayout(this);
+    caixa.setOrientation(LinearLayout.VERTICAL);
+    caixa.setVisibility(View.GONE);
+    form.addView(caixa);
+    return caixa; }
+  void ligarAutocomplete(final EditText campo,final LinearLayout caixa,
+      final java.util.function.Consumer<JSONObject> aoTocar){
+    ligarAutocomplete(campo,caixa,t->t,aoTocar); }
+  void ligarAutocomplete(final EditText campo,final LinearLayout caixa,
+      final java.util.function.Function<String,String> consultaDe,
+      final java.util.function.Consumer<JSONObject> aoTocar){
+    final boolean[] ignorar={false};
+    campo.addTextChangedListener(new TextWatcher(){
+      public void beforeTextChanged(CharSequence s,int a,int b,int c){}
+      public void onTextChanged(CharSequence s,int a,int b,int c){}
+      public void afterTextChanged(Editable e){
+        if(ignorar[0]){ ignorar[0]=false; return; }
+        String consulta=consultaDe.apply(e.toString());
+        java.util.List<JSONObject> sugestoes=
+          estado.sugestoesAutocomplete(consulta);
+        caixa.removeAllViews();
+        if(sugestoes.isEmpty()){ caixa.setVisibility(View.GONE); return; }
+        TextView rot=texto("Já tem no app — toca pra preencher:",
+          13,CINZA,true);
+        rot.setPadding(dp(2),dp(8),0,dp(4));
+        caixa.addView(rot);
+        for(JSONObject sug:sugestoes){
+          final JSONObject escolhida=sug;
+          Button b=botaoDetalhe(sug.optString("rotulo",""));
+          b.setGravity(Gravity.CENTER_VERTICAL|Gravity.LEFT);
+          b.setPadding(dp(14),dp(8),dp(14),dp(8));
+          b.setMinHeight(dp(48));
+          b.setOnClickListener(v->{
+            caixa.setVisibility(View.GONE);
+            ignorar[0]=true;
+            aoTocar.accept(escolhida);
+            campo.setSelection(campo.getText().length()); });
+          LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT);
+          lp.topMargin=dp(6);
+          caixa.addView(b,lp); }
+        caixa.setVisibility(View.VISIBLE); } }); }
   /** Campo Marca + chips das marcas ja compradas daquele item. */
   EditText campoMarca(LinearLayout form,String nomeItem,String marcaAtual){
     final EditText campo=campo("Marca — pode deixar vazio",
@@ -2652,10 +3790,34 @@ public class MainActivity extends Activity {
     t.setPadding(0,dp(12),0,dp(2)); return t; }
   EditText campo(String dica,String valor,int tipo){ EditText e=new EditText(this); e.setHint(dica); e.setText(valor);
     e.setTextSize(18); e.setInputType(tipo); e.setPadding(dp(12),dp(12),dp(12),dp(12)); return e; }
-  String precoTexto(long cent){ return cent==0?"":String.format(Locale.ROOT,"%d,%02d",cent/100,cent%100); }
+  String precoTexto(long cent){ return cent==0?""
+    :Logica.fmt(cent).replace("R$ ",""); }
+  /** Campo de dinheiro com mascara de centavos (Su: digitou 1500
+      e foi direto sem virgula): digita so numeros e a virgula
+      anda sozinha — 1500 vira 15,00, 150000 vira 1.500,00 — pra
+      ela conferir antes de salvar. */
+  EditText campoDinheiro(String dica,long centavos){
+    EditText e=campo(dica,precoTexto(centavos),
+      InputType.TYPE_CLASS_NUMBER);
+    e.setKeyListener(android.text.method.DigitsKeyListener
+      .getInstance("0123456789"));
+    final boolean[] mascarando={false};
+    e.addTextChangedListener(new android.text.TextWatcher(){
+      public void beforeTextChanged(CharSequence t,int a,int b,int c){}
+      public void onTextChanged(CharSequence t,int a,int b,int c){}
+      public void afterTextChanged(android.text.Editable t){
+        if(mascarando[0])return;
+        String mascara=Logica.mascaraCentavos(t.toString());
+        if(mascara.equals(t.toString()))return;
+        mascarando[0]=true;
+        e.setText(mascara);
+        e.setSelection(mascara.length());
+        mascarando[0]=false; } });
+    return e; }
 
   void abrirItem(final JSONObject i){
     LinearLayout form=new LinearLayout(this); form.setOrientation(LinearLayout.VERTICAL);
+    form.setBackgroundColor(Color.WHITE);
     form.setPadding(dp(20),dp(16),dp(20),dp(14));
     // nome uma vez so (editavel, sem titulo duplicado)
     final EditText nome=campo("Nome do item",nome(i),InputType.TYPE_CLASS_TEXT);
@@ -2681,8 +3843,7 @@ public class MainActivity extends Activity {
     // preco pre-preenchido com a referencia (editavel)
     long precoAtual=i.optLong("precoCentavos");
     String dicaPreco="Preço de cada um (R$)";
-    final EditText preco=campo(dicaPreco,precoAtual>0?precoTexto(precoAtual):"",
-      InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
+    final EditText preco=campoDinheiro(dicaPreco,precoAtual);
     preco.setTextSize(22);
     form.addView(rotuloCampo("Preço de cada um (R$)"));
     form.addView(preco);
@@ -2694,8 +3855,8 @@ public class MainActivity extends Activity {
     porPeso.setTextSize(16); porPeso.setChecked(i.optBoolean("porPeso"));
     porPeso.setPadding(0,dp(10),0,0); form.addView(porPeso);
     final LinearLayout camposPeso=new LinearLayout(this); camposPeso.setOrientation(LinearLayout.VERTICAL);
-    final EditText precoKg=campo("Preço do quilo (R$)",precoTexto(i.optLong("precoKgCentavos")),
-      InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
+    final EditText precoKg=campoDinheiro("Preço do quilo (R$)",
+      i.optLong("precoKgCentavos"));
     camposPeso.addView(rotuloCampo("Preço do quilo (R$)"));
     camposPeso.addView(precoKg);
     final EditText peso=campo("Peso em gramas",i.optInt("pesoGramas")==0?"":String.valueOf(i.optInt("pesoGramas")),
@@ -2745,6 +3906,34 @@ public class MainActivity extends Activity {
         ultimoResumo=null; d.dismiss(); mudou();
         if(aMais)toast("⚠ Você está levando a mais que o necessário pra meta.");
       }catch(Exception e){} });
+    if("peguei".equals(i.optString("status"))){
+      Button tirarCarrinho=botaoSecundario("🗑 Excluir do carrinho");
+      tirarCarrinho.setTextColor(VERMELHO);
+      tirarCarrinho.setOnClickListener(v->{
+        estadoAntesVoz=estado.paraJson();
+        String aviso=estado.excluirDoCarrinho(i);
+        ultimoResumo=aviso; ultimoItem=null;
+        d.dismiss(); mudou(); toast(aviso); });
+      LinearLayout.LayoutParams lpT=new LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,dp(48));
+      lpT.topMargin=dp(10); form.addView(tirarCarrinho,lpT); }
+    if("peguei".equals(i.optString("status"))
+        &&!i.optBoolean("guardadoArmario")){
+      Button guardar=botaoSecundario("🗄 Guardar no armário agora");
+      guardar.setOnClickListener(v->new AlertDialog.Builder(this)
+        .setTitle("🗄 Guardar no armário?")
+        .setMessage("Só agora, com sua confirmação, "
+          +nome(i)+" entra no estoque. Ao fechar a compra ou ler o QR, "
+          +"não soma de novo.")
+        .setPositiveButton("Guardar",(dd,w)->{
+          estadoAntesVoz=estado.paraJson();
+          String aviso=estado.guardarItemArmario(i);
+          ultimoResumo=aviso; ultimoItem=i;
+          d.dismiss(); mudou(); toast(aviso); })
+        .setNegativeButton("Ainda não",null).show());
+      LinearLayout.LayoutParams lpG=new LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,dp(48));
+      lpG.topMargin=dp(10); form.addView(guardar,lpG); }
     LinearLayout linhaSec=new LinearLayout(this); linhaSec.setOrientation(LinearLayout.HORIZONTAL);
     linhaSec.setPadding(0,dp(10),0,0);
     Button naoTem=botaoDetalhe("Não tem / próxima");
@@ -2774,29 +3963,39 @@ public class MainActivity extends Activity {
       .setTitle("🗑 Excluir da lista?")
       .setMessage("Excluir “"+nome(i)+"” da lista mensal?")
       .setPositiveButton("Excluir",(dd,w)->{
-        try{i.put("excluido",true);
-          i.put("atualizadoEm",System.currentTimeMillis());}
-        catch(Exception e){}
+        estado.excluirItemLista(i);
         d.dismiss(); mudou(); toast(nome(i)+" saiu da lista 🗑"); })
       .setNegativeButton("Voltar",null).show());
     form.addView(excluir);
-    d.show();
+    mostrarModalOpaco(d);
   }
   void novoItemManual(final boolean infiltrado){
     LinearLayout form=new LinearLayout(this); form.setOrientation(LinearLayout.VERTICAL); form.setPadding(dp(18),dp(8),dp(18),0);
     final EditText nome=campo(infiltrado?"O que entrou de infiltrado?":"Nome do item","",InputType.TYPE_CLASS_TEXT);
     form.addView(rotuloCampo(infiltrado?"O que entrou de infiltrado":"Nome do item"));
     form.addView(nome);
+    final LinearLayout caixaSugNovo=caixaAutocomplete(form);
     form.addView(textoApoio("Pode escrever junto: 2 leite 4,50"));
     final EditText qtd=campo("Quantidade","1",InputType.TYPE_CLASS_NUMBER);
     final Spinner unidadeNovo=linhaQuantidadeUnidade(form,qtd,"un");
     final EditText marcaNovo=campo("Marca (pode deixar vazio)","",InputType.TYPE_CLASS_TEXT);
     form.addView(rotuloCampo("Marca")); form.addView(marcaNovo);
-    final EditText preco=campo("Preço de cada um (R$, pode deixar vazio)","",
-      InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
+    final EditText preco=campoDinheiro(
+      "Preço de cada um (R$, pode deixar vazio)",0);
     form.addView(rotuloCampo("Preço de cada um (R$)"));
     form.addView(preco);
     final String[] codigoNovo=linhaCodigoBarras(form,nome,marcaNovo,null);
+    final String[] categoriaNovo={""};
+    ligarAutocomplete(nome,caixaSugNovo,sug->{
+      nome.setText(sug.optString("nome",""));
+      marcaNovo.setText(sug.optString("marca",""));
+      categoriaNovo[0]=sug.optString("categoria","");
+      if(!sug.optString("tamanho","").isEmpty())
+        codigoNovo[1]=sug.optString("tamanho","");
+      if(codigoNovo.length>2){
+        String varN=!sug.optString("fragrancia","").isEmpty()
+          ?sug.optString("fragrancia",""):sug.optString("sabor","");
+        if(!varN.isEmpty())codigoNovo[2]=varN; } });
     ScrollView rolNovo=new ScrollView(this); rolNovo.addView(form);
     AlertDialog dlgNovo=new AlertDialog.Builder(this).setTitle(infiltrado?"⚠ Item infiltrado":"🛒 Novo item").setView(rolNovo)
       .setPositiveButton(infiltrado?"Peguei, soma":"Adicionar na lista",null)
@@ -2811,10 +4010,16 @@ public class MainActivity extends Activity {
         String marcaItem=Logica.marcaPadrao(marcaNovo.getText().toString());
         if(marcaItem.isEmpty())marcaItem=nomeMarca[1];
         long ref=estado.referencia(nomeMarca[0],marcaItem);
-        JSONObject i=Estado.novoItem(nomeMarca[0],Logica.categoriaSugerida(nomeMarca[0]),q,ref,marcaItem);
+        JSONObject i=Estado.novoItem(nomeMarca[0],
+          categoriaNovo[0].isEmpty()?Logica.categoriaSugerida(nomeMarca[0])
+            :categoriaNovo[0],q,ref,marcaItem);
         long p=Logica.parsePrecoDigitado(preco.getText().toString());
         if(p<=0)p=Long.parseLong(rapido[2]);
-        try{ i.put("infiltrado",infiltrado);
+        try{ boolean livreManual=infiltrado&&modoCompras
+            &&"livre".equals(listaComprando);
+          i.put("infiltrado",infiltrado&&!livreManual);
+          if(livreManual){ i.put("origem","livre");
+            i.put("classe",Estado.TIPO_POR_FORA); }
           i.put("unidade",Logica.unidadeValida(
             String.valueOf(unidadeNovo.getSelectedItem())));
           if(Logica.eanValido(codigoNovo[0]))i.put("codigoBarras",codigoNovo[0]);
@@ -2830,12 +4035,11 @@ public class MainActivity extends Activity {
   void editarLimite(){
     LinearLayout form=new LinearLayout(this); form.setOrientation(LinearLayout.VERTICAL); form.setPadding(dp(18),dp(8),dp(18),0);
     form.addView(rotuloCampo("Limite (R$)"));
-    final EditText e=campo("Limite (R$)",precoTexto(estado.limite()),
-      InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
+    final EditText e=campoDinheiro("Limite (R$)",estado.limite());
     e.setTextSize(32); e.setGravity(Gravity.CENTER); form.addView(e);
     new AlertDialog.Builder(this).setTitle("🎯 Limite da compra").setView(form)
       .setPositiveButton("Salvar limite",(d,w)->{ long v=Logica.parsePrecoDigitado(e.getText().toString());
-        if(v>0){ try{estado.raiz.put("limiteCentavos",v);}catch(Exception ex){} mudou();
+        if(v>0){ estado.definirLimite(v); mudou();
           long faltam=Logica.faltamLimite(v,estado.totalCarrinho("lista"));
           Toast.makeText(this,faltam>=0?("Limite agora é "+Logica.fmt(v)+" · faltam "+Logica.fmt(faltam))
             :("⚠ Limite "+Logica.fmt(v)+" ficou abaixo do carrinho: passou "+Logica.fmt(-faltam)),
@@ -2845,10 +4049,12 @@ public class MainActivity extends Activity {
   void fecharCompra(){ fecharCompra(contextoCompraAtual()); }
   void fecharCompra(String contexto){
     long carrinho=estado.totalCarrinho(contexto);
+    if(carrinho<=0){ avisoVoz(
+      "Carrinho zerado: nada pra fechar nem arquivar."); return; }
     LinearLayout form=new LinearLayout(this); form.setOrientation(LinearLayout.VERTICAL); form.setPadding(dp(18),dp(8),dp(18),0);
     form.addView(texto("Carrinho: "+Logica.fmt(carrinho),20,COR_TEXTO,true));
-    final EditText desconto=campo("Desconto do cupom (R$, pode deixar vazio)","",
-      InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
+    final EditText desconto=campoDinheiro(
+      "Desconto do cupom (R$, pode deixar vazio)",0);
     form.addView(rotuloCampo("Desconto do cupom (R$)"));
     form.addView(desconto);
     String localAtual=estado.localCompra();
@@ -2868,9 +4074,15 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
     new AlertDialog.Builder(this).setTitle("🧾 Fechar compra").setView(form)
       .setPositiveButton("Fechar e arquivar",(d,w)->{
         long desc=Logica.parsePrecoDigitado(desconto.getText().toString());
+        if(desc<0||desc>carrinho){ avisoVoz(
+          "Desconto maior que o total do carrinho: nada foi arquivado.");
+          return; }
         String nomeMercado=mercado.getText().toString().trim();
         if(!nomeMercado.isEmpty())prefs.edit().putString("ultimoMercado",nomeMercado).apply();
-        JSONObject reg=estado.fecharCompra(desc,nomeMercado,contexto); ultimoResumo=null; mudou();
+        JSONObject reg=estado.fecharCompra(desc,nomeMercado,contexto);
+        if(reg==null){ avisoVoz(
+          "Carrinho zerado: nada foi arquivado."); return; }
+        ultimoResumo=null; mudou();
         StringBuilder resumo=new StringBuilder();
         resumo.append(Estado.flagTipo(Estado.tipoCompra(reg)))
           .append("\nTotal: ").append(Logica.fmt(reg.optLong("totalCentavos")))
@@ -3232,6 +4444,13 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
       valorVariante,InputType.TYPE_CLASS_TEXT);
     caixa.addView(rotuloCampo(perfumadoVar?"Fragrância":"Sabor (se tiver)"));
     caixa.addView(campoSaborV);
+    long valorVarInicial=estado.valorEstoqueParaConfirmar(
+      item.optString("nome"),
+      variante==null?"":variante.optString("marca",""),0);
+    final EditText campoValorV=campoDinheiro(
+      "Valor pago cada — pode deixar vazio",valorVarInicial);
+    caixa.addView(rotuloCampo("Valor pago cada (se tiver)"));
+    caixa.addView(campoValorV);
     EditText nomeDummy=campo("Nome",nome(item),InputType.TYPE_CLASS_TEXT);
     String eanVarAtual=variante==null?"":eanDoItem(variante);
     if(eanVarAtual.isEmpty()&&variante!=null
@@ -3286,6 +4505,10 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
             else if(codigoVar[0].isEmpty())salvo.put("codigoBarras",""); }
           salvo.put("atualizadoEm",System.currentTimeMillis());
         }catch(Exception e){}
+        long valorVarSalvar=Logica.parsePrecoDigitado(
+          campoValorV.getText().toString());
+        if(valorVarSalvar>0)estado.registrarValorEstoque(
+          item.optString("nome"),marcaV,valorVarSalvar,codigoVar[1]);
         estoqueAberto.add(Logica.semAcento(item.optString("nome")));
         mudou();
         toast("🗄 "+Logica.nomeComMarca(item.optString("nome"),marcaV)
@@ -3297,33 +4520,129 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
     AlertDialog dlgVar=b.create(); dlgVar.show();
     encolherBotoesDialogo(dlgVar);
   }
-  /** Comprei de item por peso (cenoura): a nota vem em gramas, mas em
-      casa ela conta quantas tem — pergunta os dois e repoe os dois. */
   void dialogoCompreiPorPeso(final JSONObject f){
-    LinearLayout caixa=new LinearLayout(this); caixa.setOrientation(LinearLayout.VERTICAL);
-    caixa.setPadding(dp(18),dp(8),dp(18),0);
-    final EditText campoUnidades=campo("Quantas vieram?",
-      String.valueOf(Math.max(1,f.optInt("qtd",1))),InputType.TYPE_CLASS_NUMBER);
-    final EditText campoPeso=campo("Peso em gramas (pode deixar vazio)","",
-      InputType.TYPE_CLASS_NUMBER);
-    caixa.addView(rotuloCampo("Unidades"));
-    caixa.addView(campoUnidades);
-    caixa.addView(rotuloCampo("Peso (gramas)"));
-    caixa.addView(campoPeso);
+    dialogoCompreiCarrinho(f); }
+  /** Confirmacao antes de salvar estoque falado (Su 17/12/2026):
+      perguntar MARCA e VALOR, tudo editavel e podendo ficar em
+      branco. Marca/valor so pre-preenchidos da fala ou do historico
+      da mesma marca; cancelar nao mexe em nada ja conferido. */
+  void confirmarEstoqueVoz(final Logica.Comando c,int metaInicial){
+    maosLivres=false; pararEscuta();
+    JSONObject existente=estado.acharEstoque(c.nome);
+    LinearLayout caixa=new LinearLayout(this);
+    caixa.setOrientation(LinearLayout.VERTICAL);
+    caixa.setPadding(dp(18),dp(6),dp(18),dp(10));
+    caixa.addView(texto("Confere antes de salvar. Marca e valor "
+      +"podem ficar em branco.",15,CINZA,false));
+    final EditText campoNome=campo("Nome do item",c.nome,
+      InputType.TYPE_CLASS_TEXT);
+    caixa.addView(rotuloCampo("Item")); caixa.addView(campoNome);
+    final LinearLayout caixaSugConf=caixaAutocomplete(caixa);
+    LinearLayout linhaQtdMeta=new LinearLayout(this);
+    linhaQtdMeta.setOrientation(LinearLayout.HORIZONTAL);
+    LinearLayout colQtd=new LinearLayout(this);
+    colQtd.setOrientation(LinearLayout.VERTICAL);
+    int qtdInicial=c.qtdInformada?Math.max(0,c.qtd)
+      :(existente!=null?Estado.temTotalEstoque(existente):1);
+    final EditText campoQtd=campo("Quantidade — vazio mantém a atual",
+      String.valueOf(qtdInicial),InputType.TYPE_CLASS_NUMBER);
+    colQtd.addView(rotuloCampo("Quantidade")); colQtd.addView(campoQtd);
+    LinearLayout colMeta=new LinearLayout(this);
+    colMeta.setOrientation(LinearLayout.VERTICAL);
+    final EditText campoMeta=campo("Meta",
+      String.valueOf(Math.max(0,metaInicial)),InputType.TYPE_CLASS_NUMBER);
+    colMeta.addView(rotuloCampo("🎯 Meta")); colMeta.addView(campoMeta);
+    linhaQtdMeta.addView(colQtd,new LinearLayout.LayoutParams(
+      0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
+    Space spQtdMeta=new Space(this);
+    linhaQtdMeta.addView(spQtdMeta,new LinearLayout.LayoutParams(dp(10),1));
+    linhaQtdMeta.addView(colMeta,new LinearLayout.LayoutParams(
+      0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
+    caixa.addView(linhaQtdMeta);
+    final EditText campoMarca=campoMarca(caixa,c.nome,c.marca);
+    long valorInicial=estado.valorEstoqueParaConfirmar(
+      c.nome,c.marca,c.precoUnit);
+    final EditText campoValor=campoDinheiro(
+      "Valor pago cada — pode deixar vazio",valorInicial);
+    caixa.addView(rotuloCampo("Valor pago cada (se tiver)"));
+    caixa.addView(campoValor);
+    String tamanhoInicial="";
+    if(existente!=null)tamanhoInicial=
+      existente.optString("tamanhoEmbalagem","");
+    if(tamanhoInicial.isEmpty()){
+      String[] tamNome=Logica.tamanhoEmbalagem(c.nome);
+      if(Logica.tamanhoConhecido(tamNome))tamanhoInicial=tamNome[2]; }
+    final EditText campoTamanho=campo("Tamanho (ex.: 500 g, 1 L)",
+      tamanhoInicial,InputType.TYPE_CLASS_TEXT);
+    caixa.addView(rotuloCampo("Tamanho (se tiver)"));
+    caixa.addView(campoTamanho);
+    boolean perfumado=Logica.ehPerfumado(c.nome,c.marca);
+    String varianteInicial=!c.fragrancia.isEmpty()?c.fragrancia:c.sabor;
+    final EditText campoVariante=campo(perfumado
+      ?"Fragrância (ex.: Rosas Brancas e Avelã)":"Sabor (se tiver, ex.: limão)",
+      varianteInicial,InputType.TYPE_CLASS_TEXT);
+    caixa.addView(rotuloCampo(perfumado?"Fragrância":"Sabor (se tiver)"));
+    caixa.addView(campoVariante);
+    ligarAutocomplete(campoNome,caixaSugConf,sug->{
+      campoNome.setText(sug.optString("nome",""));
+      campoMarca.setText(sug.optString("marca",""));
+      if(sug.optLong("valorCentavos")>0)
+        campoValor.setText(precoTexto(sug.optLong("valorCentavos")));
+      if(!sug.optString("tamanho","").isEmpty())
+        campoTamanho.setText(sug.optString("tamanho",""));
+      String varC=!sug.optString("fragrancia","").isEmpty()
+        ?sug.optString("fragrancia",""):sug.optString("sabor","");
+      if(!varC.isEmpty())campoVariante.setText(varC); });
+    ScrollView rolagem=new ScrollView(this); rolagem.addView(caixa);
     AlertDialog dlg=new AlertDialog.Builder(this)
-      .setTitle("⚖️ Comprou "+nome(f))
-      .setView(caixa)
-      .setPositiveButton("✓ Comprei",(d,w)->{
-        int unidades=Math.max(1,parseIntSeguro(
-          campoUnidades.getText().toString(),Math.max(1,f.optInt("qtd",1))));
-        int peso=Math.max(0,parseIntSeguro(campoPeso.getText().toString(),0));
-        d.dismiss(); // fecha ANTES de redesenhar: sem camada fantasma
-        String aviso=estado.comprarFalta(f,unidades,peso); mudou();
-        Toast.makeText(this,aviso,Toast.LENGTH_LONG).show(); })
-      .setNegativeButton("Voltar",null)
+      .setTitle("🗄 Confirmar estoque")
+      .setView(rolagem)
+      .setPositiveButton("Salvar",null)
+      .setNegativeButton("Cancelar",null)
       .create();
     if(dlg.getWindow()!=null)dlg.getWindow().setWindowAnimations(0);
-    mostrarComTeclado(dlg,campoUnidades);
+    dlg.setOnShowListener(d->{
+      encolherBotoesDialogo(dlg);
+      dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+        String nomeSalvar=campoNome.getText().toString().trim();
+        if(nomeSalvar.isEmpty()){ toast("Me diz o nome do item 🙂");
+          campoNome.requestFocus(); return; }
+        String[] nomeMarca=Logica.extrairMarca(nomeSalvar);
+        String marcaSalvar=Logica.marcaPadrao(
+          campoMarca.getText().toString());
+        if(marcaSalvar.isEmpty())marcaSalvar=nomeMarca[1];
+        String qtdTexto=campoQtd.getText().toString().trim();
+        int qtdSalvar=qtdTexto.isEmpty()?qtdInicial
+          :Math.max(0,parseIntSeguro(qtdTexto,qtdInicial));
+        int metaSalvar=Math.max(0,parseIntSeguro(
+          campoMeta.getText().toString(),metaInicial));
+        long valorSalvar=Logica.parsePrecoDigitado(
+          campoValor.getText().toString());
+        String tamanhoSalvar=campoTamanho.getText().toString().trim();
+        String varianteSalvar=campoVariante.getText().toString().trim();
+        dlg.dismiss(); // fecha antes de redesenhar, sem fantasma
+        JSONObject salvo;
+        if(!marcaSalvar.isEmpty()){
+          salvo=estado.definirVarianteEstoque(nomeMarca[0],marcaSalvar,
+            qtdSalvar,metaSalvar,-1,varianteSalvar);
+          estado.definirMarcaPreferida(nomeMarca[0],marcaSalvar);
+        } else salvo=estado.definirEstoque(nomeMarca[0],qtdSalvar,
+            metaSalvar,null);
+        if(valorSalvar>0)estado.registrarValorEstoque(
+          nomeMarca[0],marcaSalvar,valorSalvar,tamanhoSalvar);
+        if(!tamanhoSalvar.isEmpty()&&salvo!=null){
+          try{ if(salvo.optString("tamanhoEmbalagem","").isEmpty())
+              salvo.put("tamanhoEmbalagem",tamanhoSalvar);
+            salvo.put("atualizadoEm",System.currentTimeMillis());
+          }catch(Exception e){} }
+        ultimoItem=null;
+        ultimoResumo="🗄 "+Logica.nomeComMarca(nomeMarca[0],marcaSalvar)
+          +": "+Estado.rotuloEstoque(salvo)
+          +(valorSalvar>0?" · "+Logica.fmt(valorSalvar)+" cada":"");
+        tela="estoque"; mudou(); toast(ultimoResumo);
+      });
+    });
+    dlg.show();
   }
   void dialogoEstoque(JSONObject existente){
     // Modal enxuto (Su 16/12/2026): so campos relevantes, sem textao.
@@ -3349,6 +4668,7 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
       campoMinimo.setText(String.valueOf(Estado.minimoEstoque(existente)));
     }
     caixa.addView(rotuloCampo("Nome")); caixa.addView(campoNome);
+    final LinearLayout caixaSugEst=caixaAutocomplete(caixa);
     LinearLayout linhaTemMeta=new LinearLayout(this);
     linhaTemMeta.setOrientation(LinearLayout.HORIZONTAL);
     LinearLayout colTem=new LinearLayout(this);
@@ -3383,6 +4703,13 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
     final EditText campoMarcaEst=campoMarca(caixa,
       existente==null?"":nome(existente),
       existente==null?"":Estado.marcaPreferida(existente));
+    long valorEstInicial=existente==null?0
+      :estado.valorEstoqueParaConfirmar(nome(existente),
+          Estado.marcaPreferida(existente),0);
+    final EditText campoValorEst=campoDinheiro(
+      "Valor pago cada — pode deixar vazio",valorEstInicial);
+    caixa.addView(rotuloCampo("Valor pago cada (se tiver)"));
+    caixa.addView(campoValorEst);
     caixa.addView(rotuloCampo("Categoria"));
     final Spinner catEst=seletorCategoria(existente==null?"Outros"
       :existente.optString("categoria","Outros"));
@@ -3418,6 +4745,19 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
     }
     final String[] codigoEst=linhaCodigoBarras(caixa,campoNome,
       campoMarcaEst,catEst,existente==null?"":eanDoItem(existente));
+    ligarAutocomplete(campoNome,caixaSugEst,sug->{
+      campoNome.setText(sug.optString("nome",""));
+      campoMarcaEst.setText(sug.optString("marca",""));
+      catEst.setSelection(Estado.ordemCategoria(
+        sug.optString("categoria","Outros")));
+      if(sug.optLong("valorCentavos")>0)
+        campoValorEst.setText(precoTexto(sug.optLong("valorCentavos")));
+      if(!sug.optString("tamanho","").isEmpty())
+        codigoEst[1]=sug.optString("tamanho","");
+      if(codigoEst.length>2){
+        String varE=!sug.optString("fragrancia","").isEmpty()
+          ?sug.optString("fragrancia",""):sug.optString("sabor","");
+        if(!varE.isEmpty())codigoEst[2]=varE; } });
     ScrollView rolagem=new ScrollView(this); rolagem.addView(caixa);
     AlertDialog dlgEst=new AlertDialog.Builder(this)
       .setTitle(existente==null?"🗄 Novo item":"🗄 Editar item")
@@ -3445,6 +4785,10 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
         estado.definirMinimoEstoque(nomeSalvo,
           Math.max(0,Math.min(minimoSalvar,meta)));
         estado.definirMarcaPreferida(nomeSalvo,marcaE);
+        long valorEstSalvar=Logica.parsePrecoDigitado(
+          campoValorEst.getText().toString());
+        if(valorEstSalvar>0)estado.registrarValorEstoque(
+          nomeSalvo,marcaE,valorEstSalvar,codigoEst[1]);
         if(chkPorPeso!=null)estado.definirPesoEstoque(nomeSalvo,
           Math.max(0,parseIntSeguro(campoPesoEst.getText().toString(),0)),
           chkPorPeso.isChecked());
@@ -3566,6 +4910,9 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
       LinearLayout form=new LinearLayout(this); form.setOrientation(LinearLayout.VERTICAL);
       form.setPadding(dp(18),dp(8),dp(18),0);
       final EditText nome=campo("Nome do item","",InputType.TYPE_CLASS_TEXT); form.addView(nome);
+      final LinearLayout caixaSugPre=caixaAutocomplete(form);
+      ligarAutocomplete(nome,caixaSugPre,sug->
+        nome.setText(sug.optString("nome","")));
       final EditText qtd=campo("Quantidade de sempre","1",InputType.TYPE_CLASS_NUMBER); form.addView(qtd);
       AlertDialog dlgPre=new AlertDialog.Builder(this).setTitle("📋 Item da pré-lista").setView(form)
         .setPositiveButton("Adicionar",null)
@@ -3600,7 +4947,439 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
   }
 
   // ---------- receitas ----------
+
+  // ---------- receitas: sugestoes + busca online (Su 17/12/2026) ----------
+  // Nada salva sem ela tocar Cozinhar: sugestao/busca so mostra
+  // tem/falta exato; Cozinhar salva em Minhas receitas
+  // (preparo+fonte) e cria a lista da receita na Semanal.
+  JSONArray ingredientesCruzados(String[] rotulos){
+    JSONArray ings=new JSONArray();
+    java.util.List<String> expandidos=new ArrayList<>();
+    for(String rotulo:rotulos){
+      // "Canela e acucar" sem quantidade: dois ingredientes, cada
+      // um cruza com o estoque (acucar tem, canela falta)
+      if(rotulo!=null&&!rotulo.trim().matches("^\\d.*")
+          &&rotulo.toLowerCase().contains(" e ")){
+        for(String parte:rotulo.split("(?i)\\s+e\\s+"))
+          if(!parte.trim().isEmpty())expandidos.add(parte.trim());
+      } else expandidos.add(rotulo); }
+    for(String rotulo:expandidos){ String[] p=Logica.ingredienteReceita(rotulo);
+      if(p[0].isEmpty())continue;
+      JSONObject ing=new JSONObject();
+      try{ ing.put("nome",p[0]); ing.put("qtd",Integer.parseInt(p[1]));
+        ing.put("unidade",p[2]); ing.put("rotulo",p[3]);
+        ing.put("tem",estado.temNoEstoque(p[0]));
+      }catch(Exception e){}
+      ings.put(ing); }
+    return ings; }
+  void cardSugestaoReceita(String nomeRec,String[] rotulos,
+      String preparo,String fonte,String url){
+    JSONArray ings=ingredientesCruzados(rotulos);
+    LinearLayout c=new LinearLayout(this); c.setOrientation(LinearLayout.VERTICAL);
+    aplicarCard(c); c.setPadding(0,dpCard(12),0,dpCard(12));
+    c.addView(texto("🍳 "+nomeRec,19,COR_TEXTO,true));
+    if(fonte!=null&&!fonte.isEmpty())
+      c.addView(texto("Fonte: "+fonte,13,CINZA,false));
+    int faltam=0;
+    for(int k=0;k<ings.length();k++){ JSONObject ing=ings.optJSONObject(k);
+      if(ing==null)continue; boolean tem=ing.optBoolean("tem");
+      if(!tem)faltam++;
+      String rot=ing.optString("rotulo",nome(ing));
+      c.addView(texto((tem?"✅ tem  ":"🛒 falta  ")
+        +Logica.emojiItem(nome(ing),Logica.categoriaSugerida(nome(ing)))
+        +"  "+rot,15,tem?0xFF176B3A:COR_TEXTO,false)); }
+    Button aceitar=botaoPrimario("👩‍🍳 Cozinhar");
+    aceitar.setTextSize(16*escalaLetra()/Logica.LETRA_MEDIA);
+    aceitar.setContentDescription("Cozinhar "+nomeRec
+      +": cria a lista da receita so com o que falta");
+    aceitar.setOnClickListener(v->{ int n=estado.cozinharReceita(
+        nomeRec,ings,preparo,fonte,url);
+      if(prefs!=null)prefs.edit()
+        .putBoolean("minhas_receitas_abertas",true).apply();
+      receitaBuscadaNome=null; receitaBuscadaRotulos=null;
+      tela="falta"; ultimaLista="falta";
+      mudou();
+      Toast.makeText(this,"👩‍🍳 Lista da receita criada"
+        +(n>0?" · "+plural(n,"faltante","faltantes")+" na Semanal"
+          :" · você já tem tudo")
+        +" · salva em Minhas receitas ❤️",
+        Toast.LENGTH_LONG).show(); });
+    LinearLayout.LayoutParams lpA=new LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT,dp(50));
+    lpA.topMargin=dp(10); c.addView(aceitar,lpA);
+    TextView criaLista=textoApoio(
+      "Cria a lista da receita só com o que falta");
+    criaLista.setGravity(Gravity.CENTER);
+    criaLista.setPadding(0,dp(6),0,0); c.addView(criaLista);
+    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT,
+      ViewGroup.LayoutParams.WRAP_CONTENT);
+    lp.bottomMargin=dp(10); c.setLayoutParams(lp); conteudo.addView(c); }
+  /** Busca receita direto do celular (IP dela, igual SEFAZ): site
+      de receitas bloqueia servidor, mas abre no aparelho. Le o
+      schema.org/Recipe da pagina, com fonte. Worker e reserva. */
+  JSONObject receitaDiretaCelular(String busca){
+    try{
+      String[] site=Logica.siteReceita(busca);
+      String prato=site[0], dominio=site[1];
+      java.util.List<String> links=new ArrayList<>();
+      if(dominio.isEmpty()||"tudogostoso.com.br".equals(dominio)){
+        String htmlBusca=baixarTexto(
+          "https://www.tudogostoso.com.br/busca?q="
+          +java.net.URLEncoder.encode(prato,"UTF-8"));
+        if(htmlBusca!=null){
+          java.util.regex.Matcher m=java.util.regex.Pattern.compile(
+            "href=\"(https://www\\.tudogostoso\\.com\\.br/receita/[^\"]+)\"")
+            .matcher(htmlBusca);
+          while(m.find()&&links.size()<3)
+            if(!links.contains(m.group(1)))links.add(m.group(1)); } }
+      if(!dominio.isEmpty()&&links.isEmpty()){
+        // igual Google: site:dominio prato, so link daquele site
+        String q="site:"+dominio+" receita "+prato;
+        String htmlBusca=baixarTexto(
+          "https://html.duckduckgo.com/html/?q="
+          +java.net.URLEncoder.encode(q,"UTF-8"));
+        if(htmlBusca!=null){
+          java.util.regex.Matcher m=java.util.regex.Pattern.compile(
+            "uddg=([^&\"']+)").matcher(htmlBusca);
+          while(m.find()&&links.size()<4){
+            try{ String link=java.net.URLDecoder.decode(
+                m.group(1),"UTF-8");
+              if(Logica.linkDoDominio(link,dominio)
+                  &&!links.contains(link))
+                links.add(link); }catch(Exception e){} } } }
+      for(String link:links){
+        String pagina=baixarTexto(link);
+        if(pagina==null)continue;
+        java.util.regex.Matcher mj=java.util.regex.Pattern.compile(
+          "<script[^>]+application/ld\\+json[^>]*>([\\s\\S]*?)</script>")
+          .matcher(pagina);
+        while(mj.find()){
+          try{ JSONObject d=new JSONObject(mj.group(1).trim());
+            // @graph: procura Recipe dentro
+            java.util.List<JSONObject> fila=new ArrayList<>();
+            fila.add(d);
+            JSONArray grafo=d.optJSONArray("@graph");
+            if(grafo!=null)for(int k=0;k<grafo.length();k++){
+              JSONObject g=grafo.optJSONObject(k);
+              if(g!=null)fila.add(g); }
+            for(JSONObject rec:fila){
+              if(!rec.optString("@type").toLowerCase()
+                  .contains("recipe"))continue;
+              JSONArray ings=rec.optJSONArray("recipeIngredient");
+              if(ings==null||ings.length()<2)continue;
+              StringBuilder preparo=new StringBuilder();
+              Object inst=rec.opt("recipeInstructions");
+              if(inst instanceof JSONArray){
+                JSONArray arr=(JSONArray)inst;
+                for(int k=0;k<arr.length();k++){
+                  Object passo=arr.opt(k);
+                  String t=passo instanceof JSONObject
+                    ?((JSONObject)passo).optString("text")
+                    :String.valueOf(passo);
+                  if(!t.trim().isEmpty()){
+                    if(preparo.length()>0)preparo.append("\n");
+                    preparo.append(t.trim()); } }
+              } else if(inst!=null)
+                preparo.append(String.valueOf(inst));
+              JSONObject r=new JSONObject();
+              r.put("nome",rec.optString("name",prato));
+              r.put("ingredientes",ings);
+              r.put("preparo",preparo.toString());
+              r.put("fonte",site[2].isEmpty()
+                ?"tudogostoso.com.br":site[2]+" · "+dominio);
+              r.put("url",link);
+              return r; }
+          }catch(Exception e){}
+        }
+      }
+    }catch(Exception e){}
+    return null; }
+  String baixarTexto(String url){
+    try{ HttpURLConnection con=(HttpURLConnection)
+        new URL(url).openConnection();
+      con.setConnectTimeout(10000); con.setReadTimeout(20000);
+      con.setRequestProperty("User-Agent",
+        "Mozilla/5.0 (Linux; Android 14) AnotaAi");
+      con.setRequestProperty("Accept-Language","pt-BR,pt;q=0.9");
+      if(con.getResponseCode()<200||con.getResponseCode()>=300)
+        return null;
+      return ler(con.getInputStream());
+    }catch(Exception e){ return null; } }
+  void buscarReceitaOnline(String prato){
+    if(Config.ENDPOINT.isEmpty()){ toast("Sem internet pra buscar receita"); return; }
+    toast("Buscando receita de "+prato+"…");
+    new Thread(()->{ try{
+      // rota nova mora no Worker direto (proxy do Pages ainda
+      // nao conhece /receita); token continua exigido la
+      String u="https://anota-ai-su.ominira-atelie.workers.dev/receita?q="
+        +java.net.URLEncoder.encode(prato,"UTF-8");
+      HttpURLConnection con=(HttpURLConnection)new URL(u).openConnection();
+      con.setConnectTimeout(10000); con.setReadTimeout(30000);
+      con.setRequestProperty("Authorization","Bearer "+Config.TOKEN);
+      int cod=con.getResponseCode();
+      String corpo=ler(cod>=200&&cod<300?con.getInputStream()
+        :con.getErrorStream());
+      JSONObject r=new JSONObject(corpo==null?"{}":corpo);
+      String[] sitePedido=Logica.siteReceita(prato);
+      boolean fonteErrada=cod>=200&&cod<300
+        &&r.optJSONArray("ingredientes")!=null
+        &&!sitePedido[1].isEmpty()
+        &&!Logica.linkDoDominio(r.optString("url",""),sitePedido[1]);
+      if(fonteErrada||!(cod>=200&&cod<300
+          &&r.optJSONArray("ingredientes")!=null)){
+        JSONObject direta=receitaDiretaCelular(prato);
+        if(direta!=null){ r=direta; cod=200; }
+        else if(fonteErrada){ cod=404; r=new JSONObject();
+          try{ r.put("erro","Não achei essa receita na "
+            +sitePedido[2]+" — não vou trocar a fonte"); }
+          catch(Exception e){} } }
+      final JSONObject rf=r; final int codf=cod;
+      handler.post(()->{
+        if(codf>=200&&codf<300&&rf.optJSONArray("ingredientes")!=null){
+          JSONArray arr=rf.optJSONArray("ingredientes");
+          String[] rotulos=new String[arr.length()];
+          for(int k=0;k<arr.length();k++)rotulos[k]=arr.optString(k);
+          String nomeRec=rf.optString("nome",prato);
+          // mostra no topo das Receitas pra ela aceitar ou nao
+          receitaBuscadaNome=nomeRec; receitaBuscadaRotulos=rotulos;
+          receitaBuscadaPreparo=rf.optString("preparo","");
+          receitaBuscadaFonte=rf.optString("fonte","");
+          receitaBuscadaUrl=rf.optString("url","");
+          tela="receitas"; desenhar();
+        } else toast(rf.optString("erro",
+          "Não achei essa receita online")); });
+    }catch(Exception e){ handler.post(()->
+      toast("Não consegui buscar a receita — confere a internet")); }
+    }).start(); }
+  String receitaBuscadaNome=null,receitaBuscadaPreparo="",
+    receitaBuscadaFonte="",receitaBuscadaUrl="";
+  String[] receitaBuscadaRotulos=null;
+  void topoReceitas(){
+    // buscar prato online (ex.: pudim de leite condensado)
+    LinearLayout linha=new LinearLayout(this);
+    linha.setOrientation(LinearLayout.HORIZONTAL);
+    linha.setGravity(Gravity.CENTER_VERTICAL);
+    linha.setBackgroundColor(Color.WHITE);
+    final EditText campoPrato=campo("🔎 bolo de fubá Panelinha","",
+      InputType.TYPE_CLASS_TEXT);
+    campoPrato.setSingleLine(true);
+    linha.addView(campoPrato,new LinearLayout.LayoutParams(
+      0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
+    Button buscar=botaoPrimario("Buscar");
+    buscar.setTextSize(15*escalaLetra()/Logica.LETRA_MEDIA);
+    buscar.setOnClickListener(v->{ String q=campoPrato.getText()
+        .toString().trim();
+      if(q.isEmpty()){ toast("Me diz o prato 🙂"); return; }
+      buscarReceitaOnline(q); });
+    LinearLayout.LayoutParams lpB=new LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.WRAP_CONTENT,dp(50));
+    lpB.leftMargin=dp(8); linha.addView(buscar,lpB);
+    conteudo.addView(linha);
+    conteudo.addView(textoApoio(
+      "Prato + site: Panelinha, TudoGostoso, Mais Gostoso…"));
+    Button fotoReceita=botaoSecundario("📷 Foto/print da receita");
+    fotoReceita.setTextSize(15*escalaLetra()/Logica.LETRA_MEDIA);
+    fotoReceita.setContentDescription(
+      "Adicionar receita por foto ou print, lendo no aparelho");
+    fotoReceita.setOnClickListener(v->escolherFotoReceita());
+    LinearLayout.LayoutParams lpFotoRec=new LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT,dp(50));
+    lpFotoRec.topMargin=dp(8); conteudo.addView(fotoReceita,lpFotoRec);
+    conteudo.addView(textoApoio(
+      "Foto não fica no celular nem vai pra galeria. "
+      +"Você confere e edita antes de salvar."));
+    if(receitaBuscadaNome!=null&&receitaBuscadaRotulos!=null){
+      conteudo.addView(texto("🔎 Receita encontrada",
+        17,COR_ESC,true));
+      cardSugestaoReceita(receitaBuscadaNome,receitaBuscadaRotulos,
+        receitaBuscadaPreparo,receitaBuscadaFonte,receitaBuscadaUrl);
+    }
+    // sugestoes populares ordenadas pelo que ela ja tem no estoque
+    String[][] populares={
+      {"Bife à parmegiana","500 g de bife","200 g de queijo mussarela",
+       "1 lata de molho de tomate","1 xícara de farinha de rosca","2 ovos"},
+      {"Pudim de leite condensado","1 lata de leite condensado",
+       "1 lata de leite","3 ovos","1 xícara de açúcar"},
+      {"Bolo de cenoura","3 cenouras","4 ovos","2 xícaras de açúcar",
+       "2 xícaras de farinha de trigo","1 xícara de óleo",
+       "1 colher de fermento em pó"},
+      {"Strogonoff de frango","500 g de peito de frango",
+       "1 caixa de creme de leite","1 lata de molho de tomate",
+       "1 cebola","2 dentes de alho"},
+      {"Lasanha de carne moída","500 g de carne moída",
+       "1 pacote de massa de lasanha","300 g de queijo mussarela",
+       "300 g de presunto","1 lata de molho de tomate"},
+      {"Panqueca de carne","2 xícaras de farinha de trigo","2 ovos",
+       "1 xícara de leite","500 g de carne moída"},
+      {"Arroz carreteiro","2 xícaras de arroz","300 g de carne seca",
+       "1 cebola","2 dentes de alho","1 tomate"}};
+    java.util.List<String[]> ordenadas=new ArrayList<>(
+      java.util.Arrays.asList(populares));
+    ordenadas.sort((a,b)->Integer.compare(
+      contarTemEstoque(b),contarTemEstoque(a)));
+    conteudo.addView(cabecalhoRecolhivel("✨ Sugestões pelo seu estoque",
+      "sugestoes_receitas_ocultas",false));
+    if(recolhidoPref("sugestoes_receitas_ocultas",false)){
+      conteudo.addView(cabecalhoMinhasReceitas()); return; }
+    conteudo.addView(textoApoio(
+      "Nada salva sem você tocar Cozinhar. Cozinhar guarda em "
+      +"Minhas receitas e cria a lista da receita na Semanal."));
+    int mostradas=0;
+    for(String[] sug:ordenadas){
+      boolean jaTem=false;
+      JSONArray recs=estado.receitas();
+      for(int k=0;k<recs.length();k++){ JSONObject r=recs.optJSONObject(k);
+        if(r!=null&&!r.optBoolean("excluido")&&!r.optBoolean("exemplo")
+          &&Logica.semAcento(r.optString("nome"))
+            .equals(Logica.semAcento(sug[0])))jaTem=true; }
+      if(jaTem)continue;
+      String[] rotulos=java.util.Arrays.copyOfRange(sug,1,sug.length);
+      cardSugestaoReceita(sug[0],rotulos,"","","");
+      if(++mostradas>=3)break; }
+    conteudo.addView(cabecalhoMinhasReceitas());
+  }
+  boolean recolhidoPref(String chave,boolean padrao){
+    return prefs!=null&&prefs.getBoolean(chave,padrao); }
+  /** Cabecalho recolhivel com setinha (Su: Receitas oculto pra nao
+      ocupar a tela toda). Toque alterna, escolha gravada. */
+  View cabecalhoRecolhivel(final String titulo,final String chave,
+      boolean padraoOculto){
+    boolean oculto=recolhidoPref(chave,padraoOculto);
+    LinearLayout linha=new LinearLayout(this);
+    linha.setOrientation(LinearLayout.HORIZONTAL);
+    linha.setGravity(Gravity.CENTER_VERTICAL);
+    linha.setPadding(0,dp(12),0,dp(4));
+    linha.addView(texto(titulo,17,COR_ESC,true),
+      new LinearLayout.LayoutParams(0,
+        ViewGroup.LayoutParams.WRAP_CONTENT,1));
+    TextView seta=textoPrevia(oculto?"▸":"▾",20,COR_CAT,true);
+    seta.setGravity(Gravity.CENTER);
+    seta.setContentDescription((oculto?"Mostrar ":"Ocultar ")+titulo);
+    linha.addView(seta,new LinearLayout.LayoutParams(dp(44),dp(44)));
+    linha.setClickable(true);
+    linha.setOnClickListener(v->{ if(prefs!=null)prefs.edit()
+      .putBoolean(chave,!oculto).apply(); desenhar(); });
+    return linha; }
+  View cabecalhoMinhasReceitas(){
+    // subaba: fechada por padrao igual a previa, abre as salvas
+    boolean abertas=recolhidoPref("minhas_receitas_abertas",false);
+    LinearLayout caixa=new LinearLayout(this);
+    caixa.setOrientation(LinearLayout.VERTICAL);
+    LinearLayout linha=new LinearLayout(this);
+    linha.setOrientation(LinearLayout.HORIZONTAL);
+    linha.setGravity(Gravity.CENTER_VERTICAL);
+    linha.setPadding(0,dp(12),0,0);
+    linha.addView(texto("❤️ Minhas receitas",17,COR_ESC,true),
+      new LinearLayout.LayoutParams(0,
+        ViewGroup.LayoutParams.WRAP_CONTENT,1));
+    TextView seta=textoPrevia(abertas?"▾":"▸",20,COR_CAT,true);
+    seta.setGravity(Gravity.CENTER);
+    seta.setContentDescription(abertas
+      ?"Ocultar Minhas receitas":"Mostrar Minhas receitas");
+    linha.addView(seta,new LinearLayout.LayoutParams(dp(44),dp(44)));
+    linha.setClickable(true);
+    linha.setOnClickListener(v->{ if(prefs!=null)prefs.edit()
+      .putBoolean("minhas_receitas_abertas",!abertas).apply();
+      desenhar(); });
+    caixa.addView(linha);
+    caixa.addView(textoApoio("modo de preparo salvo"));
+    return caixa; }
+  int contarTemEstoque(String[] sug){
+    int n=0;
+    for(int k=1;k<sug.length;k++)
+      if(estado.temNoEstoque(Logica.ingredienteReceita(sug[k])[0]))n++;
+    return n; }
+  /** Receita por foto/print (Su): camera propria ou print que ja
+      esta no celular; OCR no aparelho le ingredientes e preparo,
+      ela confere/edita, Cozinhar cria lista separada e salva em
+      Minhas receitas. Cancelar descarta, foto fora da galeria. */
+  void escolherFotoReceita(){
+    new AlertDialog.Builder(this).setTitle("📷 Receita por foto/print")
+      .setMessage("Tira foto da receita ou escolhe um print. "
+        +"Leio no aparelho e você confere antes de salvar. "
+        +"A foto não fica no celular nem vai pra galeria.")
+      .setPositiveButton("📸 Tirar foto",(d,w)->pedirCameraReceita())
+      .setNeutralButton("🖼 Escolher print",(d,w)->{
+        Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.setType("image/*"); i.addCategory(Intent.CATEGORY_OPENABLE);
+        try{ startActivityForResult(i,50); }
+        catch(Exception e){ toast("Não achei a galeria neste celular."); } })
+      .setNegativeButton("Cancelar",null).show(); }
+  void pedirCameraReceita(){
+    if(checkSelfPermission(Manifest.permission.CAMERA)
+        !=PackageManager.PERMISSION_GRANTED){
+      new AlertDialog.Builder(this).setTitle("📷 Câmera")
+        .setMessage("Pra ler a receita da foto, o app precisa da "
+          +"câmera. A foto não fica no celular nem vai pra galeria.")
+        .setPositiveButton("Permitir",(d,w)->requestPermissions(
+          new String[]{Manifest.permission.CAMERA},13))
+        .setNegativeButton("Agora não",null).show();
+      return; }
+    Intent i=new Intent(this,QrActivity.class);
+    i.putExtra("modo","receita");
+    startActivityForResult(i,49); }
+  void confirmarReceitaFoto(String textoOcr){
+    String[] lida=Logica.receitaDeTextoOcr(textoOcr==null?"":textoOcr);
+    LinearLayout form=new LinearLayout(this);
+    form.setOrientation(LinearLayout.VERTICAL);
+    form.setPadding(dp(18),dp(8),dp(18),0);
+    form.addView(texto("Li da foto/print. Confere e edita — "
+      +"nada salva sem você tocar Cozinhar ou Salvar.",15,CINZA,false));
+    final EditText nome=campo("Nome da receita",lida[0],
+      InputType.TYPE_CLASS_TEXT);
+    form.addView(rotuloCampo("Nome da receita")); form.addView(nome);
+    final EditText ingredientes=campo("Ingredientes, um por linha",
+      lida[1],InputType.TYPE_CLASS_TEXT
+        |InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+    ingredientes.setMinLines(5);
+    form.addView(rotuloCampo("Ingredientes, um por linha"));
+    form.addView(ingredientes);
+    final EditText preparo=campo("Modo de preparo",lida[2],
+      InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+    preparo.setMinLines(5);
+    form.addView(rotuloCampo("Modo de preparo")); form.addView(preparo);
+    ScrollView rol=new ScrollView(this); rol.addView(form);
+    java.util.function.Consumer<Boolean> salvar=cozinhar->{
+      String n=nome.getText().toString().trim();
+      if(n.isEmpty()){ toast("Me diz o nome da receita 🙂"); return; }
+      java.util.List<String> linhas=new ArrayList<>();
+      for(String linha:ingredientes.getText().toString().split("\n"))
+        if(!linha.trim().isEmpty())linhas.add(linha.trim());
+      JSONArray ings=ingredientesCruzados(
+        linhas.toArray(new String[0]));
+      int falt=estado.salvarReceitaCompleta(n,ings,
+        preparo.getText().toString().trim(),"Foto/print da Su","",
+        cozinhar);
+      if(prefs!=null)prefs.edit()
+        .putBoolean("minhas_receitas_abertas",true).apply();
+      tela="receitas"; mudou();
+      toast(cozinhar
+        ?"👩‍🍳 Lista da receita criada"
+          +(falt>0?" · "+plural(falt,"faltante","faltantes")
+            +" na Semanal":" · você já tem tudo")
+          +" · salva em Minhas receitas ❤️"
+        :"❤️ Receita salva em Minhas receitas"); };
+    AlertDialog dlg=new AlertDialog.Builder(this)
+      .setTitle("🍳 Conferir receita da foto").setView(rol)
+      .setPositiveButton("👩‍🍳 Cozinhar",null)
+      .setNeutralButton("❤️ Só salvar",null)
+      .setNegativeButton("Cancelar — descarta a foto",null).create();
+    dlg.setOnShowListener(d->{
+      dlg.getButton(AlertDialog.BUTTON_POSITIVE)
+        .setOnClickListener(v->{ if(nome.getText().toString()
+            .trim().isEmpty()){ toast("Me diz o nome da receita 🙂");
+            nome.requestFocus(); return; }
+          salvar.accept(true); dlg.dismiss(); });
+      dlg.getButton(AlertDialog.BUTTON_NEUTRAL)
+        .setOnClickListener(v->{ if(nome.getText().toString()
+            .trim().isEmpty()){ toast("Me diz o nome da receita 🙂");
+            nome.requestFocus(); return; }
+          salvar.accept(false); dlg.dismiss(); }); });
+    dlg.show(); }
   void desenharReceitas(){
+    topoReceitas();
+    if(!recolhidoPref("minhas_receitas_abertas",false))return;
     JSONArray recs=estado.receitas(); boolean alguma=false;
     for(int k=0;k<recs.length();k++){ final JSONObject rec=recs.optJSONObject(k);
       if(rec==null||rec.optBoolean("excluido"))continue; alguma=true;
@@ -3609,6 +5388,11 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
       c.setPadding(0,dpCard(12),0,dpCard(12));
       c.addView(texto("🍳 "+nome(rec)
         +(rec.optBoolean("exemplo")?"  ·  exemplo":""),19,COR_TEXTO,true));
+      if(!rec.optString("pasta").isEmpty()
+          ||!rec.optString("fonte").isEmpty())
+        c.addView(texto("❤️ "+rec.optString("pasta","Minhas receitas")
+          +(rec.optString("fonte").isEmpty()?""
+            :" · fonte: "+rec.optString("fonte")),13,CINZA,false));
       JSONArray ings=rec.optJSONArray("ingredientes");
       if(ings==null||ings.length()==0)
         c.addView(texto("Sem ingredientes ainda.",15,CINZA,false));
@@ -3625,10 +5409,12 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
         c.addView(caixa); }
       LinearLayout linha=new LinearLayout(this); linha.setOrientation(LinearLayout.HORIZONTAL);
       linha.setPadding(0,dp(10),0,0);
-      Button jogar=botaoAcaoEstoque("🏠 Jogar faltas");
-      jogar.setOnClickListener(v->{ int n=estado.jogarFaltasReceita(rec); mudou();
+      Button jogar=botaoAcaoEstoque("👩‍🍳 Cozinhar");
+      jogar.setOnClickListener(v->{ int n=estado.jogarFaltasReceita(rec);
+        tela="falta"; ultimaLista="falta"; mudou();
         Toast.makeText(this,n==0?"Nada faltando pra essa receita 🎉"
-          :plural(n,"ingrediente","ingredientes")+" foram pra Falta em casa 🏠",Toast.LENGTH_LONG).show(); });
+          :"👩‍🍳 Lista da receita · "+nome(rec)+" · "
+            +plural(n,"faltante","faltantes")+" na Semanal",Toast.LENGTH_LONG).show(); });
       Button editar=botaoAcaoEstoque("✏️ Editar");
       editar.setOnClickListener(v->editarReceita(rec));
       Button excluir=botaoAcaoEstoque("🗑 Excluir"); excluir.setTextColor(VERMELHO);
@@ -3640,6 +5426,10 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
         .setNegativeButton("Cancelar",null).show());
       fileiraUmaLinha(linha,jogar,editar,excluir);
       c.addView(linha);
+      if(!rec.optString("preparo").isEmpty()){
+        TextView prep=texto("👩‍🍳 Modo de preparo\n"
+          +rec.optString("preparo"),14.5f,COR_TEXTO,false);
+        prep.setPadding(0,dp(10),0,0); c.addView(prep); }
       LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
       c.setLayoutParams(lp); conteudo.addView(c); }
@@ -3664,6 +5454,19 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
     ingredientes.setMinLines(4);
     form.addView(rotuloCampo("Ingredientes, um por linha"));
     form.addView(ingredientes);
+    final LinearLayout caixaSugRec=caixaAutocomplete(form);
+    ligarAutocomplete(ingredientes,caixaSugRec,
+      textoIng->{ String[] linhas=textoIng.split("\n",-1);
+        return linhas[linhas.length-1]; },
+      sug->{ String atual=ingredientes.getText().toString();
+        int corte=atual.lastIndexOf('\n');
+        String nomeIng=sug.optString("nome","");
+        if(!sug.optString("sabor","").isEmpty()
+            &&!Logica.semAcento(nomeIng).contains(
+              Logica.semAcento(sug.optString("sabor",""))))
+          nomeIng=nomeIng+" "+sug.optString("sabor","");
+        ingredientes.setText((corte>=0?atual.substring(0,corte+1):"")
+          +nomeIng); });
     Runnable salvarReceita=()->{
         String n=nome.getText().toString().trim();
         List<String> lista=new ArrayList<>();
@@ -3701,19 +5504,13 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
     b.setOnClickListener(v->abrirLeitorQr());
     LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT,dp(ALT_BOTAO));
-    lp.topMargin=dp(10); lp.bottomMargin=dp(10); b.setLayoutParams(lp);
+    lp.topMargin=dp(2); lp.bottomMargin=dp(8); b.setLayoutParams(lp);
     return b;
   }
   void abrirLeitorQr(){
-    new AlertDialog.Builder(this).setTitle("📷 Ler QR do cupom")
-      .setPositiveButton("📷 Câmera",(d,w)->pedirCamera())
-      .setNeutralButton("🖼 Galeria",(d,w)->{
-        Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        i.setType("image/*"); i.addCategory(Intent.CATEGORY_OPENABLE);
-        try{ startActivityForResult(i,42); }
-        catch(Exception e){ Toast.makeText(this,"Não achei a galeria neste celular.",Toast.LENGTH_LONG).show(); } })
-      .setNegativeButton("⌨ Chave",(d,w)->digitarChave())
-      .show();
+    // Su: teve que clicar em "ler codigo" — tocar Ler QR ja abre a
+    // camera lendo sozinha; Galeria/Chave sao reserva DENTRO da camera
+    pedirCamera();
   }
   void pedirCamera(){
     if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){
@@ -3737,6 +5534,311 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
     i.putExtra("modo","cupom");
     startActivityForResult(i,46);
   }
+  void pedirCameraEtiqueta(){
+    try{ new File(getCacheDir(),"foto-etiqueta.jpg").delete(); }
+    catch(Exception e){}
+    if(checkSelfPermission(Manifest.permission.CAMERA)
+        !=PackageManager.PERMISSION_GRANTED){
+      new AlertDialog.Builder(this).setTitle("🏷️ Etiqueta da gôndola")
+        .setMessage("Pra ler nome e preço da etiqueta, o app precisa "
+          +"da câmera. A foto não fica no celular nem vai pra galeria: "
+          +"depois que você confirmar, ela vai comprimida pro banco "
+          +"isolado do Anota Aí pra guardar/consultar.")
+        .setPositiveButton("Permitir",(d,w)->requestPermissions(
+          new String[]{Manifest.permission.CAMERA},12))
+        .setNegativeButton("Agora não",null).show();
+      return; }
+    Intent i=new Intent(this,QrActivity.class);
+    i.putExtra("modo","etiqueta");
+    startActivityForResult(i,48); }
+  /** Confirmacao editavel da etiqueta: OCR sugere, ela confere.
+      Sem preco/nome lido, campo manual continua (nada inventado).
+      Cancelar descarta a foto; confirmar anota no carrinho e guarda
+      a foto comprimida no backend isolado, sem galeria/celular. */
+  /** Botao do preco escolhido azul com check; os outros brancos. */
+  void pintarPrecosEtiqueta(List<Button> botoes,
+      List<Logica.PrecoEtiqueta> precos,long escolhido){
+    for(int i=0;i<botoes.size()&&i<precos.size();i++){
+      Logica.PrecoEtiqueta pr=precos.get(i);
+      boolean sel=escolhido>0&&pr.centavos==escolhido;
+      Button b=botoes.get(i);
+      b.setText((sel?"✓ ":"")+pr.texto());
+      b.setTextColor(sel?Color.WHITE:COR_ESC);
+      b.setBackground(fundoBotao(sel?COR:Color.WHITE,RAIO_BOTAO,
+        sel?0:BORDA_CARD)); } }
+  /** Modo codigo de barras da etiqueta: le o codigo, ela
+      digita o preco na confirmacao (referencia prints Su). */
+  void digitarCodigoEtiqueta(){
+    final EditText e=campo("Código de barras","",
+      InputType.TYPE_CLASS_NUMBER);
+    new AlertDialog.Builder(this).setTitle("⌨ Código do produto")
+      .setView(e)
+      .setPositiveButton("Procurar",(d,w)->
+        buscarProdutoEtiqueta(e.getText().toString()))
+      .setNegativeButton("Cancelar",null).show(); }
+  void confirmarCodigoEtiqueta(String nome,String marca,
+      String tamanho){
+    Intent i=new Intent();
+    i.putExtra("etiquetaNome",nome==null?"":nome);
+    i.putExtra("etiquetaMarca",marca==null?"":marca);
+    i.putExtra("etiquetaTamanho",tamanho==null?"":tamanho);
+    i.putExtra("etiquetaPreco",0L); i.putExtra("etiquetaQtd",1);
+    i.putExtra("etiquetaAviso",
+      "Código lido — digita o preço da gôndola.");
+    confirmarEtiqueta(i); }
+  void buscarProdutoEtiqueta(String codigoBruto){
+    final String ean=Logica.soDigitos(codigoBruto);
+    if(!Logica.eanValido(ean)){
+      Toast.makeText(this,"Esse código não fecha — confere os "
+        +"números embaixo das barrinhas.",Toast.LENGTH_LONG).show();
+      return; }
+    JSONObject local=estado.produtoPorCodigo(ean);
+    if(local!=null){
+      confirmarCodigoEtiqueta(
+        Logica.nomeProdutoLimpo(local.optString("nome",""),
+          Logica.marcaPadrao(local.optString("marca",""))),
+        Logica.marcaPadrao(local.optString("marca","")),
+        local.optString("tamanho","")); return; }
+    if(Config.ENDPOINT.isEmpty()){
+      confirmarCodigoEtiqueta("","",""); return; }
+    Toast.makeText(this,"Procurando o produto…",
+      Toast.LENGTH_SHORT).show();
+    new Thread(()->{
+      JSONObject achado=null;
+      try{
+        HttpURLConnection con=(HttpURLConnection)new URL(
+          Config.ENDPOINT+"/produto?ean="+ean).openConnection();
+        con.setConnectTimeout(10000); con.setReadTimeout(25000);
+        con.setRequestProperty("Authorization","Bearer "+Config.TOKEN);
+        java.io.BufferedReader br=new java.io.BufferedReader(
+          new java.io.InputStreamReader(con.getInputStream(),"UTF-8"));
+        StringBuilder corpo=new StringBuilder(); String linha;
+        while((linha=br.readLine())!=null)corpo.append(linha);
+        JSONObject resp=new JSONObject(corpo.toString());
+        if(resp.optBoolean("encontrado"))achado=resp;
+      }catch(Exception e){}
+      final JSONObject r=achado;
+      handler.post(()->confirmarCodigoEtiqueta(
+        r==null?"":Logica.nomeProdutoLimpo(r.optString("nome",""),
+          Logica.marcaPadrao(r.optString("marca",""))),
+        r==null?"":Logica.marcaPadrao(r.optString("marca","")),
+        r==null?"":r.optString("tamanho","")));
+    }).start(); }
+  void confirmarEtiqueta(Intent dados){
+    try{ new File(getCacheDir(),"foto-etiqueta.jpg").delete(); }
+    catch(Exception e){}
+    final String foto64=dados.getStringExtra("etiquetaFotoBase64");
+    LinearLayout form=new LinearLayout(this);
+    form.setOrientation(LinearLayout.VERTICAL);
+    form.setPadding(dp(18),dp(6),dp(18),dp(6));
+    String aviso=dados.getStringExtra("etiquetaAviso");
+    String alternativas=dados.getStringExtra("etiquetaAlternativas");
+    final String precosSerial=dados.getStringExtra("etiquetaPrecos");
+    final List<Logica.PrecoEtiqueta> precosLidos=
+      Logica.precosEtiquetaDe(precosSerial);
+    final long[] precoEscolhido={dados.getLongExtra("etiquetaPreco",0)};
+    TextView priv=texto("🔒 Foto não fica no celular nem na galeria. "
+      +"Ao confirmar, vai comprimida pro banco isolado do Anota Aí "
+      +"pra guardar/consultar. Cancelar descarta.",14,CINZA,false);
+    form.addView(priv);
+    // print Su v2.27: aviso vermelho velho fragmentado no topo
+    // mesmo com atacado ja selecionado. Aviso inteiro, com
+    // respiro, e some assim que um preco esta escolhido.
+    final TextView av=texto("⚠ "+(aviso==null?"":aviso),15,VERMELHO,true);
+    av.setSingleLine(false); av.setEllipsize(null);
+    av.setLineSpacing(0,1.15f);
+    av.setPadding(0,dp(10),0,dp(2));
+    av.setLayoutParams(new LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT,
+      ViewGroup.LayoutParams.WRAP_CONTENT));
+    av.setVisibility(Logica.avisoEtiquetaVisivel(
+      aviso,precosLidos,precoEscolhido[0])
+      ?View.VISIBLE:View.GONE);
+    form.addView(av);
+    if(alternativas!=null&&!alternativas.isEmpty()){
+      TextView alt=texto("Também li: "+alternativas,14,CINZA,false);
+      alt.setPadding(0,dp(6),0,0); form.addView(alt); }
+    form.addView(rotuloCampo("Item"));
+    final EditText campoNome=campo("Nome do item",
+      dados.getStringExtra("etiquetaNome"),InputType.TYPE_CLASS_TEXT);
+    form.addView(campoNome);
+    final EditText campoMarca=campoMarca(form,
+      dados.getStringExtra("etiquetaNome"),
+      dados.getStringExtra("etiquetaMarca"));
+    form.addView(rotuloCampo("Quantidade"));
+    final EditText campoQtd=campo("Quantidade",
+      String.valueOf(Math.max(1,dados.getIntExtra("etiquetaQtd",1))),
+      InputType.TYPE_CLASS_NUMBER);
+    form.addView(campoQtd);
+    // Etiqueta de atacadista: 2-3 valores (atacado/clube/varejo).
+    // Mostra todos com nome; automatico so com regra de quantidade
+    // segura, senao ela toca o que vai pagar (nunca menor/maior).
+    final Logica.Etiqueta regra=new Logica.Etiqueta();
+    regra.precos=precosLidos;
+    final boolean[] escolhaManual={false};
+    final List<Button> botoesPreco=new ArrayList<>();
+    form.addView(rotuloCampo("Preço da gôndola, cada um (R$)"));
+    final EditText campoPreco=campoDinheiro("Ex.: 23,99",
+      precoEscolhido[0]);
+    if(precosLidos.size()>1){
+      TextView dica=texto("Toca no valor que você vai pagar:",
+        15,CINZA,false);
+      dica.setPadding(0,dp(2),0,dp(6)); form.addView(dica);
+      for(final Logica.PrecoEtiqueta pr:precosLidos){
+        final Button b=botaoSecundario(pr.texto());
+        // print Su v2.26: "atacado R$ 13,48 (a partir de 3 un"
+        // cortado na direita. Botao de preco quebra em ate 2
+        // linhas, fonte um pouco menor, texto inteiro sempre.
+        b.setTextSize(16f*escalaLetra()/Logica.LETRA_MEDIA);
+        b.setSingleLine(false); b.setMaxLines(2);
+        b.setEllipsize(null);
+        b.setPadding(dp(10),dp(10),dp(10),dp(10));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(
+          ViewGroup.LayoutParams.MATCH_PARENT,
+          ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin=dp(8); b.setLayoutParams(lp);
+        b.setOnClickListener(v->{
+          escolhaManual[0]=true; precoEscolhido[0]=pr.centavos;
+          av.setVisibility(View.GONE);
+          campoPreco.setText(String.format(Locale.ROOT,"%d.%02d",
+            pr.centavos/100,Math.abs(pr.centavos%100)));
+          pintarPrecosEtiqueta(botoesPreco,precosLidos,precoEscolhido[0]);
+        });
+        botoesPreco.add(b); form.addView(b); }
+      if(precoEscolhido[0]<=0){
+        int qIni=1; try{ qIni=Math.max(1,Integer.parseInt(
+          campoQtd.getText().toString().trim())); }catch(Exception e){}
+        long valeIni=regra.precoParaQuantidade(qIni);
+        if(valeIni>0){ precoEscolhido[0]=valeIni;
+          av.setVisibility(View.GONE);
+          campoPreco.setText(String.format(Locale.ROOT,"%d.%02d",
+            valeIni/100,Math.abs(valeIni%100))); } }
+      pintarPrecosEtiqueta(botoesPreco,precosLidos,precoEscolhido[0]);
+      campoQtd.addTextChangedListener(new TextWatcher(){
+        public void beforeTextChanged(CharSequence c,int a,int b,int d){}
+        public void onTextChanged(CharSequence c,int a,int b,int d){}
+        public void afterTextChanged(Editable ed){
+          if(escolhaManual[0])return;
+          int q=1; try{ q=Math.max(1,Integer.parseInt(
+            ed.toString().trim())); }catch(Exception e){}
+          long vale=regra.precoParaQuantidade(q);
+          if(vale>0&&vale!=precoEscolhido[0]){
+            precoEscolhido[0]=vale;
+            av.setVisibility(View.GONE);
+            campoPreco.setText(String.format(Locale.ROOT,"%d.%02d",
+              vale/100,Math.abs(vale%100)));
+            pintarPrecosEtiqueta(botoesPreco,precosLidos,vale); } } });
+    }
+    form.addView(campoPreco);
+    form.addView(rotuloCampo("Tamanho (pode deixar vazio)"));
+    final EditText campoTamanho=campo("Ex.: 500 g, 1,2 L",
+      dados.getStringExtra("etiquetaTamanho"),
+      InputType.TYPE_CLASS_TEXT);
+    form.addView(campoTamanho);
+    final String sabor=dados.getStringExtra("etiquetaSabor");
+    final String fragrancia=dados.getStringExtra("etiquetaFragrancia");
+    ScrollView rol=new ScrollView(this); rol.addView(form);
+    AlertDialog d=new AlertDialog.Builder(this)
+      .setTitle("🏷️ Conferir etiqueta").setView(rol)
+      .setPositiveButton("🛒 Anotar no carrinho",null)
+      .setNegativeButton("Cancelar",null).create();
+    d.setOnShowListener(x->{
+      encolherBotoesDialogo(d);
+      d.getButton(AlertDialog.BUTTON_POSITIVE)
+        .setOnClickListener(v->{
+          String nome=campoNome.getText().toString().trim();
+          long preco=Logica.parsePrecoDigitado(
+            campoPreco.getText().toString());
+          int qtd=1;
+          try{ qtd=Math.max(1,Integer.parseInt(
+            campoQtd.getText().toString().trim())); }catch(Exception e){}
+          if(nome.isEmpty()){ toast("Me diz o nome do item 🙂");
+            campoNome.requestFocus(); return; }
+          if(preco<=0){ toast("Me diz o preço da gôndola 🙂");
+            campoPreco.requestFocus(); return; }
+          d.dismiss();
+          registrarEtiqueta(nome,campoMarca.getText().toString().trim(),
+            qtd,preco,campoTamanho.getText().toString().trim(),
+            sabor==null?"":sabor,fragrancia==null?"":fragrancia,
+            foto64==null?"":foto64,
+            precosSerial==null?"":precosSerial);
+        }); });
+    d.show(); }
+  void registrarEtiqueta(String nomeBruto,String marcaBruta,int qtd,
+      long preco,String tamanho,String sabor,String fragrancia,
+      String foto64,String precosReferencia){
+    String contexto=modoCompras||"carrinho".equals(tela)?listaComprando
+      :("falta".equals(tela)?"falta":"lista");
+    if(!modoCompras){ tela="carrinho"; ultimaLista=contexto;
+      listaComprando=contexto; modoCompras=true; maosLivres=false;
+      pararEscuta(); montarTela(); }
+    estadoAntesVoz=estado.paraJson();
+    String marca=Logica.marcaPadrao(marcaBruta);
+    String nome=Logica.tipoProduto(nomeBruto,marca);
+    if(nome.isEmpty())nome=Logica.nomePadrao(nomeBruto);
+    if(sabor.isEmpty())sabor=Logica.saborProduto(nomeBruto,marca);
+    JSONObject item=null;
+    JSONArray itens=estado.itens();
+    for(int k=0;k<itens.length()&&item==null;k++){
+      JSONObject cand=itens.optJSONObject(k);
+      if(cand==null||cand.optBoolean("excluido"))continue;
+      boolean semanal=Estado.itemSemanal(cand);
+      if("falta".equals(contexto)&&!semanal)continue;
+      if("lista".equals(contexto)&&semanal)continue;
+      if(Logica.mesmoProduto(cand.optString("nome",""),
+            Estado.marcaDoItem(cand),Estado.tamanhoItem(cand)[3],"",
+            nome,marca,Logica.tamanhoEmbalagem(tamanho)[3],"")
+          &&Logica.semAcento(Estado.saborItem(cand))
+            .equals(Logica.semAcento(sabor)))item=cand; }
+    boolean novo=false;
+    if(item==null){
+      item=Estado.novoItem(nome,Logica.categoriaSugerida(nome),qtd,
+        estado.referencia(nome,marca),marca);
+      novo=true;
+      try{
+        if("falta".equals(contexto)){
+          item.put("origem","semanal"); item.put("classe","por-fora");
+          item.put("infiltrado",false); }
+        else if("livre".equals(contexto)){
+          item.put("origem","livre"); item.put("classe","por-fora");
+          item.put("infiltrado",false); }
+        else if(estado.acharItemExato(nome)==null)
+          item.put("infiltrado",true);
+      }catch(Exception e){}
+      estado.adicionar(item); }
+    try{
+      item.put("qtd",qtd); item.put("precoCentavos",preco);
+      item.put("precoGondolaCentavos",preco);
+      item.put("totalCentavos",JSONObject.NULL);
+      item.put("status","peguei");
+      if(!marca.isEmpty()){ item.put("marca",marca);
+        item.put("marcaPreferida",marca); }
+      if(!tamanho.isEmpty())item.put("tamanhoEmbalagem",tamanho);
+      if(!sabor.isEmpty())item.put("sabor",sabor);
+      if(!fragrancia.isEmpty())item.put("fragrancia",fragrancia);
+      if("falta".equals(contexto)){
+        item.put("origem","semanal"); item.put("classe","por-fora");
+        item.put("infiltrado",false); }
+      item.put("atualizadoEm",System.currentTimeMillis());
+    }catch(Exception e){}
+    JSONObject falta=estado.acharFalta(nome
+      +(sabor.isEmpty()?"":" "+sabor));
+    if(falta!=null)estado.resolverFalta(falta);
+    if(!marca.isEmpty())estado.definirMarcaPreferida(nome,marca);
+    // foto so entra depois da confirmacao dela, no backend isolado
+    if(!foto64.isEmpty())
+      estado.guardarFotoEtiqueta(foto64,nome,marca,preco,qtd,tamanho,
+        estado.localCompra(),precosReferencia);
+    try{ new File(getCacheDir(),"foto-etiqueta.jpg").delete(); }
+    catch(Exception e){}
+    ultimoItem=item;
+    ultimoResumo="🏷️ "+qtd+"× "+Logica.nomeComMarca(nome,marca)
+      +" · "+Logica.fmt(preco)+" cada (gôndola)"
+      +(novo&&item.optBoolean("infiltrado")?" (infiltrado)":"")
+      +"\n🛒 No carrinho "+Logica.fmt(estado.totalCarrinho(contexto));
+    if(estado.levandoAMais(item,qtd,"un"))
+      ultimoResumo+="\n⚠ Você está levando a mais que o necessário pra meta.";
+    vibrar(); mudou(); toast(ultimoResumo); }
   void digitarChave(){
     LinearLayout form=new LinearLayout(this); form.setOrientation(LinearLayout.VERTICAL);
     form.setPadding(dp(18),dp(8),dp(18),0);
@@ -3818,6 +5920,22 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
         Toast.makeText(this,"A nota completa não voltou da SEFAZ — "
           +"a conferência continua aqui, sem perder nada.",
           Toast.LENGTH_LONG).show(); }
+      return; }
+    if(cod==49){ confirmarReceitaFoto(
+        dados.getStringExtra("receitaTexto")); return; }
+    if(cod==50&&dados.getData()!=null){
+      final Uri uri=dados.getData();
+      toast("Lendo a receita do print…");
+      new Thread(()->{ Bitmap foto=carregarBitmap(uri);
+        String texto=foto==null?"":OcrChave.lerTextoCupom(this,foto);
+        handler.post(()->confirmarReceitaFoto(texto)); }).start();
+      return; }
+    if(cod==48){
+      if(dados.getBooleanExtra("digitarCodigo",false))
+        digitarCodigoEtiqueta();
+      else if(dados.getStringExtra("codigoBarras")!=null)
+        buscarProdutoEtiqueta(dados.getStringExtra("codigoBarras"));
+      else confirmarEtiqueta(dados);
       return; }
     if(cod==47){
       if(dados.getBooleanExtra("digitarCodigo",false))digitarCodigoProduto();
@@ -5240,13 +7358,16 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
     {
       JSONArray itsSel=jaArquivada!=null?jaArquivada.optJSONArray("itens")
         :nota.optJSONArray("itens");
-      boolean temM=false,temE=false;
+      boolean temM=false,temE=false,temPendente=false;
       if(itsSel!=null)for(int k=0;k<itsSel.length();k++){
         JSONObject itS=itsSel.optJSONObject(k); if(itS==null)continue;
-        if(Estado.TIPO_POR_FORA.equals(Estado.classeItem(itS))
+        String classeBruta=itS.optString("classe","");
+        if(jaArquivada==null&&classeBruta.isEmpty())temPendente=true;
+        else if(Estado.TIPO_POR_FORA.equals(Estado.classeItem(itS))
           &&!itS.optBoolean("infiltrado"))temE=true; else temM=true; }
-      String tipoAtual=temM&&temE?Estado.TIPO_MISTA
-        :(temE?Estado.TIPO_POR_FORA:Estado.TIPO_MENSAL);
+      String tipoAtual=temPendente?""
+        :(temM&&temE?Estado.TIPO_MISTA
+        :(temE?Estado.TIPO_POR_FORA:Estado.TIPO_MENSAL));
       java.util.Calendar calNota=java.util.Calendar.getInstance();
       java.util.Calendar calHoje=java.util.Calendar.getInstance();
       if(nota.optLong("data")>0)calNota.setTimeInMillis(nota.optLong("data"));
@@ -5255,7 +7376,17 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
           ||calNota.get(java.util.Calendar.MONTH)!=calHoje.get(java.util.Calendar.MONTH));
       LinearLayout caixaTipo=new LinearLayout(this);
       caixaTipo.setOrientation(LinearLayout.VERTICAL); aplicarCard(caixaTipo);
+      boolean classeIncerta=jaArquivada==null
+        &&nota.optBoolean("classeIncerta")
+        &&!nota.optBoolean("classeEscolhida");
       caixaTipo.addView(texto("Essa compra é:",17,COR_TEXTO,true));
+      if(classeIncerta)caixaTipo.addView(texto(
+        Estado.TIPO_MENSAL.equals(nota.optString("classeSugerida"))
+        ?"Sem lista mensal pra comparar, não vou presumir Extra. "
+          +"Sugestão: Mensal, porque é compra grande de mercado. "
+          +"Toca numa opção pra liberar o arquivar."
+        :"Sem lista mensal pra comparar. Toca em Mensal ou Extra "
+          +"pra liberar o arquivar.",15,CINZA,false));
       if(notaAntiga)caixaTipo.addView(texto(
         "Nota de outro mês: me diz se era a compra mensal daquele mês "
         +"ou uma extra — o automático só conhece a lista de hoje.",
@@ -5267,8 +7398,13 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
         {Estado.TIPO_POR_FORA,"🧺 Extra inteira"}};
       for(String[] op:opcoes){
         final String tipoOp=op[0];
-        Button bTipo=botaoLinha(Estado.TIPO_MISTA.equals(tipoAtual)
-          ||!tipoOp.equals(tipoAtual)?botaoSuave(op[1]):botaoPrimario(op[1]));
+        boolean selecionado=!classeIncerta
+          &&!Estado.TIPO_MISTA.equals(tipoAtual)
+          &&tipoOp.equals(tipoAtual);
+        Button bTipo=botaoLinha(selecionado
+          ?botaoPrimario("✓ "+op[1]):botaoSuave(op[1]));
+        bTipo.setContentDescription(op[1]
+          +(selecionado?", selecionado":", tocar pra selecionar"));
         bTipo.setOnClickListener(v->{
           if(arquivadaSel!=null){
             if(estado.reclassificarCompra(arquivadaSel,tipoOp)){
@@ -5282,7 +7418,7 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
         if(fileiraTipo.getChildCount()>0)lpTipo.leftMargin=dp(8);
         fileiraTipo.addView(bTipo,lpTipo); }
       caixaTipo.addView(fileiraTipo);
-      if(Estado.TIPO_MISTA.equals(tipoAtual))
+      if(Estado.TIPO_MISTA.equals(tipoAtual)&&!classeIncerta)
         caixaTipo.addView(texto("Agora está automática (Mista). "
           +"Tocando num botão, a compra toda vira aquilo.",14,CINZA,false));
       LinearLayout.LayoutParams lpCaixa=new LinearLayout.LayoutParams(
@@ -5343,7 +7479,7 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
     // infiltrados; "Ref mid baun/lim" e item da lista)
     JSONArray itens=nota.optJSONArray("itens");
     java.util.Map<Integer,JSONObject> existentePorNota=conf.existentePorNota;
-    long infiltradosTotal=0, mensalTotal=0, extraTotal=0;
+    long infiltradosTotal=0, mensalTotal=0, extraTotal=0, pendenteTotal=0;
     // flag por item so em nota MISTA (Su: "pra que uma cesta em cada nome?")
     boolean temMensalNota=false, temExtraNota=false;
     if(itens!=null) for(int k=0;k<itens.length();k++){
@@ -5370,6 +7506,101 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
       java.util.List<String> maisDiv=new ArrayList<>(),
         menosDiv=new ArrayList<>();
       long[] div=Estado.divergenciasGondola(copiaDiv,maisDiv,menosDiv);
+      // Compra organizada estilo Mapew, no nosso desenho e com
+      // emoji em cada item (Su): esperado no carrinho x diferenca,
+      // selo cupom conferido, desconto aplicado (o nosso, item a
+      // item discriminado) e apareceu no cupom nao escaneado.
+      {
+        long esperadoCarrinho=0; int conferidosOk=0, naoEscaneados=0;
+        java.util.List<String> linhasDesconto=new ArrayList<>();
+        java.util.List<String> linhasNaoEscaneado=new ArrayList<>();
+        for(int k=0;k<itens.length();k++){
+          JSONObject niC=itens.optJSONObject(k); if(niC==null)continue;
+          String nomeC=nomeTxt(k<conf.nomePorNota.length
+            ?conf.nomePorNota[k]:"");
+          String marcaC=k<conf.marcaPorNota.length
+            ?conf.marcaPorNota[k]:"";
+          String emojiC=Logica.emojiItem(nomeC,
+            niC.optString("categoria","Outros"));
+          long gondolaC=k<conf.gondolaPorNota.length
+            ?conf.gondolaPorNota[k]:0;
+          if(gondolaC>0){
+            esperadoCarrinho+=Estado.itemPorPeso(niC)
+              ?Estado.subtotalItem(niC)
+              :gondolaC*Math.max(1,niC.optInt("qtd",1));
+            conferidosOk++;
+          } else {
+            naoEscaneados++;
+            linhasNaoEscaneado.add(emojiC+" "
+              +Logica.nomeComMarca(nomeC,marcaC)+" — "
+              +Logica.fmt(Estado.pagoItemCentavos(niC))); }
+          if(Estado.descontoItem(niC)>0)
+            linhasDesconto.add(emojiC+" "
+              +Logica.nomeComMarca(nomeC,marcaC)+" — "
+              +Estado.linhaDescontoItem(niC)); }
+        int pegueiTotal=estado.progresso("lista")[0]
+          +estado.progresso("falta")[0];
+        int naoVeioCupom=Math.max(0,pegueiTotal-conferidosOk);
+        if(esperadoCarrinho>0||!linhasDesconto.isEmpty()){
+          LinearLayout compra=new LinearLayout(this);
+          compra.setOrientation(LinearLayout.VERTICAL);
+          aplicarCardDestaque(compra);
+          compra.setPadding(dp(16),dp(14),dp(16),dp(14));
+          long totalNotaC=nota.optLong("totalCentavos");
+          if(esperadoCarrinho>0){
+            compra.addView(texto("ESPERADO NO CARRINHO",13,CINZA,true));
+            compra.addView(texto(Logica.fmt(esperadoCarrinho),
+              32,COR_ESC,true));
+            long difC=Logica.diferencaCupom(esperadoCarrinho,totalNotaC);
+            TextView txtDif=texto("Diferença: "
+              +Logica.textoDiferencaCupom(esperadoCarrinho,totalNotaC)
+              +(difC>0?" a mais no cupom":difC<0
+                ?" a menos no cupom (desconto a seu favor)":""),
+              17,difC>0&&div[0]>0?VERMELHO:COR_TEXTO,true);
+            txtDif.setPadding(0,dp(4),0,0); compra.addView(txtDif);
+            boolean bateu=Logica.cupomBateu(esperadoCarrinho,div[0]);
+            TextView selo=texto(bateu
+              ?"✓ Cupom conferido — tudo bateu"
+              :"⚠️ Cupom conferido — pagou a mais que a gôndola",
+              17,bateu?0xFF176B3A:VERMELHO,true);
+            selo.setBackground(fundo(bateu?0xFFE3F4E8:0xFFFDECEA,14));
+            selo.setPadding(dp(12),dp(10),dp(12),dp(10));
+            LinearLayout.LayoutParams lpSelo=new LinearLayout.LayoutParams(
+              ViewGroup.LayoutParams.MATCH_PARENT,
+              ViewGroup.LayoutParams.WRAP_CONTENT);
+            lpSelo.topMargin=dp(12); compra.addView(selo,lpSelo);
+            TextView resumoConf=texto(naoEscaneados
+              +" não estava no carrinho · "+naoVeioCupom
+              +" não veio no cupom · "+conferidosOk+" ok",
+              15,CINZA,false);
+            resumoConf.setPadding(0,dp(8),0,0);
+            compra.addView(resumoConf);
+          }
+          if(!linhasDesconto.isEmpty()){
+            TextView titDesc=texto("🏷️ DESCONTO APLICADO · "
+              +linhasDesconto.size(),14,0xFF176B3A,true);
+            titDesc.setPadding(0,dp(14),0,dp(2));
+            compra.addView(titDesc);
+            for(String l:linhasDesconto){
+              TextView tvL=texto(l,15,COR_TEXTO,false);
+              tvL.setPadding(0,dp(4),0,0); compra.addView(tvL); } }
+          if(!linhasNaoEscaneado.isEmpty()&&esperadoCarrinho>0){
+            TextView titNao=texto("🧾 APARECEU NO CUPOM, NÃO FOI "
+              +"ESCANEADO · "+linhasNaoEscaneado.size(),
+              14,CINZA,true);
+            titNao.setPadding(0,dp(14),0,dp(2));
+            compra.addView(titNao);
+            for(String l:linhasNaoEscaneado){
+              TextView tvL=texto(l,15,COR_TEXTO,false);
+              tvL.setPadding(0,dp(4),0,0); compra.addView(tvL); } }
+          LinearLayout.LayoutParams lpCompra=new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT);
+          lpCompra.bottomMargin=dp(10);
+          compra.setLayoutParams(lpCompra);
+          conteudo.addView(compra);
+        }
+      }
       if(div[0]>0||div[1]>0){
         LinearLayout alerta=new LinearLayout(this);
         alerta.setOrientation(LinearLayout.VERTICAL);
@@ -5403,10 +7634,14 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
       boolean infiltrado=existenteItem!=null
         ?existenteItem.optBoolean("infiltrado")
         :(!ni.optBoolean("classeManual")&&ni.optBoolean("infiltrado"));
-      boolean extra=Estado.TIPO_POR_FORA.equals(existenteItem!=null
-        ?Estado.classeItem(existenteItem):Estado.classeItem(ni));
+      boolean pendenteClasse=jaArquivada==null
+        &&ni.optString("classe","").isEmpty();
+      boolean extra=!pendenteClasse&&Estado.TIPO_POR_FORA.equals(
+        existenteItem!=null?Estado.classeItem(existenteItem)
+          :Estado.classeItem(ni));
       if(infiltrado)infiltradosTotal+=ni.optLong("totalCentavos");
-      if(extra&&!infiltrado)extraTotal+=ni.optLong("totalCentavos");
+      if(pendenteClasse)pendenteTotal+=ni.optLong("totalCentavos");
+      else if(extra&&!infiltrado)extraTotal+=ni.optLong("totalCentavos");
       else mensalTotal+=ni.optLong("totalCentavos");
       LinearLayout c=new LinearLayout(this); c.setOrientation(LinearLayout.HORIZONTAL);
       c.setGravity(Gravity.CENTER_VERTICAL); aplicarCard(c);
@@ -5416,12 +7651,21 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
       String nome=nomeTxt(k<conf.nomePorNota.length?conf.nomePorNota[k]:"");
       meio.addView(texto(Logica.nomeComMarca(nome,marcaNota)
         +(infiltrado?"  ·  infiltrado":""),TAM_NOME_ITEM,COR_TEXTO,true));
-      if(notaMista)meio.addView(chipFlag(Estado.flagClasse(ni)
-        +("falta".equals(ni.optString("origem"))?" · semanal"
-          :"receita".equals(ni.optString("origem"))?" · receita":""),extra));
+      boolean aguardandoEscolha=pendenteClasse;
+      String classeAtual=aguardandoEscolha
+        ?"Agora: aguardando sua escolha"
+        :"Agora: "+Estado.flagClasse(ni)
+          +(extra&&("falta".equals(ni.optString("origem"))
+            ||"semanal".equals(ni.optString("origem")))?" · Semanal"
+            :"receita".equals(ni.optString("origem"))?" · Receita":"");
+      meio.addView(chipFlag(classeAtual,extra));
+      long precoKgNota=ni.optLong("precoKgCentavos")>0
+        ?ni.optLong("precoKgCentavos"):ni.optLong("precoCentavos");
       String sub=Estado.itemPorPeso(ni)
-        ?Logica.fmtPesoKg(Estado.pesoGramasItem(ni))+" · "
-          +Logica.fmt(ni.optLong("precoCentavos"))+"/kg"
+        ?Logica.fmtPesoKg(Estado.pesoGramasItem(ni))
+          +(precoKgNota>0?" · "+Logica.fmt(precoKgNota)+"/kg":"")
+          +(Estado.subtotalItem(ni)>0
+            ?" = "+Logica.fmt(Estado.subtotalItem(ni)):"")
         :qtdFmt(ni.optInt("qtd",1))+"  ·  "+Logica.fmt(ni.optLong("precoCentavos"))+" cada";
 
       // gondola ditada x preco da nota, quando divergem (Su: sao
@@ -5477,7 +7721,9 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
       direita.addView(texto(Logica.fmt(ni.optLong("totalCentavos")),17,COR_TEXTO,true));
       if(jaArquivada==null){
         final JSONObject niFinal=ni;
-        Button trocar=botaoDetalhe(extra?"→ 🛒 Mensal":"→ 🧺 Extra");
+        Button trocar=botaoDetalhe(pendenteClasse
+          ?"Marcar 🧺 Extra":(extra
+          ?"Trocar pra 🛒 Mensal":"Trocar pra 🧺 Extra"));
         trocar.setOnClickListener(v->{ try{
             niFinal.put("classe",extra?Estado.TIPO_MENSAL:Estado.TIPO_POR_FORA);
             niFinal.put("classeManual",true); }catch(Exception e){}
@@ -5493,11 +7739,19 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
     // resumo com bruto, desconto e liquido (nunca so o bruto como se
     // fosse o que ela pagou)
     long brutoNota=nota.optLong("subtotalCentavos")>0
-      ?nota.optLong("subtotalCentavos"):mensalTotal+extraTotal;
+      ?nota.optLong("subtotalCentavos")
+      :mensalTotal+extraTotal+pendenteTotal;
     long descontoNota=nota.optLong("descontoCentavos");
     long liquidoNota=descontoNota>0?brutoNota-descontoNota
       :nota.optLong("totalCentavos");
-    conteudo.addView(texto("🛒 Mensal"+(descontoNota>0?" (bruto)":"")+": "
+    if(pendenteTotal>0)
+      conteudo.addView(texto("⏳ Aguardando sua escolha: "
+        +Logica.fmt(pendenteTotal)
+        +(mensalTotal+extraTotal>0
+          ?"  ·  🛒 Mensal: "+Logica.fmt(mensalTotal)
+            +"  ·  🧺 Extra: "+Logica.fmt(extraTotal):""),
+        17,COR_ESC,true));
+    else conteudo.addView(texto("🛒 Mensal"+(descontoNota>0?" (bruto)":"")+": "
       +Logica.fmt(mensalTotal)+"  ·  🧺 Extra"+(descontoNota>0?" (bruto)":"")
       +": "+Logica.fmt(extraTotal),17,COR_ESC,true));
     // compra ja arquivada: infiltrados sao os do historico (R$ 26,22),
@@ -5524,14 +7778,33 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
           +" do desconto sem item identificado (a SEFAZ só mostra o total).",
           15,LARANJA,false));
     }
+    // desconto manual: caminho PRINCIPAL, sempre visivel na
+    // conferencia (foto do cupom ruim, Su 17/12/2026). Foto/SEFAZ
+    // continuam so como opcao secundaria, abaixo.
+    {
+      final JSONObject alvoDesconto=jaArquivada!=null?jaArquivada:nota;
+      Button colocarDesconto=botaoPrimario(jaArquivada!=null
+        ?"🏷️ Completar desconto":"🏷️ Colocar desconto");
+      colocarDesconto.setOnClickListener(v->colocarDescontoManual(
+        alvoDesconto,jaArquivada!=null,jaArquivada==null,
+        jaArquivada!=null?()->mudou():()->desenhar()));
+      LinearLayout.LayoutParams lpDesc=new LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,dp(ALT_BOTAO));
+      lpDesc.topMargin=dp(12); conteudo.addView(colocarDesconto,lpDesc);
+    }
     if(jaArquivada==null){
       final CheckBox fechar=new CheckBox(this);
       fechar.setText("Fechar a lista mensal junto");
       fechar.setTextSize(16); fechar.setChecked(fecharListaQr);
       fechar.setOnCheckedChangeListener((b,m)->fecharListaQr=m);
       conteudo.addView(fechar);
-      Button arquivar=botaoPrimario("✓ Arquivar no histórico");
-     
+      boolean aguardandoEscolhaArq=nota.optBoolean("classeIncerta")
+        &&!nota.optBoolean("classeEscolhida");
+      Button arquivar=botaoPrimario(aguardandoEscolhaArq
+        ?"Escolha Mensal ou Extra pra arquivar"
+        :"✓ Arquivar no histórico");
+      arquivar.setEnabled(!aguardandoEscolhaArq);
+      if(aguardandoEscolhaArq)arquivar.setAlpha(0.55f);
       arquivar.setOnClickListener(v->aplicarQrEmBackground(false));
       LinearLayout.LayoutParams lpArq=new LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT,dp(ALT_BOTAO));
@@ -5557,15 +7830,13 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
         if(niB!=null)discBotao+=niB.optLong("descontoCentavos"); }
       faltaDescBotao=Math.max(0,descontoNota-discBotao); }
     if(faltaDescBotao>0){
-      // caminho principal (Su: "ele tem que ler o QR code e
-      // identificar"): consulta completa da SEFAZ dentro do app; a
-      // SEFAZ pede o codigo da imagem e ela digita aqui mesmo.
-      // Foto em partes e so reserva, se a consulta nao discriminar.
-      Button buscaCompleta=botaoPrimario(
-        "🔎 Buscar desconto por item na SEFAZ");
+      // opcao secundaria: consulta completa da SEFAZ e foto do cupom.
+      // O caminho principal e o campo manual acima (foto ruim, Su).
+      Button buscaCompleta=botaoDetalhe(
+        "🔎 Buscar desconto por item na SEFAZ (opcional)");
       buscaCompleta.setOnClickListener(v->buscarDescontoConsultaCompleta());
       LinearLayout.LayoutParams lpB=new LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT,dp(ALT_BOTAO));
+        ViewGroup.LayoutParams.WRAP_CONTENT,dp(40));
       lpB.topMargin=dp(10); conteudo.addView(buscaCompleta,lpB);
       Button fotoCupom=botaoDetalhe(
         "📸 Fotografar o cupom (reserva)");
@@ -5619,6 +7890,10 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
         }
         estado.tocar();
         final String jsonAntes=antes, jsonDepois=estado.paraJson();
+        // persistencia IMEDIATA e sincrona (commit, nao apply) antes
+        // de trocar de tela/sincronizar: arquivar -> Estoque ->
+        // Historico nunca perde a compra (novembro 17/12/2026)
+        prefs.edit().putString("estado",jsonDepois).commit();
         final String resumoFinal=resumo; final boolean jaEstavaFinal=jaEstava;
         handler.post(()->{
           aplicandoQr=false;
@@ -5628,11 +7903,6 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
           ultimoJson=jsonDepois;
           notaQr=null; conferenciaQr=null; estadoConferencia=null;
           tela="historico"; desenhar();
-          // salvar local + sincronizar em background: serializar o
-          // estado (foto base64 inclusa) nao trava abertura/historico
-          new Thread(()->{
-            prefs.edit().putString("estado",jsonDepois).apply();
-          }).start();
           sincronizar(true);
           if(completar&&!jaEstavaFinal){
             boolean faltaDesc=resumoFinal!=null
@@ -5665,7 +7935,7 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
         android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
         Uri.parse("package:"+getPackageName()));
       startActivity(i);
-    }catch(Exception e){ toast("Abre Configurações do celular → Apps → Anota Aí, Muse → Permissões."); } }
+    }catch(Exception e){ toast("Abre Configurações do celular → Apps → Anota Aí → Permissões."); } }
   /** Abre direto a tela de NOTIFICAÇÕES do app (a da chavinha), não a
       tela genérica de informações: com POST_NOTIFICATIONS declarado no
       manifesto a chavinha vem habilitada. Reserva: detalhes do app. */
@@ -5681,7 +7951,7 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
         +"o app precisa da permissão de notificações. O Android não mostra "
         +"mais o pedido aqui dentro, então libera na tela dele:\n\n"
         +"1. Toca em “Abrir notificações do app”\n"
-        +"2. Liga a chavinha “Todas as notificações do app Anota Aí, Muse”\n\n"
+        +"2. Liga a chavinha “Todas as notificações do app Anota Aí”\n\n"
         +"Depois volta aqui e toca em Ligar aviso dia 30 de novo.")
       .setPositiveButton("Abrir notificações do app",
         (d,w)->abrirConfiguracoesNotificacoes())
@@ -5750,6 +8020,12 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
         startActivityForResult(new Intent(this,QrActivity.class),41);
       else Toast.makeText(this,"Sem câmera, sem problema: usa a foto do cupom ou digita a chave.",Toast.LENGTH_LONG).show();
       return; }
+    if(cod==13){ if(concedida)pedirCameraReceita();
+      else Toast.makeText(this,"Sem câmera, sem problema: escolhe um print da receita.",Toast.LENGTH_LONG).show();
+      return; }
+    if(cod==12){ if(concedida)pedirCameraEtiqueta();
+      else Toast.makeText(this,"Sem câmera, sem problema: fala ou digita item e preço.",Toast.LENGTH_LONG).show();
+      return; }
     if(cod==11){ if(concedida)pedirCameraProduto();
       else Toast.makeText(this,"Sem câmera, sem problema: dá pra digitar o código do produto.",Toast.LENGTH_LONG).show();
       return; }
@@ -5775,7 +8051,7 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
         if(prefs.getBoolean("maosAposPermissao",false)){
           if(!maosLivres){ maosLivres=true; montarTela(); }
           escutar(); }
-        else toast("Microfone liberado 🎤 Agora segura o botão enquanto fala e solta pra eu anotar");
+        else avisoVoz("Microfone liberado. Toca em Falar item, fala e toca Enviar.");
         return; }
       maosLivres=false; montarTela();
       if(!shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO))
@@ -5784,9 +8060,53 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
           "Microfone");
       else toast("Microfone não liberado. Segura o botão de voz e escolhe Permitir 🎤");
       return; } }
+  static final int[] STREAMS_APITO={AudioManager.STREAM_MUSIC,
+    AudioManager.STREAM_NOTIFICATION,AudioManager.STREAM_SYSTEM};
+  /** Silencia so o apito do reconhecedor por instantes. Guarda o volume
+      exato de cada saida e restaura; se ela mexer no volume nesse meio
+      tempo, nao sobrescreve a escolha dela. Nunca deixa o celular mudo. */
+  void silenciarApitoReconhecedor(long ms){
+    try{
+      AudioManager am=(AudioManager)getSystemService(AUDIO_SERVICE);
+      if(am==null)return;
+      if(!audioApitoSilenciado){
+        volumesAntesApito=new int[STREAMS_APITO.length];
+        for(int i=0;i<STREAMS_APITO.length;i++){
+          volumesAntesApito[i]=am.getStreamVolume(STREAMS_APITO[i]);
+          if(volumesAntesApito[i]>0)
+            am.setStreamVolume(STREAMS_APITO[i],0,0); }
+        audioApitoSilenciado=true; }
+      final int geracao=++geracaoSilencioApito;
+      handler.postDelayed(()->{
+        if(geracao==geracaoSilencioApito)restaurarAudioApito(); },ms);
+    }catch(Exception e){ restaurarAudioApito(); } }
+  void restaurarAudioApito(){
+    if(!audioApitoSilenciado)return;
+    audioApitoSilenciado=false; geracaoSilencioApito++;
+    try{
+      AudioManager am=(AudioManager)getSystemService(AUDIO_SERVICE);
+      if(am!=null&&volumesAntesApito!=null)
+        for(int i=0;i<STREAMS_APITO.length;i++)
+          if(volumesAntesApito[i]>0
+              &&am.getStreamVolume(STREAMS_APITO[i])==0)
+            am.setStreamVolume(STREAMS_APITO[i],volumesAntesApito[i],0);
+    }catch(Exception e){}
+    volumesAntesApito=null; }
+  /** Agenda escuta amarrada a esta sessao: parar/trocar de tela invalida
+      qualquer rearme pendente, sem apito atrasado depois. */
+  void agendarEscuta(long atrasoMs){
+    final int geracao=geracaoEscuta;
+    handler.postDelayed(()->{
+      if(geracao==geracaoEscuta&&(maosLivres||segurandoMic)
+          &&!pttProcessando)escutar(); },atrasoMs); }
+  void pararMaosLivresAoTrocarTela(){
+    if(!maosLivres&&!ouvindo)return;
+    maosLivres=false; pararEscuta(); }
   void pararEscuta(){ ouvindo=false; segurandoMic=false; micTravado=false; pttProcessando=false;
+    geracaoEscuta++; falhasSeguidasVoz=0;
     if(linhaEnviarMic!=null)linhaEnviarMic.setVisibility(View.GONE);
-    if(reconhecedor!=null)try{reconhecedor.cancel();}catch(Exception e){}
+    if(reconhecedor!=null){ silenciarApitoReconhecedor(900);
+      try{reconhecedor.cancel();}catch(Exception e){} }
     pintarBotaoMic(); }
   boolean pttProcessando=false;
   /** Botao de voz no padrao, ou vermelho "ouvindo" enquanto ela segura. */
@@ -5808,6 +8128,11 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
       btnMic.setBackground(fundoBotao(COR,30,0));
     }
     btnMic.setTextColor(Color.WHITE);
+    if(btnMaosLivres!=null){
+      btnMaosLivres.setText(maosLivres
+        ?"■ Parar mãos livres":"🙌 Mãos livres");
+      btnMaosLivres.setVisibility((modoCompras||maosLivres)
+        ?View.VISIBLE:View.GONE); }
     if(dicaMic!=null){
       dicaMic.setText(micTravado
         ?"🔴 Gravando "+Logica.tempoGravacao(
@@ -5815,11 +8140,15 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
           +" — quando terminar, toca em ➤ Enviar"
         :segurandoMic?"🔴 Ouvindo… pode falar, solta quando terminar"
         :pttProcessando?"Anotando o que você falou…"
-        :maosLivres?"🙌 Escutando… fala “Muse, …” comando após comando"
-        :"Segura o 🎤 e fala — solta pra anotar; toque trava");
+        :maosLivres?"🙌 Mãos livres ligado, sem apito — toca em Parar mãos livres pra desligar"
+        :modoCompras?"🛒 Comprando lista "
+          +("falta".equals(listaComprando)?"semanal":"mensal")
+          +" · toca em Falar item, fala e toca Enviar"
+        :"Toca em Falar item, fala e toca Enviar");
       dicaMic.setTextColor(segurandoMic||micTravado?VERMELHO
         :maosLivres?COR_ESC:CINZA);
-      dicaMic.setVisibility((micTravado||segurandoMic||pttProcessando||maosLivres)?View.VISIBLE:View.GONE);
+      dicaMic.setVisibility((micTravado||segurandoMic||pttProcessando
+        ||maosLivres||modoCompras)?View.VISIBLE:View.GONE);
     }
   }
   /** APERTOU e segurou: comeca a ouvir na hora. */
@@ -5833,14 +8162,14 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
       shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO));
     if(!"ouvir".equals(acao)){ pedirMicrofone(false); return; }
     segurandoMic=true; apertouMicEm=System.currentTimeMillis();
-    falaAcumulada=""; parcialAtual="";
+    falhasSeguidasVoz=0; falaAcumulada=""; parcialAtual="";
     vibrar(); pintarBotaoMic();
     // se o maos livres estava escutando, o gesto dela manda: cancela o
     // trecho atual e comeca um novo sob o dedo (retoma ao soltar)
     if(ouvindo&&reconhecedor!=null){
+      silenciarApitoReconhecedor(900);
       try{ reconhecedor.cancel(); }catch(Exception e){}
-      ouvindo=false;
-      handler.postDelayed(()->{ if(segurandoMic)escutar(); },250);
+      ouvindo=false; geracaoEscuta++; agendarEscuta(250);
     } else escutar();
     if(!ouvindo&&!segurandoMic)pintarBotaoMic(); // sem reconhecedor: desfaz
   }
@@ -5853,8 +8182,8 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
     falaAcumulada=""; parcialAtual="";
     if(linhaEnviarMic!=null)linhaEnviarMic.setVisibility(View.GONE);
     pararEscuta(); pintarBotaoMic();
-    Toast.makeText(this,"Gravação descartada ✕",Toast.LENGTH_SHORT).show();
-    if(maosLivres)handler.postDelayed(()->{if(maosLivres&&!segurandoMic)escutar();},400); }
+    avisoVoz("Gravação descartada ✕");
+    if(maosLivres)agendarEscuta(500); }
   /** SOLTOU: para de ouvir e anota o que ela falou. */
   void soltarMic(){
     if(!segurandoMic)return;
@@ -5874,6 +8203,7 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
     pttProcessando=true; pintarBotaoMic();
     if(ouvindo&&reconhecedor!=null){
       // stopListening entrega o resultado final do que ela falou
+      silenciarApitoReconhecedor(1000);
       try{ reconhecedor.stopListening(); }
       catch(Exception e){ finalizarPushToTalk(Logica.juntarTrechos(falaAcumulada,parcialAtual)); return; }
       // trava de seguranca: nunca ficar preso no "Anotando…"
@@ -5885,73 +8215,99 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
   }
   void finalizarPushToTalk(String frase){
     if(!pttProcessando&&!segurandoMic&&frase!=null&&frase.trim().isEmpty())return;
-    pttProcessando=false; segurandoMic=false; ouvindo=false;
+    pttProcessando=false; segurandoMic=false; micTravado=false; ouvindo=false;
+    if(linhaEnviarMic!=null)linhaEnviarMic.setVisibility(View.GONE);
     falaAcumulada=""; parcialAtual="";
     pintarBotaoMic();
     if(frase==null||frase.trim().isEmpty()){
-      Toast.makeText(this,"Não ouvi nada, Su. Segura o botão enquanto fala 🎤",
-        Toast.LENGTH_LONG).show();
+      avisoVoz("Não ouvi nada. Toca em Falar item, fala e toca Enviar.");
     } else processarFala(frase.trim());
     // maos livres continua sendo o modo de escuta em sequencia: retoma
-    if(maosLivres)handler.postDelayed(
-      ()->{ if(maosLivres&&!segurandoMic&&!pttProcessando)escutar(); },700);
+    if(maosLivres)agendarEscuta(700);
   }
   void escutar(){
+    if(ouvindo)return; // um reconhecedor por vez, sem rearme duplicado
+    if(!maosLivres&&!segurandoMic)return;
     if(!SpeechRecognizer.isRecognitionAvailable(this)){
       segurandoMic=false; pttProcessando=false; pintarBotaoMic();
-      Toast.makeText(this,"Este celular não tem reconhecimento de voz disponível. Dá pra digitar tocando no item.",Toast.LENGTH_LONG).show(); return; }
+      avisoVoz("Este celular não tem reconhecimento de voz. Dá pra digitar tocando no item."); return; }
     if(reconhecedor==null){ reconhecedor=SpeechRecognizer.createSpeechRecognizer(this);
       reconhecedor.setRecognitionListener(new RecognitionListener(){
         public void onResults(Bundle r){ ouvindo=false;
+          silenciarApitoReconhecedor(600);
           ArrayList<String> lista=r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
           String trecho=(lista!=null&&!lista.isEmpty())?lista.get(0):"";
+          if(!trecho.trim().isEmpty())falhasSeguidasVoz=0;
           if(segurandoMic){
             // o Android cortou numa pausa, mas ela ainda segura: acumula
-            // o trecho e continua ouvindo ate ela soltar
+            // o trecho e continua ouvindo ate ela soltar, com limite
             falaAcumulada=Logica.juntarTrechos(falaAcumulada,trecho);
             parcialAtual="";
-            handler.postDelayed(()->{ if(segurandoMic)escutar(); },200);
+            if(trecho.trim().isEmpty()){
+              falhasSeguidasVoz++;
+              if(!Logica.deveRearmarVoz(false,falhasSeguidasVoz)){
+                finalizarPushToTalk(falaAcumulada); return; } }
+            agendarEscuta(Logica.atrasoRearmeVoz(false,
+              Math.max(1,falhasSeguidasVoz)));
             return; }
           if(pttProcessando){
             finalizarPushToTalk(Logica.juntarTrechos(falaAcumulada,trecho));
             return; }
           if(!trecho.isEmpty())processarFala(trecho);
-          if(maosLivres)handler.postDelayed(()->{if(maosLivres&&!segurandoMic)escutar();},600); }
+          if(maosLivres){
+            if(trecho.trim().isEmpty())falhasSeguidasVoz++;
+            if(Logica.deveRearmarVoz(true,Math.max(1,falhasSeguidasVoz)))
+              agendarEscuta(Logica.atrasoRearmeVoz(true,
+                Math.max(1,falhasSeguidasVoz)));
+            else desligarMaosLivresPorSilencio(); } }
         public void onError(int erro){ ouvindo=false;
+          silenciarApitoReconhecedor(600);
           if(segurandoMic||pttProcessando){
             String acao=Logica.acaoErroPushToTalk(erro,segurandoMic,
               !parcialAtual.trim().isEmpty()||!falaAcumulada.trim().isEmpty());
             if("continuar".equals(acao)){
-              handler.postDelayed(()->{ if(segurandoMic)escutar(); },300);
-              return; }
+              falhasSeguidasVoz++;
+              if(Logica.deveRearmarVoz(false,falhasSeguidasVoz)){
+                agendarEscuta(Logica.atrasoRearmeVoz(false,
+                  falhasSeguidasVoz)); return; }
+              // silencio demais: para sem apitar em loop e aproveita o
+              // que ja ouviu; ela toca Falar item de novo se quiser
+              finalizarPushToTalk(Logica.juntarTrechos(
+                falaAcumulada,parcialAtual)); return; }
             if("processar_parcial".equals(acao)){
               finalizarPushToTalk(Logica.juntarTrechos(falaAcumulada,parcialAtual));
               return; }
             segurandoMic=false; pttProcessando=false; pintarBotaoMic();
             if("permissao".equals(acao)){ maosLivres=false; montarTela();
               pedirMicrofone(false); return; }
-            Toast.makeText(MainActivity.this,
-              "sem_internet".equals(acao)
+            avisoVoz("sem_internet".equals(acao)
                 ?"Sem internet pra entender a voz agora. Dá pra digitar tocando no item."
-                :"Não ouvi direitinho. Segura o botão enquanto fala quantidade, item, marca e preço.",
-              Toast.LENGTH_LONG).show();
-            if(maosLivres)handler.postDelayed(
-              ()->{ if(maosLivres&&!segurandoMic)escutar(); },700);
+                :"Não ouvi direitinho. Toca em Falar item, fala quantidade, item e preço, e toca Enviar.");
+            if(maosLivres)agendarEscuta(900);
             return; }
           if(erro==SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS){
             maosLivres=false; montarTela(); pedirMicrofone(false); return; }
-          if(!maosLivres)Toast.makeText(MainActivity.this,
+          if(!maosLivres)avisoVoz(
             erro==SpeechRecognizer.ERROR_NETWORK||erro==SpeechRecognizer.ERROR_NETWORK_TIMEOUT
               ?"Sem internet pra entender a voz agora. Dá pra digitar tocando no item."
-              :"Não entendi. Segura o botão enquanto fala quantidade, item, marca e preço.",
-            Toast.LENGTH_LONG).show();
-          if(maosLivres)handler.postDelayed(()->{if(maosLivres&&!segurandoMic)escutar();},1200); }
-        public void onReadyForSpeech(Bundle p){} public void onBeginningOfSpeech(){}
+              :"Não entendi. Toca em Falar item, fala e toca Enviar.");
+          if(maosLivres){
+            falhasSeguidasVoz++;
+            if(Logica.deveRearmarVoz(true,falhasSeguidasVoz))
+              agendarEscuta(Logica.atrasoRearmeVoz(true,falhasSeguidasVoz));
+            else desligarMaosLivresPorSilencio(); } }
+        public void onReadyForSpeech(Bundle p){
+          // apito de inicio ja passou: devolve o volume dela rapidinho
+          final int geracao=geracaoSilencioApito;
+          handler.postDelayed(()->{
+            if(geracao==geracaoSilencioApito)restaurarAudioApito(); },350); }
+        public void onBeginningOfSpeech(){ falhasSeguidasVoz=0; }
         public void onRmsChanged(float v){} public void onBufferReceived(byte[] b){}
-        public void onEndOfSpeech(){}
+        public void onEndOfSpeech(){ silenciarApitoReconhecedor(900); }
         public void onPartialResults(Bundle p){
           ArrayList<String> lista=p.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-          if(lista!=null&&!lista.isEmpty())parcialAtual=lista.get(0); }
+          if(lista!=null&&!lista.isEmpty()){ parcialAtual=lista.get(0);
+            if(!parcialAtual.trim().isEmpty())falhasSeguidasVoz=0; } }
         public void onEvent(int t,Bundle p){}
       }); }
     Intent it=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
@@ -5959,11 +8315,23 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
     it.putExtra(RecognizerIntent.EXTRA_LANGUAGE,"pt-BR");
     it.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true);
     it.putExtra(RecognizerIntent.EXTRA_PROMPT,"Fala aí, Su: quantidade, item, marca e preço");
-    ouvindo=true;
+    ouvindo=true; silenciarApitoReconhecedor(1400);
     try{ reconhecedor.startListening(it); }
-    catch(Exception e){ ouvindo=false;
-      if(segurandoMic)handler.postDelayed(()->{ if(segurandoMic)escutar(); },400); }
+    catch(Exception e){ ouvindo=false; silenciarApitoReconhecedor(600);
+      falhasSeguidasVoz++;
+      if((segurandoMic||maosLivres)
+          &&Logica.deveRearmarVoz(maosLivres&&!segurandoMic,
+            falhasSeguidasVoz))
+        agendarEscuta(Logica.atrasoRearmeVoz(
+          maosLivres&&!segurandoMic,falhasSeguidasVoz));
+      else if(maosLivres&&!segurandoMic)desligarMaosLivresPorSilencio();
+      else if(segurandoMic)finalizarPushToTalk(
+        Logica.juntarTrechos(falaAcumulada,parcialAtual)); }
   }
+  void desligarMaosLivresPorSilencio(){
+    maosLivres=false; ouvindo=false; geracaoEscuta++; falhasSeguidasVoz=0;
+    montarTela(); pintarBotaoMic();
+    avisoVoz("Mãos livres desligado por silêncio, sem apito."); }
   void vibrar(){ Vibrator vib=(Vibrator)getSystemService(VIBRATOR_SERVICE);
     if(vib!=null)vib.vibrate(VibrationEffect.createOneShot(80,VibrationEffect.DEFAULT_AMPLITUDE)); }
   void processarFala(String frase){
@@ -6010,7 +8378,9 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
     estadoAntesVoz=estado.paraJson();
     if("FALTA_CASA".equals(c.tipo)){
       String nomeFalta=c.nome+(c.sabor.isEmpty()?"":" "+c.sabor);
-      JSONObject faltaVoz=estado.adicionarFalta(nomeFalta,c.qtd,c.marca);
+      JSONObject faltaVoz=c.acabouExplicito
+        ?estado.registrarAcabou(nomeFalta,c.qtd,c.marca)
+        :estado.adicionarFalta(nomeFalta,c.qtd,c.marca);
       try{ if(!c.sabor.isEmpty())faltaVoz.put("sabor",c.sabor);
         if(!c.fragrancia.isEmpty())faltaVoz.put("fragrancia",c.fragrancia);
         if(!c.unidade.isEmpty())faltaVoz.put("unidade",c.unidade);
@@ -6021,7 +8391,8 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
       Toast.makeText(this,"Anotado na lista semanal 🏠: "
         +Logica.nomeComMarca(c.nome,c.marca),Toast.LENGTH_LONG).show(); return; }
     if("BAIXA_ESTOQUE".equals(c.tipo)){
-      JSONObject r=estado.baixarEstoque(c.nome,c.marca,c.qtd);
+      JSONObject r=estado.baixarEstoque(c.nome,c.marca,c.qtd,
+        !c.fragrancia.isEmpty()?c.fragrancia:c.sabor);
       ultimoItem=null;
       if(r==null){ ultimoResumo=null;
         toast("Não achei "+Logica.nomeComMarca(c.nome,c.marca)
@@ -6056,16 +8427,9 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
           if(pacoteVoz<=0)pacoteVoz=Estado.ehPapelToalha(c.nome)?2:12;
           c.qtd=c.qtd*pacoteVoz;
           if(c.meta>0&&c.meta<=4)c.meta=c.meta*pacoteVoz; } }
-      int metaVoz=c.meta>=0?c.meta:(est!=null?-1:Math.max(c.qtd,1));
-      if(!c.marca.isEmpty()){
-        estado.definirVarianteEstoque(c.nome,c.marca,c.qtd,metaVoz,-1,c.sabor);
-        estado.definirMarcaPreferida(c.nome,c.marca);
-      } else estado.definirEstoque(c.nome,c.qtd,metaVoz,null);
-      JSONObject depois=estado.acharEstoque(c.nome);
-      ultimoItem=null;
-      ultimoResumo="🗄 "+Logica.nomeComMarca(c.nome,c.marca)
-        +": "+Estado.rotuloEstoque(depois);
-      tela="estoque"; mudou(); toast(ultimoResumo); return;
+      int metaVoz=c.meta>=0?c.meta:(est!=null?est.optInt("meta")
+        :Math.max(c.qtd,1));
+      confirmarEstoqueVoz(c,metaVoz); return;
     }
     if("MINIMO".equals(c.tipo)){
       estado.garantirPapelRolos();
@@ -6095,7 +8459,7 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
       ultimoItem=null; ultimoResumo=c.resumo(); mudou();
       Toast.makeText(this,"📍 Local da compra: "+c.nome,Toast.LENGTH_LONG).show(); return; }
     if("LIMITE".equals(c.tipo)&&c.total!=null&&c.total>0){
-      try{estado.raiz.put("limiteCentavos",c.total);}catch(Exception e){}
+      estado.definirLimite(c.total);
       ultimoItem=null; ultimoResumo=c.resumo(); mudou();
       long faltam=Logica.faltamLimite(c.total,estado.totalCarrinho("lista"));
       Toast.makeText(this,faltam>=0?("Limite agora é "+Logica.fmt(c.total)+" · faltam "+Logica.fmt(faltam))
@@ -6130,6 +8494,9 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
         if("falta".equals(contextoVoz)){
           item.put("origem","semanal"); item.put("classe",Estado.TIPO_POR_FORA);
           item.put("infiltrado",false); }
+        else if("livre".equals(contextoVoz)){
+          item.put("origem","livre"); item.put("classe",Estado.TIPO_POR_FORA);
+          item.put("infiltrado",false); }
         else if("PEGUEI".equals(c.tipo)&&!c.infiltrado
             &&estado.acharItemExato(c.nome)==null){
           item.put("infiltrado",true); c.infiltrado=true; }
@@ -6144,6 +8511,9 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
         if(!c.fragrancia.isEmpty())item.put("fragrancia",c.fragrancia);
         if("falta".equals(contextoVoz)){
           item.put("origem","semanal"); item.put("classe",Estado.TIPO_POR_FORA);
+          item.put("infiltrado",false); }
+        if("livre".equals(contextoVoz)&&novo){
+          item.put("origem","livre"); item.put("classe",Estado.TIPO_POR_FORA);
           item.put("infiltrado",false); }
         if(c.porPeso){ item.put("porPeso",true); item.put("pesoGramas",c.pesoGramas); item.put("precoKgCentavos",c.precoKg); }
         if(c.total!=null){ item.put("totalCentavos",c.total); item.put("precoCentavos",Math.round((double)c.total/Math.max(1,c.qtd)));
@@ -6205,7 +8575,7 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
       txtProgressoAtualizacao=texto(msg,17,COR_TEXTO,false);
       txtProgressoAtualizacao.setPadding(dp(24),dp(8),dp(24),dp(8));
       dlgAtualizacao=new AlertDialog.Builder(this)
-        .setTitle("⬆ Atualizando o Anota Aí, Muse")
+        .setTitle("⬆ Atualizando o Anota Aí")
         .setView(txtProgressoAtualizacao)
         .setCancelable(false)
         .create();
@@ -6284,7 +8654,7 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
       aguardandoPermissaoInstalar=true;
       mostrarProgressoAtualizacao("Falta uma permissão do Android.");
       new AlertDialog.Builder(this).setTitle("🔔 Falta uma permissão")
-        .setMessage("Pra instalar a atualização, o Android pede pra você permitir que o Anota Aí, Muse instale apps. "
+        .setMessage("Pra instalar a atualização, o Android pede pra você permitir que o Anota Aí instale apps. "
           +"Na próxima tela, liga a chavinha \"Permitir desta fonte\" e volta pra cá: a instalação continua sozinha, sem tocar em Atualizar de novo.")
         .setPositiveButton("Abrir a permissão",(d,w)->{
           fecharProgressoAtualizacao();
@@ -6314,18 +8684,38 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
   // thread nova de GET+fusao+PUT do estado inteiro (75KB); toques
   // rapidos no +/- viravam varias sincronizacoes brigando pela CPU
   // do Moto G52 bem na hora de responder ao dedo. Agora: uma por vez
-  // e envio juntando toques (700ms de quietude = um envio so, com o
+  // e envio juntando toques (2,5s de quietude = um envio so, com o
   // estado mais novo). Nada se perde: tudo ja esta salvo no celular
   // e o envio pendente roda assim que a atual terminar.
   boolean syncRodando=false, syncEnviarPendente=false;
-  Runnable syncAgendado=null;
+  Runnable syncAgendado=null, syncRetry=null;
+  int tentativasSync=0;
+  void agendarRetrySync(String motivo){
+    // codigo 500 do Worker (video 17/12/2026): nao desiste em
+    // silencio — tenta de novo com espera crescente e o aviso
+    // e tocavel pra ela forcar agora. Tudo segue salvo no celular.
+    tentativasSync++;
+    long[] esperas={3000,8000,20000,45000,90000};
+    boolean vaiTentar=tentativasSync<=esperas.length;
+    mostrarSync(motivo+" — tudo salvo no celular"
+      +(vaiTentar?", tentando de novo sozinho… toque pra tentar agora"
+        :". Toque aqui pra tentar de novo"),true);
+    if(txtSync!=null)txtSync.setOnClickListener(v->{
+      tentativasSync=0;
+      if(syncRetry!=null)handler.removeCallbacks(syncRetry);
+      syncRetry=null; sincronizar(true); });
+    if(!vaiTentar)return;
+    if(syncRetry!=null)handler.removeCallbacks(syncRetry);
+    syncRetry=()->{ syncRetry=null; sincronizar(true); };
+    handler.postDelayed(syncRetry,
+      esperas[Math.min(tentativasSync-1,esperas.length-1)]); }
   void sincronizar(boolean enviar){
     if(Config.ENDPOINT.isEmpty())return;
     if(enviar){
       syncEnviarPendente=true;
       if(syncAgendado!=null)handler.removeCallbacks(syncAgendado);
       syncAgendado=()->{ syncAgendado=null; executarSyncSeLivre(); };
-      handler.postDelayed(syncAgendado,700);
+      handler.postDelayed(syncAgendado,2500);
     } else {
       // ja tem sincronizacao rodando ou envio a caminho (que tambem
       // faz GET+fusao): nao empilha outra por cima
@@ -6335,6 +8725,26 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
   void executarSyncSeLivre(){
     if(syncRodando||!syncEnviarPendente)return;
     syncEnviarPendente=false; executarSync(true); }
+  /** Funde o remoto SEM perder edicao feita durante a sincronizacao
+      (video Su v2.41: excluiu Biscoito+Bloco, lista zerou, sync em
+      andamento fundiu a copia velha e os 2 voltaram). Snapshot do
+      local + carimbo: se ela mexeu enquanto fundia (excluir toca o
+      carimbo), refunde com o estado ATUAL — a lapide nova vence a
+      copia ativa antiga do servidor, nunca o contrario. */
+  Estado fundirSemPerderEdicao(Estado remoto){
+    for(int tent=0;tent<5;tent++){
+      Estado antes; long carimboAntes; String jsonAntes;
+      synchronized(travaEstado){ antes=estado;
+        carimboAntes=antes.raiz.optLong("atualizadoEm");
+        jsonAntes=antes.paraJson(); }
+      Estado fundido=Estado.fundir(Estado.deJson(jsonAntes),remoto);
+      synchronized(travaEstado){
+        if(estado==antes
+            &&estado.raiz.optLong("atualizadoEm")==carimboAntes){
+          estado=fundido; return fundido; }
+        if(tent==4){ estado=Estado.fundir(estado,remoto);
+          return estado; } } }
+    return estado; }
   void executarSync(final boolean enviar){
     syncRodando=true;
     new Thread(()->{ try{
@@ -6342,7 +8752,7 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
       // base64, paraJson() na UI travava abertura/historico
       // enviar = GET + fusao + PUT do fundido: PUT cego do estado local
       // ressuscitava item limpo pela Muse (estoque zerado 15/12/2026)
-      String jsonEnviar=null;
+      String jsonEnviar=null; boolean jaIgualRemoto=false;
       if(enviar){
         try{ HttpURLConnection conG=(HttpURLConnection)new URL(Config.ENDPOINT+"/estado").openConnection();
           conG.setConnectTimeout(10000); conG.setReadTimeout(20000);
@@ -6352,10 +8762,19 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
             String corpoG=ler(conG.getInputStream());
             if(corpoG!=null&&corpoG.trim().startsWith("{")){
               Estado remotoG=Estado.deJson(corpoG);
-              synchronized(travaEstado){ estado=Estado.fundir(estado,remotoG); }
+              Estado fundidoG=fundirSemPerderEdicao(remotoG);
+              // economia KV: fusao igual ao remoto = nada a gravar,
+              // nem PUT (a trava semAlteracao do Worker e a 2a defesa)
+              jaIgualRemoto=Estado.jsonCanonico(fundidoG.raiz)
+                .equals(Estado.jsonCanonico(remotoG.raiz));
               prefs.edit().putString("estado",estado.paraJson()).apply(); } }
         }catch(Exception e){}
         jsonEnviar=estado.paraJson(); }
+      if(enviar&&jaIgualRemoto){ syncRodando=false;
+        handler.post(()->{ tentativasSync=0;
+          mostrarSync("Sincronizado com a Muse ✓",false);
+          if(syncEnviarPendente)executarSyncSeLivre(); });
+        return; }
       HttpURLConnection con=(HttpURLConnection)new URL(Config.ENDPOINT+"/estado").openConnection();
       // 20s: estado pode levar a foto do cupom inteiro (base64) pra Muse ler
       con.setConnectTimeout(10000); con.setReadTimeout(20000);
@@ -6366,27 +8785,52 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
         try(OutputStream os=con.getOutputStream()){ os.write(jsonEnviar.getBytes("UTF-8")); } }
       int cod=con.getResponseCode();
       if(cod>=200&&cod<300){ String corpo=ler(con.getInputStream());
-        if(!enviar&&corpo!=null&&corpo.trim().startsWith("{")){
-          Estado remoto=Estado.deJson(corpo);
+        // PUT devolve o estado FUNDIDO pelo Worker ({ok,estado}):
+        // adota fundindo com o local (edicao feita durante o envio
+        // nao se perde), igual ao GET
+        String corpoEstado=null;
+        if(corpo!=null&&corpo.trim().startsWith("{")){
+          try{ JSONObject respPut=new JSONObject(corpo);
+            JSONObject estadoPut=respPut.optJSONObject("estado");
+            if(estadoPut!=null)corpoEstado=estadoPut.toString();
+            else if(!enviar)corpoEstado=corpo;
+          }catch(Exception e){ if(!enviar)corpoEstado=corpo; } }
+        if(corpoEstado!=null){
+          Estado remoto=Estado.deJson(corpoEstado);
           final String jsonFundido, canonRemoto, canonAntes, canonFundido;
-          synchronized(travaEstado){
-            canonAntes=Estado.jsonCanonico(estado.raiz);
-            estado=Estado.fundir(estado,remoto);
-            jsonFundido=estado.paraJson();
-            canonFundido=Estado.jsonCanonico(estado.raiz);
-            canonRemoto=Estado.jsonCanonico(remoto.raiz); }
+          String jsonAntesSync;
+          synchronized(travaEstado){ jsonAntesSync=estado.paraJson(); }
+          Estado fundidoPut=fundirSemPerderEdicao(remoto);
+          jsonFundido=fundidoPut.paraJson();
+          // canonico (ordenar todas as chaves) so quando o cru
+          // difere: abertura/troca de aba nao paga esse custo a toa
+          canonAntes=jsonAntesSync.equals(jsonFundido)?"igual"
+            :Estado.jsonCanonico(new JSONObject(jsonAntesSync));
+          canonFundido=jsonAntesSync.equals(jsonFundido)?"igual"
+            :Estado.jsonCanonico(fundidoPut.raiz);
+          canonRemoto=jsonFundido.equals(corpoEstado)?canonFundido
+            :Estado.jsonCanonico(remoto.raiz);
           prefs.edit().putString("estado",jsonFundido).apply();
           // devolve pro Worker so se a fusao mudou CONTEUDO (ordem de
           // chave do JSON nao conta: era reenvio+redesenho a toa)
           if(!canonFundido.equals(canonRemoto)) sincronizar(true);
           final boolean mudouAlgo=!canonFundido.equals(canonAntes);
-          handler.post(()->{ mostrarSync("Sincronizado com a Muse ✓",false);
+          handler.post(()->{ tentativasSync=0; mostrarSync("Sincronizado com a Muse ✓",false);
             // conferencia do cupom aberta: nao redesenha por baixo dela
             // (o preparo e do estado anterior; aplicar recalcula fora da UI)
             if(mudouAlgo&&!"qr".equals(tela)&&!consultandoQr&&!segurandoMic)desenhar(); }); }
-        else handler.post(()->mostrarSync("Sincronizado com a Muse ✓",false));
-      } else handler.post(()->mostrarSync("Sem sincronizar agora (código "+cod+") — tudo salvo no celular",true));
-    }catch(Exception e){ handler.post(()->mostrarSync("Sem internet agora — tudo salvo no celular, sincroniza depois",true)); }
+        else handler.post(()->{ tentativasSync=0; mostrarSync("Sincronizado com a Muse ✓",false); });
+      } else { String erroServidor="";
+        try{ InputStream es=con.getErrorStream();
+          if(es!=null)erroServidor=ler(es); }catch(Exception e){}
+        String detalheBruto=erroServidor==null?"":erroServidor.trim();
+        try{ detalheBruto=new JSONObject(detalheBruto)
+          .optString("erro",detalheBruto); }catch(Exception e){}
+        final String detalhe=detalheBruto;
+        handler.post(()->agendarRetrySync("Sem sincronizar agora (código "
+          +cod+")"+(detalhe.isEmpty()?"":" — "+detalhe))); }
+    }catch(Exception e){ handler.post(()->agendarRetrySync(
+      "Sem internet agora")); }
     finally{ handler.post(()->{ syncRodando=false;
       if(syncEnviarPendente&&syncAgendado==null)executarSyncSeLivre(); }); }
     }).start();

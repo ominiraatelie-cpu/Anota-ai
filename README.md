@@ -434,3 +434,151 @@ de segurança fora da máquina**, senão atualização futura não instala por c
   rotulado "✏️ Local" e nome limpo consistente (Suco em pó sabor ·
   marca, valor travado do QR intacto). Testes: 596 + 588 + 363 +
   159 + 49 = 1755.
+
+- **PC v4.9 (17/12/2026, layout do PC igual ao app v2.11)**:
+  Su disse que o layout do PC estava bem desatualizado (grade de
+  blocos 2x2, nome pequeno, formulario cheio de campos). Agora:
+  folha branca unica sobre azul ceu, nome centrado grande, nav
+  nomeada Listas/Estoque/Historico/Comparativo uma tela por vez,
+  Semanal/Mensal/Receitas em pilulas, digitar item na frente
+  entendendo "2 leite 4,50"/"3 pacotes de queijo ralado" com
+  quantidade/unidade/marca/EAN recolhidos em "Mais detalhes",
+  Cheguei no mercado visivel na Semanal e na Mensal com barra
+  No carrinho total correndo x limite, limite editavel, Peguei
+  riscado com preco de gondola, Mensal sem marca mostrando
+  meta/tem/comprar pra meta, Historico Semanal/Extra x Mensal
+  com grade 2 por linha e desconto no item com pagou cada,
+  Comparativo mesma marca+tamanho+fragrancia com marca na linha.
+  Funcoes/dados mantidos. Testes PC 63 + Worker 159 + CLI 363.
+
+- **PC v5.0 (17/12/2026, PC sem mercado)**: Su perguntou pra que
+  "Cheguei ao mercado" no PC — ela tem razao: PC e planejar/editar
+  em casa, mercado e celular. Removidos do PC o botao Cheguei, a
+  barra No carrinho, o modo comprando e o botao Peguei. PC fica
+  Listas Semanal/Mensal/Receitas planejar e digitar, Mensal sem
+  marca meta-estoque previsto/limite editavel, Estoque, Historico,
+  Comparativo, ocultar categoria e EAN. Compra em andamento vinda
+  do celular aparece so como leitura ("Comprando no celular"),
+  sem iniciar compra. App intacto v2.11. Testes PC 68 + Worker 159
+  + CLI 363.
+
+- **v2.12 (17/12/2026, microfone sem barulho)**: Su relatou "ele fica
+  fazendo um barulho" ao conferir o estoque. Causa: apito do
+  reconhecedor do Android a cada start/stop/rearme. Agora o app
+  silencia so as saidas do apito por instantes e restaura o volume
+  exato dela; silencio/erro nao rearma em loop (push-to-talk tolera
+  pausas com espera crescente e para; maos livres desliga sozinho por
+  silencio); trocar de tela/sair do app para a escuta e invalida
+  rearme pendente. Desenho mantido: toca trava, fala, Enviar/Cancelar;
+  segurar e soltar tambem. Feedback visual/vibracao, sem som.
+  Video dela no modo comprando semanal: maos livres nao liga sozinho
+  ao entrar comprando (padrao aperta Falar item/fala/Enviar, botao
+  explicito "Maos livres"/"Parar maos livres"), um aviso por vez na
+  faixa da dica sem toast sobreposto e textos coerentes com a trava;
+  Terminei/fechar com carrinho R$0 nao arquiva nem cria historico, e a
+  compra manual zerada criada no teste foi removida com lapide via CLI
+  (backup em backup-v212-2026-12-17/, compras reais intactas).
+  Testes: 604 + 593 + 363 + 159 + 68 = 1787.
+
+- **v2.13 (17/12/2026, confirmar estoque + reset total)**: ao anotar
+  estoque por voz, confirmacao editavel antes de salvar com item,
+  quantidade, marca, valor pago/cada, tamanho, sabor/fragrancia e
+  meta; marca/valor so da fala/EAN/historico da mesma marca, branco
+  permitido sem inventar. Fala sem quantidade mantem a atual e
+  quantidade vazia nunca zera. Texto/EAN e variante ganharam valor.
+  Causa do acucar zerado: variante ja excluida/zerada e duplicado
+  mesmo id ativo+lapide; dedupe simultaneo sem matar lapide nova.
+  Su mandou zerar o app todo pra subir notas Assai nov/dez e refazer:
+  backup completo fora do Git, lapides de listas/faltas/estoque/
+  receitas/historico, referencias vazias, limite R$300 e resetEm
+  vencendo copia antiga em app/CLI/Worker. Testes: 614 + 610 + 368
+  + 161 + 68 = 1821.
+
+- **v2.14 + PC v5.2 (17/12/2026, reset nao ressuscita)**: causa da
+  volta do Historico/Comparativo apos o reset: fusao tratava compra
+  QR como "nunca excluida" e desfazia a lapide do reset no mesmo
+  resetEm; referencias renasciam do historico. Lapide de reset
+  (resetEm no registro) vence ate QR travado em app/CLI, empate no
+  Worker vence a lapide, epoca resetEm rejeita estado anterior.
+  App todo zerado de novo e cliente antigo simulado (PUT do backup
+  pre-reset) rejeitado: historico/listas/falta/estoque/referencias
+  vazios. Worker deployado preservando KV e segredo.
+  Testes: 614 + 611 + 369 + 162 + 68 = 1824.
+
+- **v2.15 (17/12/2026, conferencia QR coerente)**: print dela com
+  Extra inteira azul mas itens "-> Mensal". Agora item mostra
+  "Agora: Mensal/Extra" e botao "Trocar pra..."; escolha do topo
+  com ✓ no selecionado e todos itens atualizam juntos. Apos
+  reset/sem modelo mensal, desconhecido nao presume Extra: nenhuma
+  opcao pre-selecionada, sugestao Mensal com motivo em compra grande
+  e arquivar so libera apos toque explicito dela. Titulo Conferir
+  cupom inteiro sem seletor, faixa Falar item escondida na
+  conferencia. Testes: 614 + 617 + 369 + 162 + 68 = 1830.
+
+- **v2.16 + PC v5.3 (17/12/2026, desconto manual principal)**: Su:
+  "quando sobe a nota e ela nao le o desconto, preciso de um local pra
+  colocar o desconto" e foto do cupom ruim. Botao primario
+  "Colocar desconto" sempre visivel na conferencia QR e "Colocar/
+  Completar desconto" na compra aberta do Historico/PC: campo
+  "Desconto da nota" + "Desconto neste item" opcional por item.
+  Nunca rateia; so total fica sem dono; soma dos itens nao passa do
+  total; liquido recalcula e divergencia da nota alerta. QR arquivado
+  so completa discriminado sem mudar itens/valores/total. Foto/SEFAZ
+  viraram opcao secundaria. Testes nov/dez so em teste:
+  614 + 631 + 369 + 162 + 77 = 1853.
+
+- **v2.17 + PC v5.4 (17/12/2026, desconto com ponto)**: print real
+  da Su na nota de novembro: teclado decimal sem virgula, digitou
+  "1.60" no Molho Predilecta e o parser tratava ponto como milhar
+  (160 reais), recusando desconto maior que o item. Campo de
+  dinheiro aceita ponto e virgula como decimal em centavos inteiros
+  ("1.60" = "1,60" = 160; milhar "1.234,56" continua), mascara leve
+  so ao sair do campo. Modal de desconto com nome limpo + tamanho
+  ("Molho de tomate · Predilecta · 300 g", "Oleo de soja · Soya ·
+  900 ml") e erro dentro do modal acima de Cancelar/Salvar, sem
+  toast cobrindo botoes. Testes: 625 + 634 + 369 + 162 + 83 = 1873.
+
+- **v2.23 + PC v5.6 (17/12/2026, novembro pos-reset + lentidao)**:
+  Su arquivou novembro sem desconto, abriu Estoque, voltou ao
+  Historico e a compra sumiu. Causa: registro QR novo nascia sem
+  `atualizadoEm` e com o mesmo id `qr-<hash>` da lapide do reset;
+  na fusao a lapide vencia e engolia a compra recem-arquivada.
+  Correcao nos 4 lados: arquivar/fechar grava
+  `arquivadoEm`/`atualizadoEm`, compra com carimbo (ou itens com
+  carimbo) posterior ao reset vence a lapide, e
+  `recuperarComprasReset` revive compra engolida na abertura/fusao
+  sem recadastrar (lapide antiga pre-reset continua excluida).
+  Persistencia do arquivar QR virou commit sincrono antes de trocar
+  de tela. Lentidao: `mudou()` serializa uma vez so, desenhar nao
+  calcula mensal fora da lista, JSON canonico da sync so quando o
+  cru difere. Worker deployado preservando KV/segredo.
+  Testes: 692 + 653 + 376 + 169 + 88 = 1978.
+
+- **v2.37 + PC v6.3 (17/12/2026, prints da Su)**: trocar de
+  aba/tela abre a rolagem no topo (a Semanal parecia vazia com
+  estimativa de 7 itens porque a ScrollView reaproveitada guardava
+  a posicao; redesenho da mesma tela mantem), fora das Listas o
+  botao grande "Jogar tudo na lista mensal" (segue no seletor), o
+  card "Acabou alguma coisa?" e a barra verde "No carrinho"
+  (total mora no painel do Carrinho). Catalogo sem duplicar de
+  verdade: estoque pelas variantes, tipo/marca/tamanho/unidade
+  normalizados (PT = un, 500 = 500 g), incompleto sem tamanho
+  funde no completo, generico nao duplica especifico; marca/
+  tamanho/sabor diferentes seguem linhas diferentes.
+  Quadradinho azul cheio ao clicar, sem bandeirinha, app e PC.
+  Testes: 797 + 736 + 378 + 183 + 93 = 2187.
+
+- **v2.38 (17/12/2026, print do catalogo + regras da Su)**:
+  catalogo UMA linha por TIPO+TAMANHO com tamanho discriminado
+  (Margarina 500 g e 1 kg sao duas linhas; Leite 1 L de duas
+  marcas e uma so), marca/sabor nao aparecem nem separam,
+  sem tamanho funde no com tamanho, 1000 g = 1 kg e 1000 ml =
+  1 L. Adicionar pelo catalogo leva tipo+tamanho (500 g nao
+  soma na linha de 1 kg) sem zerar o estoque. Excluir DO
+  CARRINHO sem fazer a compra volta pra lista de compras com
+  o quadradinho desmarcado, sem sumir e sem mexer no estoque
+  (peguei e falta pegar, Semanal e Mensal) — diferente de
+  excluir DA LISTA, que apaga de vez. Botoes do Carrinho
+  nomeados e juntos numa fileira: Etiqueta, Maos livres e
+  Falar item, larguras iguais e fonte que encolhe pra caber
+  sem cortar. Testes: 797 + 758 + 378 + 183 + 93 = 2209.

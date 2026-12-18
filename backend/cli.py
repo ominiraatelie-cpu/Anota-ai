@@ -50,6 +50,7 @@ Uso:
   cli.py estado                      JSON bruto do estado
   cli.py foto-cupom [salvar <arq>|lida]  fotos do cupom em partes enviadas pelo app (SEFAZ falhou); salvar baixa parte-1, parte-2...
   cli.py diagnostico [lido]          diagnosticos enviados direto pelo app (sem copiar/colar no chat)
+  cli.py foto-etiqueta [salvar <arq>] fotos de etiqueta guardadas no backend isolado; salvar baixa a mais recente
 Sem backend/.config.json (endpoint+token), opera no arquivo local
 backend/estado-local.json (arquivo da Muse ate a sincronizacao ativar).
 """
@@ -931,24 +932,69 @@ def _dedup_lista_falta(e, chave, agora):
     produto que volta numa fusao vira lapide de novo (readicionado
     depois da exclusao tem carimbo maior e fica)."""
     mudados = 0; vistos = []
+    # Leite duplicado (print Su): falta automatica sem tamanho +
+    # manual com tamanho junta somando qtd, se tamanho for unico
+    def _chave_falta(x):
+        rx = x.get("origem") == "receita"
+        r = _registro_produto(x)
+        return (("receita|" + sem_acento(x.get("receitaNome", "")))
+                if rx else "semanal") + "|" + r["tipo"] + "|" + sem_acento(r["sabor"])
+    tamanhos_por_tipo = {}
+    if chave == "faltas":
+        for x in e.get(chave, []):
+            if x.get("excluido"):
+                continue
+            t = _registro_produto(x)["tamanho"]
+            if t[0]:
+                tamanhos_por_tipo.setdefault(_chave_falta(x), set()).add(t[3])
+    def _compativel_falta(x, i):
+        if chave != "faltas" or _chave_falta(x) != _chave_falta(i):
+            return False
+        tx = _registro_produto(x)["tamanho"]
+        ti = _registro_produto(i)["tamanho"]
+        if tx[0] and ti[0]:
+            return mesmo_tamanho(tx, ti)
+        return len(tamanhos_por_tipo.get(_chave_falta(i), set())) <= 1
     lapides = [i for i in e.get(chave, []) if i.get("excluido")]
     for i in e.get(chave, []):
         if i.get("excluido"):
             continue
-        if any(lap.get("atualizadoEm", 0) > i.get("atualizadoEm", 0)
+        if any((lap.get("atualizadoEm", 0) > i.get("atualizadoEm", 0)
+                or (lap.get("atualizadoEm", 0) == i.get("atualizadoEm", 0)
+                    and lap.get("excluidaManual")))
                and mesmo_produto(lap, i)
-               and not lap.get("automatica")
+               and (not lap.get("automatica") or lap.get("excluidaManual"))
                for lap in lapides):
             i["excluido"] = True; mudados += 1
     for i in e.get(chave, []):
         if i.get("excluido"):
             continue
-        alvo = next((x for x in vistos if mesmo_produto(x, i)), None)
+        def mesma_origem(x):
+            rx, ri = x.get("origem") == "receita", i.get("origem") == "receita"
+            return rx == ri and (not rx or str(x.get("receitaNome", "")).lower()
+                                 == str(i.get("receitaNome", "")).lower())
+        alvo = next((x for x in vistos
+                     if (mesmo_produto(x, i) or _compativel_falta(x, i))
+                     and mesma_origem(x)), None)
         if alvo is None:
             vistos.append(i); continue
         vencedora, perdedora = (i, alvo) if i.get("atualizadoEm", 0) > \
             alvo.get("atualizadoEm", 0) else (alvo, i)
-        if vencedora.get("atualizadoEm", 0) == perdedora.get("atualizadoEm", 0):
+        if chave == "faltas" and not vencedora.get("excluido") \
+                and not perdedora.get("excluido"):
+            # soma qtd (Leite 1+2=3); copia exata nao dobra
+            copia_exata = (vencedora.get("qtd", 1) == perdedora.get("qtd", 1)
+                and bool(_registro_produto(vencedora)["tamanho"][0])
+                    == bool(_registro_produto(perdedora)["tamanho"][0])
+                and bool(vencedora.get("automatica"))
+                    == bool(perdedora.get("automatica")))
+            if not copia_exata:
+                vencedora["qtd"] = vencedora.get("qtd", 1) + perdedora.get("qtd", 1)
+            if perdedora.get("flagCarrinho"):
+                vencedora["flagCarrinho"] = True
+            if not perdedora.get("automatica") or not vencedora.get("automatica"):
+                vencedora["automatica"] = False
+        elif vencedora.get("atualizadoEm", 0) == perdedora.get("atualizadoEm", 0):
             vencedora["qtd"] = max(vencedora.get("qtd", 1),
                                    perdedora.get("qtd", 1))
         vencedora["nome"] = _nome_display_preferido(vencedora, perdedora)
@@ -959,7 +1005,11 @@ def _dedup_lista_falta(e, chave, agora):
         vencedora["atualizadoEm"] = max(vencedora.get("atualizadoEm", 0),
                                         perdedora.get("atualizadoEm", 0), agora)
         perdedora["excluido"] = True
-        perdedora["atualizadoEm"] = vencedora["atualizadoEm"]
+        # lapide de dedupe 1ms atras da vencedora ativa: empate
+        # fazia a lapide matar o item na fusao seguinte (10 vira 7)
+        perdedora["atualizadoEm"] = min(
+            perdedora.get("atualizadoEm", 0),
+            max(0, vencedora["atualizadoEm"] - 1))
         if vencedora is i:
             vistos[vistos.index(alvo)] = i
         mudados += 1
@@ -995,16 +1045,19 @@ def deduplicar(e):
         if sig in base: grupos.setdefault(sig,[]).append(i)
     for g in grupos.values():
         if len(g) < 2: continue
-        intocados = sorted([i for i in g if _intocado(i)], key=lambda i:i.get("atualizadoEm",0))
-        manter = 0 if any(not _intocado(i) for i in g) else 1
-        # lapide de dedup herda o carimbo do vencedor: com carimbo
-        # "agora" ela mataria o vencedor na passada lapide x ativo
-        vencedor = next((i for i in g if not _intocado(i)),
-                        intocados[0] if intocados else None)
+        intocados = sorted([i for i in g if _intocado(i)],
+                           key=lambda i: -i.get("atualizadoEm", 0))
+        alterados_g = [i for i in g if not _intocado(i)]
+        manter = 0 if alterados_g else 1
+        # vencedor = copia mais nova; lapide de dedupe 1ms atras
+        # dele (empate faz a lapide vencer a fusao e mata-lo)
+        vencedor = max(alterados_g, key=lambda i: i.get("atualizadoEm", 0)) \
+            if alterados_g else (intocados[0] if intocados else None)
         for i in intocados[manter:]:
             i["excluido"] = True
             if vencedor is not None:
-                i["atualizadoEm"] = vencedor.get("atualizadoEm", 0)
+                i["atualizadoEm"] = max(
+                    0, vencedor.get("atualizadoEm", 0) - 1)
             removidos += 1
     alterados = {}
     for i in e.get("itens",[]):
@@ -1016,7 +1069,8 @@ def deduplicar(e):
         if i.get("excluido") or not _intocado(i) or i.get("totalCentavos") is None: continue
         if _assinatura(i) in base and sem_acento(i["nome"]) in nomes_base & alterados.keys():
             i["excluido"] = True
-            i["atualizadoEm"] = alterados[sem_acento(i["nome"])]
+            i["atualizadoEm"] = max(
+                0, alterados[sem_acento(i["nome"])] - 1)
             removidos += 1
     removidos += _dedup_lista_falta(e, "faltas", agora)
     removidos += reconciliar_faltas_estoque(e)
@@ -1033,6 +1087,24 @@ def _organizar_estado(e):
     mudados = garantir_marcas_notas(e) or mudados
     mudados = garantir_tamanhos(e) or mudados
     mudados = garantir_papel_rolos(e) or mudados
+    # recupera compra QR pos-reset engolida pela lapide do reset
+    for r in e.get("historico", []):
+        if r.get("excluido") and r.get("resetEm") and \
+                (r.get("qrConfirmado") or r.get("origem") == "qr"):
+            carimbo = max([r.get("atualizadoEm", 0) or 0,
+                           r.get("arquivadoEm", 0) or 0] +
+                          [i.get("atualizadoEm", 0) or 0
+                           for i in r.get("itens", [])])
+            if carimbo > r["resetEm"]:
+                r["excluido"] = False; r.pop("resetEm", None)
+                r["arquivadoEm"] = carimbo; r["atualizadoEm"] = carimbo
+                mudados = 1
+    # sem compra ativa, referencia solta e lixo pre-reset
+    if not historico_visivel(e):
+        for chave in ("referencias", "referenciasTamanho",
+                      "referenciasGondola", "referenciasGondolaTamanho"):
+            if e.get(chave):
+                e[chave] = {}; mudados = 1
     return mudados
 def ler():
     c = config()
@@ -1050,6 +1122,12 @@ def _proteger_completar(estado, remoto):
     apagados por uma gravacao baseada em leitura antiga (15/12/2026).
     So mexe em compra presente nos dois lados (nao ressuscita excluida)."""
     if not remoto: return estado
+    reset_local = estado.get("resetEm", 0) or 0
+    reset_remoto = remoto.get("resetEm", 0) or 0
+    if reset_local != reset_remoto:
+        if reset_remoto > reset_local:
+            estado.clear(); estado.update(remoto)
+        return estado
     # estoque: casa por id, depois nome+sabor exatos, so depois pelo
     # tipo. Casar so pelo tipo fundia o duplicado remoto antigo na
     # lapide local e ressuscitava o item ao lado do recipiente
@@ -1092,6 +1170,18 @@ def _proteger_completar(estado, remoto):
     if diag:
         estado["diagnosticos"] = sorted(
             diag.values(), key=lambda d: d.get("data", 0))[-10:]
+    # fotos de etiqueta guardadas no backend isolado: uniao por id,
+    # teto 60; gravacao antiga sem a chave nao apaga a guardada
+    fotos_et = {f.get("id"): f for f in estado.get("fotosEtiqueta", [])
+                if f.get("id")}
+    for f in remoto.get("fotosEtiqueta", []):
+        if not f.get("id"): continue
+        atual = fotos_et.get(f["id"])
+        if atual is None or f.get("atualizadoEm", 0) >= atual.get("atualizadoEm", 0):
+            fotos_et[f["id"]] = f
+    if fotos_et:
+        estado["fotosEtiqueta"] = sorted(
+            fotos_et.values(), key=lambda f: f.get("data", 0))[-60:]
     # lista/falta: copia nova sem EAN nao apaga o codigo guardado
     for chave_lista in ("itens", "faltas"):
         remotos = {i.get("id"): i for i in remoto.get(chave_lista, [])
@@ -1103,9 +1193,15 @@ def _proteger_completar(estado, remoto):
             if il is None:
                 estado.setdefault(chave_lista, []).append(ir)
             else:
-                vencedora, perdedora = (il, ir) if \
-                    il.get("atualizadoEm", 0) >= ir.get("atualizadoEm", 0) \
-                    else (ir, il)
+                # empate de carimbo: a lapide vence, nao o lado local
+                if il.get("atualizadoEm", 0) == ir.get("atualizadoEm", 0) \
+                        and bool(il.get("excluido")) != bool(ir.get("excluido")):
+                    vencedora, perdedora = (il, ir) if il.get("excluido") \
+                        else (ir, il)
+                else:
+                    vencedora, perdedora = (il, ir) if \
+                        il.get("atualizadoEm", 0) >= ir.get("atualizadoEm", 0) \
+                        else (ir, il)
                 for campo in ("codigoBarras", "tamanhoEmbalagem", "sabor"):
                     if not vencedora.get(campo) and perdedora.get(campo):
                         vencedora[campo] = perdedora[campo]
@@ -1119,8 +1215,36 @@ def _proteger_completar(estado, remoto):
         # vence dos dois lados, nunca ressuscita; QR nunca e excluido
         lapide = (r.get("excluido") and r.get("atualizadoEm", 0) >= outra.get("atualizadoEm", 0)) \
             or (outra.get("excluido") and outra.get("atualizadoEm", 0) >= r.get("atualizadoEm", 0))
-        r["excluido"] = bool(lapide and not compra_travada_qr(r)
-                             and not compra_travada_qr(outra))
+        # lapide do RESET vence ate compra QR travada: zerar tudo e
+        # ordem dela, trava do QR e contra edicao/exclusao manual.
+        def _carimbo(x):
+            return max([x.get("atualizadoEm", 0) or 0,
+                        x.get("arquivadoEm", 0) or 0] +
+                       [i.get("atualizadoEm", 0) or 0
+                        for i in x.get("itens", [])])
+        arquivada_pos_reset = \
+            (not r.get("excluido") and outra.get("excluido")
+             and outra.get("resetEm")
+             and _carimbo(r) > outra["resetEm"]) or \
+            (not outra.get("excluido") and r.get("excluido")
+             and r.get("resetEm") and _carimbo(outra) > r["resetEm"])
+        lapide_reset = not arquivada_pos_reset and ((r.get("excluido") and r.get("resetEm")
+                        and r["resetEm"] >= _carimbo(outra)) or \
+            (outra.get("excluido") and outra.get("resetEm")
+             and outra["resetEm"] >= _carimbo(r)) or \
+            (lapide and (estado.get("resetEm") or remoto.get("resetEm"))
+             and max(r.get("atualizadoEm", 0),
+                     outra.get("atualizadoEm", 0))
+             <= max(estado.get("resetEm", 0) or 0,
+                    remoto.get("resetEm", 0) or 0)))
+        r["excluido"] = bool(lapide_reset or (lapide
+                             and not arquivada_pos_reset
+                             and not compra_travada_qr(r)
+                             and not compra_travada_qr(outra)))
+        if arquivada_pos_reset:
+            r.pop("resetEm", None)
+            r["arquivadoEm"] = max(_carimbo(r), _carimbo(outra))
+            r["atualizadoEm"] = r["arquivadoEm"]
         if compra_travada_qr(outra):
             r["origem"] = "qr"; r["qrConfirmado"] = True
         if not r.get("chaveHash") and outra.get("chaveHash"):
@@ -1152,10 +1276,30 @@ def _proteger_completar(estado, remoto):
                           "marcaPreferida", "unidade", "tamanhoEmbalagem"):
                 if not ir.get(campo) and iv.get(campo):
                     ir[campo] = iv[campo]
+    # escalares por carimbo proprio: copia antiga nao volta o
+    # limite/local novos pro valor velho
+    def _carimbo(d, campo):
+        return d.get(campo, 0) or d.get("atualizadoEm", 0) or 0
+    if _carimbo(remoto, "limiteAtualizadoEm") > \
+            _carimbo(estado, "limiteAtualizadoEm"):
+        estado["limiteCentavos"] = remoto.get("limiteCentavos", 30000)
+        estado["limiteAtualizadoEm"] = _carimbo(remoto, "limiteAtualizadoEm")
+    if _carimbo(remoto, "localCompraEm") > _carimbo(estado, "localCompraEm"):
+        estado["localCompra"] = remoto.get("localCompra", "")
+        estado["localCompraEm"] = _carimbo(remoto, "localCompraEm")
+    estado["atualizadoEm"] = max(estado.get("atualizadoEm", 0) or 0,
+                                 remoto.get("atualizadoEm", 0) or 0)
     # fusao terminou: organizar/dedup ANTES de gravar/exibir, senao
     # o duplicado/lapide que a copia antiga trouxe volta pra tela
     _organizar_estado(estado)
     return estado
+def adotar_resposta_put(estado, resp):
+    """PUT /estado devolve {ok, estado fundido}: adota no lugar
+    (mesmo dict, chamadores mantem a referencia)."""
+    if isinstance(resp, dict) and isinstance(resp.get("estado"), dict):
+        estado.clear(); estado.update(resp["estado"])
+        return True
+    return False
 def gravar(estado):
     estado["atualizadoEm"] = int(time.time()*1000); c = config()
     if c:
@@ -1172,13 +1316,22 @@ def gravar(estado):
         req = urllib.request.Request(c["endpoint"] + "/estado", method="PUT",
             data=json.dumps(estado).encode(),
             headers={"Authorization":"Bearer "+c["token"],"Content-Type":"application/json","User-Agent":"AnotaAiMuse/1.4 (Muse CLI)"})
-        with urllib.request.urlopen(req, timeout=20) as r: assert r.status < 300
+        with urllib.request.urlopen(req, timeout=20) as r:
+            assert r.status < 300
+            try:
+                adotar_resposta_put(estado, json.loads(r.read() or b"{}"))
+            except Exception:
+                pass  # resposta antiga/sem estado: fica o local
     else:
         _organizar_estado(estado)
         estado["atualizadoEm"] = int(time.time()*1000)
         json.dump(estado, open(LOCAL,"w"), ensure_ascii=False, indent=1)
 def subtotal(i):
-    if i.get("porPeso"): return round(i.get("precoKgCentavos",0)*i.get("pesoGramas",0)/1000)
+    if i.get("porPeso") or peso_gramas_item(i):
+        # nota: precoCentavos e o preco/kg, totalCentavos e o cheio
+        if i.get("totalCentavos"): return i["totalCentavos"]
+        kg = i.get("precoKgCentavos") or i.get("precoCentavos", 0)
+        return round(kg*peso_gramas_item(i)/1000)
     if i.get("totalCentavos") is not None: return i["totalCentavos"]
     preco = i.get("precoCentavos") or i.get("precoRefCentavos",0)
     return i.get("qtd",1)*preco
@@ -1190,6 +1343,8 @@ def total_previsto(e):
         if classe_item(i) == "por-fora": continue
         if i.get("status") == "peguei":
             total += subtotal(i); continue
+        if not i.get("flagCarrinho"):
+            continue  # previsto respeita flag: sem marcar, fora
         est = achar_estoque(e, i.get("nome", ""))
         comprar = comprar_para_meta(est) if est and est.get("meta", 0) > 0 \
             else max(1, i.get("qtd", 1))
@@ -1230,7 +1385,7 @@ def linha_desconto_item(i):
     if not desconto: return ""
     linha = f"🏷️ Desconto no item − {fmt(desconto)}"
     if item_por_peso(i):
-        linha += f" · pagou {fmt(preco_pago_unit(i))}/kg"
+        linha += f" · pagou {fmt(pago_item(i))} ({fmt(preco_pago_unit(i))}/kg)"
     elif max(1, i.get("qtd", 1)) > 1:
         linha += f" · pagou {fmt(preco_pago_unit(i))} cada"
     else:
@@ -1575,6 +1730,17 @@ def _fundir_variante_duplicada(dest, v, marca_v, sabor_v, ean_v, tam_v):
     """Duplicado sem dobrar e sem inflar: copia mais nova vence
     (uva usada 2 nao volta a 3 pela copia velha); empate vale o
     maior. Lapide zerada pela organizacao nunca apaga o que tem."""
+    # lapide de variante mais nova/empatada vence a ativa; ativa
+    # mais nova revive. Lapide zerada de organizacao nao apaga.
+    if v.get("excluido") and not v.get("lapideZerada"):
+        if v.get("atualizadoEm", 0) >= dest.get("atualizadoEm", 0):
+            dest["excluido"] = True; dest["tem"] = 0
+            dest["pesoGramas"] = 0
+            dest["atualizadoEm"] = v.get("atualizadoEm", 0)
+        return
+    if dest.get("excluido") and not dest.get("lapideZerada") and \
+            dest.get("atualizadoEm", 0) > v.get("atualizadoEm", 0):
+        return  # lapide local mais nova: copia ativa velha nao revive
     if v.get("lapideZerada") and not v.get("tem", 0):
         pass
     elif v.get("atualizadoEm", 0) > dest.get("atualizadoEm", 0):
@@ -2031,7 +2197,8 @@ def garantir_tamanhos(e):
                                       preco_pago_unit(it), tamanho_item(it)[3],
                                       it.get("sabor", ""))
     return mudados
-CATS = [("Limpeza e higiene", r"\b(detergente|sabao|amaciante|papel|sabonete|pasta de dente|desinfetante|alvejante|esponja|shampoo|condicionador|bloco sanitario)\b"),
+CATS = [("Mercearia", r"\b(biscoito|bolacha)\b"),
+        ("Limpeza e higiene", r"\b(detergente|sabao|amaciante|papel|sabonete|pasta de dente|desinfetante|alvejante|esponja|shampoo|condicionador|bloco sanitario)\b"),
         ("Frios", r"\b(queijo|mussarela|presunto|manteiga|margarina|requeijao|iogurte|creme de leite|leite condensado|leite|ovo|ovos|frango|carne|peixe|linguica|salsicha|bacon)\b"),
         # mercearia antes do hortifruti: suco de limao/molho de tomate sao mercearia
         ("Mercearia", r"\b(arroz|feijao|macarrao|cafe|acucar|oleo|farinha|fuba|molho|suco|tang|atum|maionese|sazon|tempero|sal|vinagre|bolacha|biscoito|pao|batata palha|pipoca)\b"),
@@ -2208,17 +2375,84 @@ def cmd_adicionar(textos):
                 "atualizadoEm":int(time.time()*1000)})
             print(f"adicionado: {qtd}× {nome_com_marca(nome, marca)}")
     gravar(e)
+def _tamanhos_conhecidos_copias(arr, alvo):
+    """Tamanhos conhecidos das copias ativas do mesmo tipo+sabor+
+    contexto (pra copia sem tamanho so casar se for unico)."""
+    ra = _registro_produto(alvo); tams = set()
+    for x in arr:
+        if x.get("excluido"):
+            continue
+        rx = _registro_produto(x)
+        if rx["tipo"] != ra["tipo"] or \
+                sem_acento(rx["sabor"]) != sem_acento(ra["sabor"]):
+            continue
+        if bool(x.get("origem") == "semanal") != \
+                bool(alvo.get("origem") == "semanal"):
+            continue
+        if rx["tamanho"][0]:
+            tams.add(rx["tamanho"][3])
+    return tams
+def _compativel_exclusao(x, alvo, tamanhos_conhecidos):
+    """Tipo+sabor/tamanho compativel: mesmo tamanho casa; um lado
+    sem tamanho so casa se o tamanho conhecido for unico; contexto
+    semanal x mensal nunca mistura. Espelha Estado.compativelExclusao."""
+    if bool(x.get("origem") == "semanal") != \
+            bool(alvo.get("origem") == "semanal"):
+        return False
+    if bool(x.get("origem") == "receita") != \
+            bool(alvo.get("origem") == "receita"):
+        return False
+    if x.get("origem") == "receita" and \
+            sem_acento(x.get("receitaNome", "")) != \
+            sem_acento(alvo.get("receitaNome", "")):
+        return False
+    ean_x = re.sub(r"\D", "", x.get("codigoBarras", "") or "")
+    ean_a = re.sub(r"\D", "", alvo.get("codigoBarras", "") or "")
+    if ean_x and ean_a and ean_x == ean_a and ean_valido(ean_x):
+        return True
+    rx, ra = _registro_produto(x), _registro_produto(alvo)
+    if not ra["tipo"] or rx["tipo"] != ra["tipo"] or \
+            sem_acento(rx["sabor"]) != sem_acento(ra["sabor"]):
+        return False
+    tx, ta = rx["tamanho"], ra["tamanho"]
+    if tx[0] and ta[0]:
+        return mesmo_tamanho(tx, ta)
+    if not tx[0] and not ta[0]:
+        return True
+    return len(tamanhos_conhecidos) <= 1
+def excluir_copias_compativeis(arr, alvo):
+    """Exclui TODAS as copias compativeis como excluidaManual
+    (copia de fusao com outro id nao ressuscita). Retorna quantas."""
+    tams = _tamanhos_conhecidos_copias(arr, alvo)
+    agora = int(time.time()*1000); n = 0
+    for x in arr:
+        if x.get("excluido"):
+            continue
+        if x.get("id") and x.get("id") == alvo.get("id") or \
+                _compativel_exclusao(x, alvo, tams):
+            x["excluido"] = True; x["excluidaManual"] = True
+            x["flagCarrinho"] = False; x["atualizadoEm"] = agora; n += 1
+    return n
+def excluir_falta_manual(e, nome, marca=""):
+    """Excluir falta manual: todas as copias tipo+sabor/tamanho
+    compativeis (tamanho unico), excluidaManual. Espelha app."""
+    t = tipo_produto(nome, marca)
+    alvo = {"nome": t["nome"], "sabor": t["sabor"],
+            "tamanhoEmbalagem": t["tamanho"][2], "marcaPreferida": marca}
+    return excluir_copias_compativeis(_faltas(e), alvo)
 def cmd_remover(textos):
     e = ler()
     for texto in textos:
         nome_alvo, marca_alvo = extrair_marca(texto.strip())
-        achou = False
-        for i in e["itens"]:
-            if not i.get("excluido") and _mesmo_tipo_sabor(
-                    i, {"nome": nome_alvo, "marca": marca_alvo}):
-                i["excluido"] = True; i["atualizadoEm"] = int(time.time()*1000); achou = True
-                print(f"removido: {nome_padrao(i['nome'])}")
-        if not achou: print(f"nao encontrado: {texto}")
+        t = tipo_produto(nome_alvo, marca_alvo)
+        alvo = {"nome": t["nome"], "sabor": t["sabor"],
+                "tamanhoEmbalagem": t["tamanho"][2],
+                "marcaPreferida": marca_alvo}
+        achou = excluir_copias_compativeis(e["itens"], alvo)
+        if achou:
+            print(f"removido: {nome_padrao(t['nome'])}")
+        else:
+            print(f"nao encontrado: {texto}")
     gravar(e)
 
 def _faltas(e): return e.setdefault("faltas", [])
@@ -2287,7 +2521,8 @@ def cmd_limite(arg):
     e = ler()
     if arg:
         valor = float(arg.replace("R$","").replace(".","").replace(",","."))
-        e["limiteCentavos"] = int(round(valor*100)); gravar(e)
+        e["limiteCentavos"] = int(round(valor*100))
+        e["limiteAtualizadoEm"] = int(time.time()*1000); gravar(e)
         carrinho = sum(subtotal(i) for i in e["itens"] if not i.get("excluido") and i.get("status")=="peguei")
         faltam = e["limiteCentavos"] - carrinho
         print(f"Limite agora e {fmt(e['limiteCentavos'])} | carrinho {fmt(carrinho)} | "
@@ -2570,10 +2805,13 @@ def compra_travada_qr(r):
 def editar_compra_manual(e, reg_id, local=None, desconto=None, data=None):
     r = next((x for x in e.get("historico", []) if x.get("id") == reg_id), None)
     if r is None or compra_travada_qr(r) or r.get("excluido"): return False
+    if desconto is not None:
+        subtotal = r.get("subtotalCentavos", r.get("totalCentavos", 0) + r.get("descontoCentavos", 0))
+        if desconto < 0 or desconto > subtotal:
+            return False  # desconto nao passa o total; nao muta nada
     if local is not None:
         r["local"] = r["mercado"] = local.strip()
     if desconto is not None:
-        subtotal = r.get("subtotalCentavos", r.get("totalCentavos", 0) + r.get("descontoCentavos", 0))
         r["subtotalCentavos"] = subtotal; r["descontoCentavos"] = desconto
         r["totalCentavos"] = subtotal - desconto
     if data: r["data"] = data
@@ -3029,13 +3267,16 @@ def arquivar_nota(e, nota, fechar_lista=True):
                           sabor=sabor_nota,
                           tamanho=tamanho_embalagem(ni["nome"])[2],
                           ean=ni.get("codigo", "")
-                          if ean_valido(ni.get("codigo", "")) else "")
+                          if ean_valido(ni.get("codigo", "")) else "",
+                          unidade=unidade_nota_papel(ni.get("unidade", "")))
     comp_dif, comp_itens = comparativo_pago(e, comprados)
     for it in comprados:
         gravar_referencia(e, it["nome"], marca_do_item(it), preco_pago_unit(it), tamanho_item(it)[3], it.get("sabor", ""))
         gravar_referencia_gondola(e, it["nome"], marca_do_item(it),
                                   it.get("precoGondolaCentavos", 0), it.get("sabor", ""))
+    _agora = int(time.time() * 1000)
     reg = {"id": "qr-" + (nota.get("chaveHash") or str(uuid.uuid4())),
+           "arquivadoEm": _agora, "atualizadoEm": _agora,
            "chaveHash": nota.get("chaveHash", ""), "origem": "qr", "qrConfirmado": True,
            "data": nota.get("data") or int(time.time()*1000),
            "itens": comprados, "subtotalCentavos": nota["subtotalCentavos"],
@@ -3056,7 +3297,17 @@ def arquivar_nota(e, nota, fechar_lista=True):
     if fechar_lista:
         proxima = []
         for i in e.get("itens", []):
-            if i.get("excluido") or i["id"] in casados: continue
+            if i.get("excluido"):
+                proxima.append(i); continue  # lapide fica (nao ressuscita)
+            if i.get("id") in casados:
+                # comprado pela nota: vira lapide, nao some do array
+                i["excluido"] = True
+                i["atualizadoEm"] = int(time.time()*1000)
+                proxima.append(i); continue
+            if i.get("status") == "peguei":
+                # carrinho de outro contexto / riscado fora da nota:
+                # intacto, arquivar QR nao reseta status/preco/flag
+                proxima.append(i); continue
             n = dict(i); n.update(status="pendente", infiltrado=False, precoCentavos=0,
                                    totalCentavos=None, atualizadoEm=int(time.time()*1000))
             n["marca"] = ""
@@ -3398,6 +3649,22 @@ def definir_estoque(e, nome, tem=None, meta=None, marca=None):
 def precisa_comprar(i):
     return max(0, i.get("meta", 0) - tem_total_estoque(i)) if i else 0
 
+def _assinatura_falta_estoque(i):
+    return "" if not i else f"{tem_total_estoque(i)}|{peso_total_estoque(i)}|{i.get('meta',0)}|{minimo_estoque(i)}"
+def _falta_excluida_manual(e, i):
+    assinatura = _assinatura_falta_estoque(i)
+    return any(x.get("excluido") and x.get("excluidaManual")
+               and x.get("assinaturaEstoque","") == assinatura
+               and _mesmo_tipo_sabor(x, i["nome"], i.get("sabor",""))
+               for x in e.get("faltas", []))
+def _limpar_supressao_falta_manual(e, i):
+    n = 0
+    for x in e.get("faltas", []):
+        if x.get("excluido") and x.get("excluidaManual") \
+                and _mesmo_tipo_sabor(x, i["nome"], i.get("sabor","")):
+            x["excluidaManual"] = False
+            x["atualizadoEm"] = int(time.time()*1000); n += 1
+    return n
 def sincronizar_falta_automatica(e, i):
     """Meta = lista (completar); minimo = alerta acabando: chegou no
     minimo/zero vai AUTOMATICO pra Falta; acima do minimo sai (manual
@@ -3406,8 +3673,21 @@ def sincronizar_falta_automatica(e, i):
     agora = int(time.time()*1000)
     f = next((x for x in e.setdefault("faltas", []) if not x.get("excluido")
               and _mesmo_tipo_sabor(x, i["nome"])), None)
+    # ja peguei no carrinho: falta automatica nao renasce (e a que
+    # existir sai); espelha Estado.sincronizarFaltaAutomatica
+    peguei = any(not x.get("excluido") and x.get("status") == "peguei"
+                 and _mesmo_tipo_sabor(
+                     x, {"nome": i["nome"],
+                         "sabor": _sabor_item_estoque(i)})
+                 for x in e.get("itens", []))
+    if peguei:
+        if f is not None and f.get("automatica"):
+            f["excluido"] = True; f["atualizadoEm"] = agora; return 1
+        return 0
     if not i.get("excluido") and abaixo_minimo(i) and i.get("meta", 0) > 0:
         comprar = comprar_para_meta(i)
+        if f is None and _falta_excluida_manual(e, i):
+            return 0
         if f is None:
             e["faltas"].append({"id": str(uuid.uuid4()), "nome": tipo_produto(i["nome"])["nome"],
                 "categoria": i.get("categoria", categoria(i["nome"])), "qtd": comprar,
@@ -3421,9 +3701,10 @@ def sincronizar_falta_automatica(e, i):
             f["qtd"] = comprar; f["porPeso"] = estoque_por_peso(i)
             f["atualizadoEm"] = agora; return 1
         return 0
+    limpas = 0 if i.get("excluido") else _limpar_supressao_falta_manual(e, i)
     if f is not None and f.get("automatica"):
-        f["excluido"] = True; f["atualizadoEm"] = agora; return 1
-    return 0
+        f["excluido"] = True; f["atualizadoEm"] = agora; return 1 + limpas
+    return limpas
 
 def reconciliar_faltas_estoque(e):
     """Retroativo: zerado com meta entra na Falta (cenoura/cafe)."""
@@ -3487,7 +3768,12 @@ def fundir_item_estoque(a, b):
     recipiente do tipo nem outro sabor. Duplicada nao dobra
     (variante nova vence); meta/minimo pela regra do tipo/sabor."""
     import copy
-    novo = a if a.get("atualizadoEm", 0) >= b.get("atualizadoEm", 0) else b
+    # empate de carimbo: a lapide vence, nao a ordem dos lados
+    if a.get("atualizadoEm", 0) == b.get("atualizadoEm", 0) and \
+            bool(a.get("excluido")) != bool(b.get("excluido")):
+        novo = a if a.get("excluido") else b
+    else:
+        novo = a if a.get("atualizadoEm", 0) >= b.get("atualizadoEm", 0) else b
     velho = b if novo is a else a
     out = copy.deepcopy(novo)
     if novo.get("excluido") != velho.get("excluido"):
@@ -3556,14 +3842,22 @@ def garantir_estoque_da_lista(e):
     # levantamento. Nada de semear da lista mensal nem das compras.
     return 0
 
+def unidade_nota_papel(unidade):
+    """PT/pacote = pacote fechado (multiplica); UN/unidade/rolo =
+    ja em unidades (nao multiplica); sem unidade = pacote."""
+    u = sem_acento((unidade or "").strip())
+    if not u or u in ("pt", "pct") or u.startswith("pacote"):
+        return "pacote"
+    return "unidade"
 def somar_estoque(e, nome, qtd, meta_sugerida=None, marca="", sabor="",
-                  tamanho="", ean=""):
+                  tamanho="", ean="", unidade="pacote"):
     # Compra fechada/QR so soma se o item JA existe no armario dela,
     # na variante da marca/sabor comprados (marca nova = variante nova).
     i = achar_estoque(e, nome, marca, sabor, tamanho, ean)
     if i is not None:
-        # papel higienico: comprou 1 pacote fechado = +12/16 rolos
-        if i.get("unidadeEstoque") == "rolos":
+        # papel: pacote fechado = +12/16 rolos; unidade da nota
+        # em UN/rolo ja e a quantidade em rolos, nao multiplica
+        if i.get("unidadeEstoque") == "rolos" and unidade != "unidade":
             qtd = qtd * (rolos_por_pacote(i) or 12)
         v = achar_variante(i, marca, sabor, tamanho, ean)
         definir_variante_estoque(e, nome, marca,
@@ -3615,14 +3909,15 @@ def cmd_estoque():
             if preco: linha += f" · {fmt(preco)}" + ("" if peso else " cada")
             print(linha.rstrip())
 
-def baixar_estoque(e, nome, marca, qtd):
-    """Baixa do armario ("Muse, usei tal coisa"): sem marca tira da
-    variante com mais quantidade; com marca tira dela primeiro (se
-    acabar, completa das outras pra nao travar a baixa dela). Sabor/
-    tamanho falados filtram a variante. Nunca abaixo de zero."""
-    t = tipo_produto(nome, marca)
+def baixar_estoque(e, nome, marca, qtd, sabor=""):
+    """Baixa do armario ("Muse, usei tal coisa"): marca/sabor/
+    fragrancia ditos FILTRAM a variante (so baixa daquela, nao
+    completa das outras); sem filtro tira da variante com mais
+    quantidade. Tamanho falado tambem filtra. Nunca abaixo de zero."""
+    t = tipo_produto(nome, marca, sabor)
     marca = marca or t["marca"]
-    i = achar_estoque(e, nome, marca, t["sabor"])
+    sabor = sabor or t["sabor"]
+    i = achar_estoque(e, nome, marca, sabor)
     if i is None:
         alvo = t["tipo"]
         cands = [x for x in e.get("estoque", []) if not x.get("excluido")
@@ -3637,17 +3932,18 @@ def baixar_estoque(e, nome, marca, qtd):
     alvo_marca = sem_acento(marca_padrao(marca))
     vs = [v for v in variantes_estoque(i)
           if not v.get("excluido") and v.get("tem", 0) > 0]
-    if t["sabor"]:
-        vs = [v for v in vs if sem_acento(v.get("sabor", "")) ==
-              sem_acento(t["sabor"])]
+    if sabor:
+        vs = [v for v in vs if sem_acento(v.get("sabor", "")
+              or v.get("fragrancia", "")) == sem_acento(sabor)]
+    if alvo_marca:
+        vs = [v for v in vs if sem_acento(
+            marca_padrao(v.get("marca", ""))) == alvo_marca]
     if t["tamanho_chave"]:
         vs = [v for v in vs if tipo_produto(
             i["nome"], v.get("marca", ""), v.get("sabor", ""),
             v.get("tamanhoEmbalagem", ""))["tamanho_chave"] ==
             t["tamanho_chave"]]
-    vs.sort(key=lambda v: (0 if alvo_marca and sem_acento(
-        marca_padrao(v.get("marca", ""))) == alvo_marca else 1,
-        -v.get("tem", 0)))
+    vs.sort(key=lambda v: -v.get("tem", 0))
     for v in vs:
         if falta <= 0: break
         tem_antes = v.get("tem", 0)
@@ -3663,6 +3959,42 @@ def baixar_estoque(e, nome, marca, qtd):
     sincronizar_falta_automatica(e, i)
     return {"item": i, "baixado": baixado, "total_antes": total_antes,
             "total_depois": tem_total_estoque(i), "marca_baixada": marca_baixada}
+
+def zerar_tudo(e, reset_em=None):
+    """Reset total da Su: lapides + resetEm; so limite padrao fica."""
+    import copy as _copy
+    reset_em = reset_em or int(time.time()*1000)
+    novo = {"versao": 1, "atualizadoEm": reset_em, "resetEm": reset_em,
+            "limiteCentavos": 30000, "organizacaoVersao": 4,
+            "referencias": {}, "referenciasTamanho": {},
+            "referenciasGondola": {}, "referenciasGondolaTamanho": {},
+            "localCompra": "", "localCompraEm": reset_em,
+            "locaisUsados": [], "apelidosLocais": {},
+            "decisoesDestino": {}, "atalhosSemanal": [],
+            "fotosCupom": [], "fotosEtiqueta": [], "diagnosticos": []}
+    for chave in ("itens", "faltas", "estoque", "receitas", "historico"):
+        lapides = []
+        for i in e.get(chave, []) or []:
+            if not isinstance(i, dict): continue
+            lap = _copy.deepcopy(i)
+            lap["excluido"] = True; lap["atualizadoEm"] = reset_em
+            lap["resetEm"] = reset_em
+            if chave == "estoque":
+                lap["tem"] = 0
+                for v in lap.get("variantes", []) or []:
+                    if isinstance(v, dict):
+                        v.update(tem=0, pesoGramas=0, excluido=True,
+                                 lapideZerada=True, atualizadoEm=reset_em)
+            lapides.append(lap)
+        novo[chave] = lapides
+    return novo
+
+def cmd_zerar_tudo(args):
+    if not args or args[0] != "confirmar":
+        print("Uso: zerar-tudo confirmar (backup antes!)"); return
+    e = ler(); novo = zerar_tudo(e); gravar(novo)
+    print("Reset total gravado: listas, estoque, faltas, receitas e "
+          "historico vazios; limite R$ 300,00.")
 
 def cmd_estoque_usar(args):
     # estoque-usar "molho de tomate" [qtd] [marca...]  ("usei tal coisa")
@@ -3879,6 +4211,31 @@ def cmd_foto_cupom(args):
         print(f"{n} foto(s) marcada(s) como lida(s), base64 apagado")
         return
     print("uso: foto-cupom [salvar <caminho>|lida]")
+
+def cmd_foto_etiqueta(args):
+    """Fotos de etiqueta da gondola guardadas no backend isolado do
+    Anota Ai (Su autorizou; nunca na galeria/celular). Sem args:
+    lista item/preco/data. 'salvar <caminho>': baixa a mais recente."""
+    e = ler(); fotos = [f for f in e.get("fotosEtiqueta", [])
+                        if f.get("jpegBase64")]
+    if not fotos:
+        print("nenhuma foto de etiqueta guardada"); return
+    if args and args[0] == "salvar":
+        f = max(fotos, key=lambda x: x.get("data", 0))
+        destino = args[1] if len(args) > 1 else "/tmp/foto-etiqueta.jpg"
+        dados = base64.b64decode(f["jpegBase64"])
+        open(destino, "wb").write(dados)
+        print(f"foto de etiqueta salva em {destino} ({len(dados)} bytes) "
+              f"- {f.get('nome','')} {fmt(f.get('precoGondolaCentavos',0))}")
+        return
+    for f in sorted(fotos, key=lambda x: x.get("data", 0)):
+        quando = time.strftime("%d/%m/%Y %H:%M",
+                                time.localtime(f.get("data", 0) / 1000))
+        marca = f" · {f['marca']}" if f.get("marca") else ""
+        local = f" · {f['local']}" if f.get("local") else ""
+        print(f"{quando} · {f.get('nome','')}{marca} · "
+              f"{fmt(f.get('precoGondolaCentavos',0))} (gondola){local} · "
+              f"{len(f.get('jpegBase64',''))//1024} KB (base64)")
 
 def cmd_diagnostico(args):
     """Diagnosticos que a Su enviou DIRETO pelo app (botao Enviar
@@ -4593,6 +4950,7 @@ if __name__ == "__main__":
     elif cmd == "receita-faltas": cmd_receita_faltas(sys.argv[2:])
     elif cmd == "receita-excluir": cmd_receita_excluir(sys.argv[2:])
     elif cmd == "pre-lista": cmd_pre_lista(sys.argv[2:])
+    elif cmd == "zerar-tudo": cmd_zerar_tudo(sys.argv[2:])
     elif cmd == "estoque": cmd_estoque()
     elif cmd == "estoque-limpar": cmd_estoque_limpar()
     elif cmd == "estoque-definir": cmd_estoque_definir(sys.argv[2:])
@@ -4602,5 +4960,6 @@ if __name__ == "__main__":
     elif cmd == "conferencia": cmd_conferencia()
     elif cmd == "foto-cupom": cmd_foto_cupom(sys.argv[2:])
     elif cmd == "diagnostico": cmd_diagnostico(sys.argv[2:])
+    elif cmd == "foto-etiqueta": cmd_foto_etiqueta(sys.argv[2:])
     elif cmd == "estado": print(json.dumps(ler(), ensure_ascii=False, indent=1))
     else: print(__doc__); sys.exit(2)

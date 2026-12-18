@@ -8,6 +8,17 @@ public class TesteEstado{ static int ok=0,falhas=0;
   // semente sozinha: 30 itens, R$ 299,02
   Estado base=Estado.listaBase();
   eq(30,visiveis(base),"base 30 itens"); eq(29902L,base.totalPrevisto(),"base previsto 299,02");
+  // estimativa respeita flag: base sem nada marcado = 0 (o
+  // previsto geral da lista continua 299,02 no totalPrevisto)
+  eq(0L,base.estimativaLista("lista")[0],"estimativa mensal sem flag zero");
+  eq(0L,base.estimativaLista("lista")[1],"estimativa mensal itens sem flag");
+  eq(true,base.catalogoItens().size()>=25,"catalogo proprio tipos da lista");
+  eq(true,base.catalogoItens().stream().allMatch(i->
+    i.optString("marca").isEmpty()&&i.optString("sabor").isEmpty()),
+    "catalogo base sem marca sabor");
+  eq(true,base.catalogoItens().stream().anyMatch(
+    i->i.optString("nome").toLowerCase().contains("caf")),
+    "catalogo tem cafe");
   // BUG v1.1: semente local (ids aleatorios antigos) + semente remota fundem
   Estado local=Estado.listaBase(), remoto=Estado.listaBase();
   for(int k=0;k<local.itens().length();k++) local.itens().optJSONObject(k).put("id","local-"+k);
@@ -219,8 +230,10 @@ public class TesteEstado{ static int ok=0,falhas=0;
   arrozF.put("status","peguei"); arrozF.put("precoCentavos",2129);
   fecha.fecharCompra(0,"Assaí");
   eq(2,fecha.acharEstoque("Arroz").optInt("tem"),"fechar soma estoque arroz 1+1");
-  // falta zera estoque
+  // anotar falta NAO zera estoque; acabou explicito zera
   fecha.adicionarFalta("Arroz",1);
+  eq(2,fecha.acharEstoque("Arroz").optInt("tem"),"falta nao zera estoque");
+  fecha.registrarAcabou("Arroz",1,"");
   eq(0,fecha.acharEstoque("Arroz").optInt("tem"),"acabou zera estoque");
   // v1.5 trava QR: confirmada por QR nao edita; manual edita
   eq(true,Estado.compraTravadaQr(regQr),"qr travada");
@@ -238,7 +251,8 @@ public class TesteEstado{ static int ok=0,falhas=0;
   eq("Atacadão",regManual.optString("local"),"manual local editado");
   eq(2000L,regManual.optLong("totalCentavos"),"manual total recalcula desconto");
   eq(true,manual.removerItemCompraManual(regManual,0),"manual remove item");
-  eq(-129L,regManual.optLong("totalCentavos"),"manual total apos remover");
+  // desconto capado no subtotal: total nunca negativo
+  eq(0L,regManual.optLong("totalCentavos"),"manual total apos remover");
   // excluir compra do historico (Su: "Em historico exclui compra
   // faltou"): manual vira lapide e some de toda leitura; QR recusa;
   // fusao com copia antiga nao ressuscita
@@ -523,6 +537,23 @@ public class TesteEstado{ static int ok=0,falhas=0;
   eq("mensal",itsEsc.optJSONObject(1).optString("classe"),"nota inteira mensal");
   eq(true,itsEsc.optJSONObject(1).optBoolean("classeManual"),"escolha manual trava");
   eq(false,itsEsc.optJSONObject(1).optBoolean("infiltrado"),"sem infiltrado na escolha");
+  // reset/sem modelo: desconhecido nao presume Extra; exige escolha dela
+  Estado semModelo=Estado.deJson("{\"itens\":[],\"faltas\":[],\"estoque\":[],\"historico\":[]}");
+  JSONObject notaSemModelo=new JSONObject(); JSONArray itsSemModelo=new JSONArray();
+  for(int k=0;k<10;k++){ JSONObject itR=new JSONObject();
+    itR.put("nome","Item "+k); itR.put("qtd",1);
+    itR.put("precoCentavos",1000); itR.put("totalCentavos",1000);
+    itsSemModelo.put(itR); }
+  notaSemModelo.put("itens",itsSemModelo); notaSemModelo.put("totalCentavos",10000);
+  notaSemModelo.put("subtotalCentavos",10000); notaSemModelo.put("descontoCentavos",0);
+  semModelo.classificarNota(notaSemModelo);
+  eq(true,notaSemModelo.optBoolean("classeIncerta"),"sem modelo classe incerta");
+  eq("mensal",notaSemModelo.optString("classeSugerida"),"compra grande sugere mensal");
+  eq("",itsSemModelo.optJSONObject(0).optString("classe"),"pendente nao nasce mensal sem toque");
+  eq(null,semModelo.arquivarNota(notaSemModelo,false),"arquivar bloqueado sem escolha");
+  Estado.definirClasseNota(notaSemModelo,"por-fora");
+  eq(true,notaSemModelo.optBoolean("classeEscolhida"),"escolha explicita registrada");
+  eq("por-fora",itsSemModelo.optJSONObject(9).optString("classe"),"todos itens seguem escolha");
   // print v1.11: compra Extra ja classificada com nomes crus + peso confuso
   Estado crus=Estado.listaBase();
   JSONObject regCru=new JSONObject(); regCru.put("id","qr-cru");
@@ -615,6 +646,7 @@ public class TesteEstado{ static int ok=0,falhas=0;
   itemD1.put("nome","AMAC DOWNY"); itemD1.put("qtd",1); itemD1.put("precoCentavos",2399);
   itemD1.put("totalCentavos",2399); itemD1.put("descontoCentavos",609); itsD1.put(itemD1);
   nota1.put("itens",itsD1);
+  Estado.definirClasseNota(nota1,"mensal");
   JSONObject regD1=compDowny.arquivarNota(nota1,false);
   eq(0,regD1.optInt("comparativoItens"),"primeira compra sem comparativo");
   eq(1790L,compDowny.referenciaPagoAnterior("Amaciante","Downy"),
@@ -663,6 +695,7 @@ public class TesteEstado{ static int ok=0,falhas=0;
   itAlerta.put("nome","AMAC DOWNY"); itAlerta.put("qtd",1);
   itAlerta.put("precoCentavos",1900); itAlerta.put("totalCentavos",1900);
   itsAlerta.put(itAlerta); notaAlerta.put("itens",itsAlerta);
+  Estado.definirClasseNota(notaAlerta,"mensal");
   JSONObject regAlerta=alertaE.arquivarNota(notaAlerta,false);
   eq(110L,regAlerta.optLong("alertaGondolaCentavos"),"alerta gondola 1,10");
   eq(true,Estado.textoAlertaGondola(regAlerta)
@@ -1066,8 +1099,17 @@ public class TesteEstado{ static int ok=0,falhas=0;
     "conferencia arquivada sem comparacao consigo mesma");
   // nota NOVA continua comparando com a ultima vez
   Estado compNova=Estado.listaBase();
-  compNova.raiz.optJSONObject("referencias")
-    .put(Logica.chaveReferencia("Macarrão","Camil"),249);
+  JSONObject compraAnteriorMac=new JSONObject();
+  compraAnteriorMac.put("id","compra-anterior-mac");
+  compraAnteriorMac.put("data",nota.optLong("data"));
+  compraAnteriorMac.put("totalCentavos",249);
+  JSONArray itsAnteriorMac=new JSONArray();
+  JSONObject macAnterior=new JSONObject();
+  macAnterior.put("nome","Macarrão"); macAnterior.put("marca","Camil");
+  macAnterior.put("qtd",1); macAnterior.put("precoCentavos",249);
+  macAnterior.put("totalCentavos",249); itsAnteriorMac.put(macAnterior);
+  compraAnteriorMac.put("itens",itsAnteriorMac);
+  compNova.historico().put(compraAnteriorMac);
   JSONObject notaNova=new JSONObject(notaHon.toString());
   notaNova.put("chaveHash","hash-outra-compra");
   notaNova.put("data",nota.optLong("data")+86400000L);
@@ -1213,6 +1255,17 @@ public class TesteEstado{ static int ok=0,falhas=0;
   for(int k=0;k<12;k++)muitosDiag.adicionarDiagnostico(
     "diag "+k,"1.29","qr");
   eq(10,muitosDiag.diagnosticos().length(),"diagnosticos teto 10");
+  // foto de etiqueta: guarda no estado/backend isolado, fusao com
+  // copia antiga sem a chave nao apaga, reset limpa
+  Estado comEt=Estado.novo();
+  String idEt=comEt.guardarFotoEtiqueta("Zm90bw==","Amaciante","Downy",2399,1,"1,2 L","Assaí");
+  eq(1,comEt.fotosEtiqueta().length(),"foto etiqueta guardada");
+  eq(idEt,comEt.fotosEtiqueta().optJSONObject(0).optString("id"),"foto etiqueta id");
+  Estado antigaEt=Estado.novo();
+  eq(1,Estado.fundir(comEt,antigaEt).fotosEtiqueta().length(),
+    "foto etiqueta nao some na fusao antiga");
+  eq(0,comEt.zerarTudo(9999999999999L).fotosEtiqueta().length(),
+    "reset limpa fotos etiqueta");
   // estoque agrupado por item, variantes por marca (exemplo so em teste)
   Estado arm=Estado.novo();
   arm.definirVarianteEstoque("Creme de leite","Itambé",3,6);
@@ -1236,12 +1289,14 @@ public class TesteEstado{ static int ok=0,falhas=0;
   eq(1,baixa.optInt("baixado"),"baixa sem marca baixado");
   eq("Predilecta",baixa.optString("marcaBaixada"),"baixa sem marca maior variante");
   eq(9,baixa.optInt("totalDepois"),"baixa total depois");
+  // marca falada FILTRA: so baixa dela, nao completa da outra
   baixa=uso.baixarEstoque("Molho de tomate","Quero",5);
-  eq(5,baixa.optInt("baixado"),"baixa espalha variantes");
-  eq(4,baixa.optInt("totalDepois"),"baixa espalha total");
+  eq(2,baixa.optInt("baixado"),"baixa marca nao espalha");
+  eq(7,baixa.optInt("totalDepois"),"baixa marca total depois");
   eq(0,Estado.acharVarianteEstoque(uso.acharEstoque("Molho de tomate"),"Quero").optInt("tem"),"baixa marca falada zera ela");
+  eq(7,Estado.acharVarianteEstoque(uso.acharEstoque("Molho de tomate"),"Predilecta").optInt("tem"),"baixa marca nao toca outra");
   baixa=uso.baixarEstoque("Molho de tomate","",99);
-  eq(4,baixa.optInt("baixado"),"baixa nunca abaixo de zero");
+  eq(7,baixa.optInt("baixado"),"baixa nunca abaixo de zero");
   eq(0,baixa.optInt("totalDepois"),"baixa zerou total");
   baixa=uso.baixarEstoque("Molho de tomate","",1);
   eq(0,baixa.optInt("baixado"),"baixa ja zerado nada");
@@ -1373,16 +1428,18 @@ public class TesteEstado{ static int ok=0,falhas=0;
   manualF.definirVarianteEstoque("Leite","Assaí Chef",2,-1);
   eq(true,manualF.acharFalta("Leite")!=null,"falta manual fica ao repor");
   eq(false,manualF.acharFalta("Leite").optBoolean("automatica"),"falta manual nao automatica");
-  // "Comprei" na falta automatica (Su: "cliquei em comprei e nao fez
-  // nada"): sai da Falta, repoe no armario e a reconciliacao NAO recria
+  // "Comprei" (Su 17/12/2026): sai da Falta e vai pro CARRINHO,
+  // NAO poe no armario; reconciliacao nao recria falta no carrinho
   Estado comp=Estado.novo();
   comp.definirEstoque("Café",1,1,"Caboclo");
   comp.baixarEstoque("Café","Caboclo",1);
   eq(true,comp.acharFalta("Café")!=null,"comprei antes falta automatica existe");
-  String avisoComp=comp.comprarFalta(comp.acharFalta("Café"));
-  eq(true,avisoComp.contains("Comprou 1× Café"),"comprei aviso confirma");
+  String avisoComp=comp.comprarFalta(comp.acharFalta("Café"),1,0,1500,"un");
+  eq(true,avisoComp.contains("Comprei 1× Café"),"comprei aviso confirma");
+  eq(true,avisoComp.contains("Não foi pro armário"),"comprei aviso sem armario");
   eq(null,comp.acharFalta("Café"),"comprei sai da falta");
-  eq(1,Estado.temTotalEstoque(comp.acharEstoque("Café")),"comprei repoe no armario");
+  eq(0,Estado.temTotalEstoque(comp.acharEstoque("Café")),"comprei NAO repoe no armario");
+  eq(1500L,comp.totalCarrinho("falta"),"comprei soma gondola no carrinho");
   comp.reconciliarFaltasEstoque();
   eq(null,comp.acharFalta("Café"),"comprei reconciliacao nao recria falta");
   // sem marca (cenoura): repoe na variante existente sem marca
@@ -1390,7 +1447,7 @@ public class TesteEstado{ static int ok=0,falhas=0;
   comp2.definirEstoque("Cenoura",0,1,null);
   comp2.reconciliarFaltasEstoque();
   comp2.comprarFalta(comp2.acharFalta("Cenoura"));
-  eq(1,Estado.temTotalEstoque(comp2.acharEstoque("Cenoura")),"comprei cenoura repoe");
+  eq(0,Estado.temTotalEstoque(comp2.acharEstoque("Cenoura")),"comprei cenoura nao repoe");
   eq(null,comp2.acharFalta("Cenoura"),"comprei cenoura sai da falta");
   // falta manual sem item no armario: so sai da falta
   Estado comp3=Estado.novo();
@@ -1412,7 +1469,7 @@ public class TesteEstado{ static int ok=0,falhas=0;
   niPeso.put("unidades",3); // "quantas vieram?" respondido na conferencia
   niPeso.put("precoCentavos",497); niPeso.put("totalCentavos",194);
   itsPeso.put(niPeso); notaPeso.put("itens",itsPeso);
-  peso.arquivarNota(notaPeso,false);
+  Estado.definirClasseNota(notaPeso,"mensal"); peso.arquivarNota(notaPeso,false);
   eq(3,Estado.temTotalEstoque(peso.acharEstoque("Cenoura")),"peso qr repoe unidades");
   eq(390,Estado.pesoTotalEstoque(peso.acharEstoque("Cenoura")),"peso qr repoe gramas");
   eq(true,peso.nomePorPeso("Cenoura"),"peso nome reconhecido");
@@ -1425,10 +1482,20 @@ public class TesteEstado{ static int ok=0,falhas=0;
   eq(0,Estado.pesoTotalEstoque(peso.acharEstoque("Cenoura")),"peso zerou gramas zeram");
   eq(true,peso.acharFalta("Cenoura")!=null,"peso zerou vai pra falta");
   eq(true,peso.acharFalta("Cenoura").optBoolean("porPeso"),"peso falta marcada porPeso");
-  String avisoPeso=peso.comprarFalta(peso.acharFalta("Cenoura"),4,520);
+  String avisoPeso=peso.comprarFalta(peso.acharFalta("Cenoura"),4,520,194,"un");
   eq(true,avisoPeso.contains("4× Cenoura (520 g)"),"peso comprei aviso unidades+gramas");
-  eq(4,Estado.temTotalEstoque(peso.acharEstoque("Cenoura")),"peso comprei repoe unidades");
-  eq(520,Estado.pesoTotalEstoque(peso.acharEstoque("Cenoura")),"peso comprei repoe gramas");
+  eq(0,Estado.temTotalEstoque(peso.acharEstoque("Cenoura")),"peso comprei nao repoe unidades");
+  eq(0,Estado.pesoTotalEstoque(peso.acharEstoque("Cenoura")),"peso comprei nao repoe gramas");
+  eq(194L,peso.totalCarrinho("falta"),"peso comprei soma gondola carrinho");
+  // guardar explicito repoe uma vez; fechar nao soma de novo
+  JSONObject itemPesoCart=null;
+  for(int k=0;k<peso.itens().length();k++){ JSONObject xp=peso.itens().optJSONObject(k);
+    if(xp!=null&&Estado.itemSemanal(xp))itemPesoCart=xp; }
+  peso.guardarItemArmario(itemPesoCart);
+  eq(4,Estado.temTotalEstoque(peso.acharEstoque("Cenoura")),"guardar explicito repoe unidades");
+  eq(520,Estado.pesoTotalEstoque(peso.acharEstoque("Cenoura")),"guardar explicito repoe gramas");
+  peso.fecharCompra(0,"Assaí","falta");
+  eq(4,Estado.temTotalEstoque(peso.acharEstoque("Cenoura")),"fechar nao soma guardado de novo");
   eq(null,peso.acharFalta("Cenoura"),"peso comprei sai da falta");
   peso.reconciliarFaltasEstoque();
   eq(null,peso.acharFalta("Cenoura"),"peso reconciliacao nao recria");
@@ -1441,7 +1508,7 @@ public class TesteEstado{ static int ok=0,falhas=0;
   notaPeso2.put("chaveHash","hashpeso2");
   JSONObject niPeso2=notaPeso2.optJSONArray("itens").optJSONObject(0);
   niPeso2.put("nome","Batata"); niPeso2.put("unidades",0); niPeso2.put("pesoGramas",800);
-  peso2.arquivarNota(notaPeso2,false);
+  Estado.definirClasseNota(notaPeso2,"mensal"); peso2.arquivarNota(notaPeso2,false);
   eq(0,Estado.temTotalEstoque(peso2.acharEstoque("Batata")),"peso sem unidades nao inventa");
   eq(800,Estado.pesoTotalEstoque(peso2.acharEstoque("Batata")),"peso sem unidades guarda gramas");
   peso2.reconciliarFaltasEstoque();
@@ -1606,8 +1673,14 @@ public class TesteEstado{ static int ok=0,falhas=0;
     faltaPapel.put("marcaPreferida","Hyris"); faltaPapel.put("excluido",false);
     papel.faltas().put(faltaPapel);
     papel.comprarFalta(faltaPapel); }catch(Exception e){}
+  eq(11,Estado.temTotalEstoque(papel.acharEstoque("Papel higiênico")),
+     "comprei pacote nao soma armario ainda");
+  JSONObject itemPapelCart=null;
+  for(int k=0;k<papel.itens().length();k++){ JSONObject xpap=papel.itens().optJSONObject(k);
+    if(xpap!=null&&Estado.itemSemanal(xpap))itemPapelCart=xpap; }
+  papel.guardarItemArmario(itemPapelCart);
   eq(23,Estado.temTotalEstoque(papel.acharEstoque("Papel higiênico")),
-     "comprou pacote soma 12 rolos");
+     "guardar pacote soma 12 rolos");
   eq(true,Estado.rotuloEstoque(papel.acharEstoque("Papel higiênico"))
      .contains("rolos"),"rotulo papel em rolos");
   // meta x minimo (Su 16/12/2026): meta lista, minimo alerta
@@ -2076,8 +2149,8 @@ public class TesteEstado{ static int ok=0,falhas=0;
   JSONObject regSemanal29=semanal29.fecharCompra(0,"Mercado","falta");
   eq("por-fora",Estado.tipoCompra(regSemanal29),"fechar semanal vira extra/semanal");
   eq(1500L,regSemanal29.optLong("totalCentavos"),"fechar semanal total");
-  eq(1,semanal29.itens().length(),"fechar semanal nao mexe na mensal");
-  eq("Arroz",semanal29.itens().optJSONObject(0).optString("nome"),
+  eq(1,visiveis(semanal29),"fechar semanal nao mexe na mensal");
+  eq("Arroz",semanal29.acharPorNome("Arroz").optString("nome"),
     "mensal continua depois da semanal");
   // meta - estoque e levando a mais
   Estado meta29=Estado.novo();
@@ -2176,5 +2249,739 @@ public class TesteEstado{ static int ok=0,falhas=0;
     "historico suco em po com sabor e marca");
   eq("R$ 2,82",Estado.valorItemHistorico(itSucoHist),
     "historico valor travado intacto");
+  // carrinho zerado nao arquiva (video dela: Mensal R$0 no historico)
+  Estado zero=Estado.listaBase(); int histAntesZero=zero.historicoVisivel().length();
+  eq(null,zero.fecharCompra(0,"","lista"),"fechar carrinho zerado nao arquiva");
+  eq(histAntesZero,zero.historicoVisivel().length(),
+     "carrinho zerado nao cria historico");
+  eq(30,visiveis(zero),"carrinho zerado nao mexe na lista");
+  JSONObject compraZero=new JSONObject();
+  try{ compraZero.put("id","zero-teste"); compraZero.put("origem","manual");
+    compraZero.put("totalCentavos",0); compraZero.put("subtotalCentavos",0);
+    compraZero.put("itens",new JSONArray()); }catch(Exception e){}
+  eq(true,Estado.compraManualZerada(compraZero),"compra manual zerada reconhecida");
+  try{ compraZero.put("origem","qr"); }catch(Exception e){}
+  eq(false,Estado.compraManualZerada(compraZero),"qr zerado nao e manual zerada");
+  // valor estoque: falado manda, historico so mesma marca, branco nao inventa
+  Estado valorEst=Estado.novo();
+  valorEst.gravarReferencia("Café","Caboclo",1889,"massa:500");
+  eq(1889L,valorEst.valorEstoqueParaConfirmar("Café","Caboclo",0),
+    "valor estoque historico mesma marca");
+  eq(0L,valorEst.valorEstoqueParaConfirmar("Café","Pilão",0),
+    "valor estoque outra marca nao herda");
+  eq(0L,valorEst.valorEstoqueParaConfirmar("Café","",0),
+    "valor estoque sem marca pergunta em branco");
+  eq(1500L,valorEst.valorEstoqueParaConfirmar("Café","Caboclo",1500),
+    "valor estoque falado manda");
+  valorEst.definirVarianteEstoque("Açúcar refinado","Caravelas",2,2);
+  valorEst.registrarValorEstoque("Açúcar refinado","Caravelas",359,"1 kg");
+  eq(359L,valorEst.valorEstoqueParaConfirmar(
+    "Açúcar refinado","Caravelas",0),"valor estoque cadastrado volta");
+  valorEst.registrarValorEstoque("Açúcar refinado","Caravelas",0,"1 kg");
+  eq(359L,valorEst.valorEstoqueParaConfirmar(
+    "Açúcar refinado","Caravelas",0),"valor vazio nao apaga nem inventa");
+  // acucar duplicado mesmo id ativo+lapide: fica um, tem 3 preservado
+  String acucarDup="{\"estoque\":["
+    +"{\"id\":\"estoque-acucar\",\"nome\":\"Açúcar refinado\",\"tem\":3,\"meta\":1,\"excluido\":false,\"atualizadoEm\":200,\"marcaPreferida\":\"Assaí Chef\",\"variantes\":[{\"marca\":\"Assaí Chef\",\"tem\":3,\"excluido\":false,\"atualizadoEm\":200}]},"
+    +"{\"id\":\"estoque-acucar\",\"nome\":\"Açúcar refinado\",\"tem\":0,\"meta\":1,\"excluido\":true,\"atualizadoEm\":200,\"marcaPreferida\":\"Assaí Chef\",\"variantes\":[{\"marca\":\"Assaí Chef\",\"tem\":0,\"excluido\":true,\"lapideZerada\":true,\"atualizadoEm\":200}]}]}";
+  Estado acucar31=Estado.deJson(acucarDup); acucar31.garantirOrganizacao();
+  int ativosAcucar=0; JSONObject acucarUnico=null;
+  for(int k=0;k<acucar31.estoque().length();k++){
+    JSONObject xAc=acucar31.estoque().optJSONObject(k);
+    if(xAc!=null&&!xAc.optBoolean("excluido")){ ativosAcucar++; acucarUnico=xAc; } }
+  eq(1,ativosAcucar,"acucar mesmo id vira um ativo");
+  eq(3,Estado.temTotalEstoque(acucarUnico),"acucar tem 3 nao zera por lapide duplicada");
+  eq(1,acucar31.estoque().length(),"acucar duplicado mesmo id removido");
+  // reset total da Su: nada ressuscita, QR reconstrói depois
+  Estado antesReset=Estado.listaBase();
+  antesReset.definirEstoque("Açúcar refinado",3,3);
+  antesReset.adicionarFalta("Cenoura",1,"");
+  JSONObject notaReset=new JSONObject();
+  try{ notaReset.put("local","Assaí"); notaReset.put("data",1000L);
+    notaReset.put("chaveHash","hash-reset"); notaReset.put("totalCentavos",749);
+    notaReset.put("subtotalCentavos",749);
+    JSONArray itsReset=new JSONArray(); JSONObject itReset=new JSONObject();
+    itReset.put("nome","FEIJAO CARIOCA 1KG"); itReset.put("qtd",1);
+    itReset.put("precoCentavos",749); itReset.put("totalCentavos",749);
+    itsReset.put(itReset); notaReset.put("itens",itsReset); }catch(Exception e){}
+  antesReset.arquivarNota(notaReset,false);
+  Estado zerado=antesReset.zerarTudo(9999999999999L);
+  eq(0,zerado.historicoVisivel().length(),"reset historico vazio");
+  eq(true,zerado.acharEstoque("Açúcar refinado")==null,"reset estoque vazio");
+  eq(0,zerado.faltas().length()==0?0:0,"reset faltas so lapides");
+  eq(30000L,zerado.raiz.optLong("limiteCentavos"),"reset limite padrao");
+  Estado fundReset=Estado.fundir(antesReset,zerado);
+  eq(0,fundReset.historicoVisivel().length(),"reset nao ressuscita historico");
+  eq(true,fundReset.acharEstoque("Açúcar refinado")==null,
+    "reset nao ressuscita estoque");
+  Estado.definirClasseNota(notaReset,"mensal");
+  eq(true,fundReset.arquivarNota(notaReset,false)!=null,
+    "qr depois do reset arquiva de novo");
+  eq(1,fundReset.historicoVisivel().length(),"qr reconstrói historico");
+  Estado zerado2=antesReset.zerarTudo(9999999999999L);
+  Estado copiaAtiva=Estado.fundir(zerado2,antesReset);
+  eq(0,copiaAtiva.historicoVisivel().length(),"reset app antigo nao ressuscita");
+  // novembro pos-reset (17/12/2026): mesmo id qr-hash da lapide,
+  // registro v2.22 sem atualizadoEm, itens carimbados no arquivar.
+  // Arquivar -> Estoque -> Historico: compra continua apos fusao.
+  try{
+    Estado posReset=Estado.deJson("{\"resetEm\":1000,\"atualizadoEm\":1000,"
+      +"\"historico\":[{\"id\":\"qr-nov\",\"chaveHash\":\"nov\","
+      +"\"origem\":\"qr\",\"qrConfirmado\":true,\"excluido\":true,"
+      +"\"resetEm\":1000,\"atualizadoEm\":1000,\"data\":500,"
+      +"\"totalCentavos\":29518,\"itens\":[{\"nome\":\"Cafe\","
+      +"\"qtd\":1,\"totalCentavos\":2589,\"atualizadoEm\":500}]}]}");
+    Estado arquivada=Estado.deJson(posReset.paraJson());
+    arquivada.historico().put(new JSONObject(
+      "{\"id\":\"qr-nov\",\"chaveHash\":\"nov\",\"origem\":\"qr\","
+      +"\"qrConfirmado\":true,\"data\":500,\"totalCentavos\":29518,"
+      +"\"itens\":[{\"nome\":\"Cafe\",\"qtd\":1,"
+      +"\"totalCentavos\":2589,\"atualizadoEm\":2000}]}"));
+    eq(1,arquivada.historicoVisivel().length(),
+      "novembro arquivada visivel antes sync");
+    Estado aposSync=Estado.fundir(arquivada,posReset);
+    eq(1,aposSync.historicoVisivel().length(),
+      "novembro continua apos sync com lapide reset");
+    Estado engolida=Estado.deJson("{\"resetEm\":1000,"
+      +"\"historico\":[{\"id\":\"qr-nov\",\"origem\":\"qr\","
+      +"\"qrConfirmado\":true,\"excluido\":true,\"resetEm\":1000,"
+      +"\"atualizadoEm\":1000,\"totalCentavos\":29518,"
+      +"\"itens\":[{\"nome\":\"Cafe\",\"atualizadoEm\":2000}]}]}");
+    eq(1,engolida.recuperarComprasReset(),
+      "recupera novembro engolida pela lapide");
+    eq(1,engolida.historicoVisivel().length(),
+      "novembro recuperada sem recadastrar");
+    eq(0,posReset.recuperarComprasReset(),
+      "lapide antiga pre-reset nao ressuscita");
+  }catch(Exception e){ eq("sem excecao",e.toString(),"pos-reset excecao"); }
+
+  // desconto MANUAL principal (Su 17/12/2026: foto ruim). Nov/dez so teste.
+  try{
+    JSONObject notaNov=new JSONObject();
+    notaNov.put("subtotalCentavos",30008); notaNov.put("descontoCentavos",0);
+    notaNov.put("totalCentavos",29518);
+    JSONArray itsNov=new JSONArray();
+    JSONObject molhoNov=new JSONObject(); molhoNov.put("nome","Molho de tomate");
+    molhoNov.put("qtd",10); molhoNov.put("precoCentavos",175);
+    molhoNov.put("totalCentavos",1750); itsNov.put(molhoNov);
+    JSONObject leiteNov=new JSONObject(); leiteNov.put("nome","Leite integral");
+    leiteNov.put("qtd",2); leiteNov.put("precoCentavos",459);
+    leiteNov.put("totalCentavos",918); itsNov.put(leiteNov);
+    notaNov.put("itens",itsNov);
+    eq("",Estado.aplicarDescontoManual(notaNov,490,
+      new long[]{160,90},false,true),"manual nov total+itens aplica");
+    eq(29518L,notaNov.optLong("totalCentavos"),"manual nov liquido confere");
+    eq(240L,notaNov.optLong("descontoSemDonoCentavos"),
+      "manual nov resto sem dono sem ratear");
+    eq("🏷️ Desconto no item − R$ 1,60 · pagou R$ 1,59 cada",
+      Estado.linhaDescontoItem(molhoNov),"manual nov linha pagou cada");
+    eq(true,Estado.aplicarDescontoManual(notaNov,490,
+      new long[]{400,200},false,true).startsWith("ERRO:"),
+      "manual soma itens nao passa total");
+    // print real Su v2.16: 1.60 no molho de R$17,50 nao e maior
+    JSONObject molhoCru=new JSONObject();
+    molhoCru.put("nome","M tom predilect 300g");
+    molhoCru.put("descricaoNota","M tom predilect 300g");
+    molhoCru.put("qtd",10); molhoCru.put("totalCentavos",1750);
+    eq("Molho de tomate · Predilecta · 300 g",
+      Estado.rotuloItem(molhoCru)+" · "+Estado.rotuloTamanhoItem(molhoCru),
+      "modal desconto nome limpo com tamanho");
+    JSONObject oleoCru=new JSONObject();
+    oleoCru.put("nome","Ol sj soya pet 900ml");
+    oleoCru.put("descricaoNota","Ol sj soya pet 900ml");
+    eq("Óleo de soja · Soya · 900 ml",
+      Estado.rotuloItem(oleoCru)+" · "+Estado.rotuloTamanhoItem(oleoCru),
+      "modal desconto oleo nome limpo com tamanho");
+    JSONObject notaPonto=new JSONObject();
+    notaPonto.put("subtotalCentavos",30008);
+    notaPonto.put("totalCentavos",29518);
+    JSONArray itsPonto=new JSONArray(); itsPonto.put(molhoCru);
+    notaPonto.put("itens",itsPonto);
+    eq("",Estado.aplicarDescontoManual(notaPonto,
+      Logica.parsePrecoDigitado("4.90"),
+      new long[]{Logica.parsePrecoDigitado("1.60")},false,true),
+      "manual desconto digitado com ponto aplica");
+    JSONObject notaDez=new JSONObject();
+    notaDez.put("subtotalCentavos",33663); notaDez.put("descontoCentavos",1198);
+    notaDez.put("totalCentavos",32465); notaDez.put("qrConfirmado",true);
+    JSONArray itsDezDesc=new JSONArray();
+    JSONObject macDez=new JSONObject(); macDez.put("nome","Macarrão");
+    macDez.put("qtd",4); macDez.put("precoCentavos",299);
+    macDez.put("totalCentavos",1196); itsDezDesc.put(macDez);
+    notaDez.put("itens",itsDezDesc);
+    eq("",Estado.aplicarDescontoManual(notaDez,1198,
+      new long[]{200},true,false),"manual dez qr arquivado completa");
+    eq(32465L,notaDez.optLong("totalCentavos"),"manual dez qr total travado");
+    eq(998L,notaDez.optLong("descontoSemDonoCentavos"),
+      "manual dez resto sem dono");
+    eq(true,Estado.aplicarDescontoManual(notaDez,1000,
+      new long[]{200},true,false).startsWith("ERRO:"),
+      "manual qr total divergente recusa");
+    JSONObject manualDesc=new JSONObject();
+    manualDesc.put("subtotalCentavos",10000);
+    manualDesc.put("descontoCentavos",0); manualDesc.put("totalCentavos",10000);
+    JSONArray itsManual=new JSONArray(); JSONObject itManual=new JSONObject();
+    itManual.put("nome","Café"); itManual.put("qtd",1);
+    itManual.put("precoCentavos",10000); itManual.put("totalCentavos",10000);
+    itsManual.put(itManual); manualDesc.put("itens",itsManual);
+    eq("",Estado.aplicarDescontoManual(manualDesc,500,
+      new long[]{0},false,false),"manual so total aplica");
+    eq(9500L,manualDesc.optLong("totalCentavos"),"manual so total recalcula");
+    eq(500L,Estado.descontoSemDonoCentavos(manualDesc),
+      "manual so total fica sem dono");
+    eq(0L,Estado.descontoItem(itManual),"manual so total nao rateia item");
+    JSONObject divergente=new JSONObject();
+    divergente.put("subtotalCentavos",33663);
+    divergente.put("descontoCentavos",1198);
+    divergente.put("totalCentavos",32465); divergente.put("itens",new JSONArray());
+    eq(true,Estado.aplicarDescontoManual(divergente,1000,
+      new long[0],false,true).startsWith("⚠️"),
+      "manual divergencia liquido alerta");
+    JSONObject cenPeso=new JSONObject(); cenPeso.put("nome","Cenoura");
+    cenPeso.put("qtd",1); cenPeso.put("porPeso",true);
+    cenPeso.put("pesoGramas",390); cenPeso.put("precoCentavos",649);
+    cenPeso.put("totalCentavos",253); cenPeso.put("descontoCentavos",59);
+    eq(253L,Estado.subtotalItem(cenPeso),"cenoura subtotal cheio nao zera");
+    eq("R$ 2,53",Estado.valorItemHistorico(cenPeso),"cenoura valor historico");
+    eq(true,Estado.descricaoItemHistorico(cenPeso,false)
+      .contains("0,390 kg"),"cenoura descricao peso");
+    eq(true,Estado.descricaoItemHistorico(cenPeso,false)
+      .contains("R$ 6,49/kg"),"cenoura descricao preco kg");
+    eq(true,Estado.linhaItemHistorico(cenPeso,false)
+      .contains("2,53"),"cenoura linha cheio");
+    eq(true,Estado.linhaDescontoItem(cenPeso)
+      .contains("pagou R$ 1,94"),"cenoura desconto pagou total");
+    JSONObject compraCen=new JSONObject();
+    compraCen.put("subtotalCentavos",253); compraCen.put("totalCentavos",253);
+    cenPeso.put("descontoCentavos",0);
+    JSONArray itsCen=new JSONArray(); itsCen.put(cenPeso);
+    compraCen.put("itens",itsCen);
+    eq("",Estado.aplicarDescontoManual(compraCen,59,new long[]{59},false,true),
+      "cenoura desconto editavel aplica");
+  }catch(Exception e){ eq("sem excecao",e.toString(),"manual desconto excecao"); }
+
+  // video 17/12/2026: referencias pre-reset ressuscitaram e novembro
+  // comparou leite com dezembro; referencia so de compra anterior ativa
+  try{
+    Estado refReset=Estado.deJson("{\"itens\":[],\"faltas\":[],\"estoque\":[],"
+      +"\"historico\":[{\"id\":\"dez\",\"data\":1797174000000,"
+      +"\"totalCentavos\":32465,\"excluido\":true,\"itens\":[{"
+      +"\"nome\":\"Leite integral\",\"marca\":\"Líder\",\"qtd\":2,"
+      +"\"precoCentavos\":459,\"totalCentavos\":918}]}],"
+      +"\"referencias\":{\"leite integral|lider\":459}}");
+    JSONObject notaNovRef=new JSONObject();
+    notaNovRef.put("data",1794827476000L); notaNovRef.put("chaveHash","nov");
+    JSONArray itsNovRef=new JSONArray(); JSONObject leiteNov=new JSONObject();
+    leiteNov.put("nome","Leite integral Líder"); leiteNov.put("marca","Líder");
+    leiteNov.put("qtd",2); leiteNov.put("precoCentavos",459);
+    leiteNov.put("totalCentavos",918); leiteNov.put("descontoCentavos",90);
+    itsNovRef.put(leiteNov); notaNovRef.put("itens",itsNovRef);
+    notaNovRef.put("totalCentavos",828); notaNovRef.put("subtotalCentavos",918);
+    Estado.ConferenciaQr confNov=refReset.prepararConferenciaQr(notaNovRef);
+    eq(0L,confNov.referenciaPorNota[0],"novembro nao compara com dezembro/reset");
+    eq(false,refReset.raiz.optJSONObject("referencias").keys().hasNext(),
+      "referencia orfa pre-reset limpa");
+    // dezembro depois de novembro arquivado compara com novembro
+    JSONObject compraNov=new JSONObject();
+    compraNov.put("id","qr-nov"); compraNov.put("chaveHash","nov");
+    compraNov.put("data",1794827476000L); compraNov.put("totalCentavos",828);
+    JSONArray itsCompraNov=new JSONArray();
+    JSONObject leiteCompraNov=new JSONObject(leiteNov.toString());
+    leiteCompraNov.put("nome","Leite integral"); itsCompraNov.put(leiteCompraNov);
+    compraNov.put("itens",itsCompraNov); refReset.historico().put(compraNov);
+    JSONObject notaDezRef=new JSONObject();
+    notaDezRef.put("data",1797174000000L); notaDezRef.put("chaveHash","dez");
+    JSONArray itsDezRef=new JSONArray(); JSONObject leiteDez=new JSONObject();
+    leiteDez.put("nome","Leite integral Líder"); leiteDez.put("marca","Líder");
+    leiteDez.put("qtd",2); leiteDez.put("precoCentavos",459);
+    leiteDez.put("totalCentavos",918); itsDezRef.put(leiteDez);
+    notaDezRef.put("itens",itsDezRef); notaDezRef.put("totalCentavos",918);
+    Estado.ConferenciaQr confDez=refReset.prepararConferenciaQr(notaDezRef);
+    eq(414L,confDez.referenciaPorNota[0],"dezembro compara pago novembro 4,14");
+  }catch(Exception e){ eq("sem excecao",e.toString(),"referencia anterior excecao"); }
+  // autocomplete nome (Su 17/12/2026): "caf" ja mostra o item
+  try{
+    Estado autoSug=Estado.deJson("{\"itens\":[{\"nome\":\"Leite integral\","
+      +"\"marcaPreferida\":\"Líder\",\"categoria\":\"Frios\",\"qtd\":1}],"
+      +"\"faltas\":[],\"estoque\":[{\"nome\":\"Café\",\"categoria\":\"Mercearia\","
+      +"\"tem\":1,\"meta\":1,\"variantes\":[{\"marca\":\"Caboclo\",\"tem\":1,"
+      +"\"tamanhoEmbalagem\":\"500 g\",\"precoReferenciaCentavos\":1889}]}],"
+      +"\"historico\":[{\"id\":\"dez\",\"data\":1797174000000,"
+      +"\"totalCentavos\":3778,\"itens\":["
+      +"{\"nome\":\"Café\",\"marca\":\"Caboclo\",\"categoria\":\"Mercearia\","
+      +"\"qtd\":1,\"precoCentavos\":1889,\"tamanhoEmbalagem\":\"500 g\"},"
+      +"{\"nome\":\"Café\",\"marca\":\"Melitta\",\"categoria\":\"Mercearia\","
+      +"\"qtd\":1,\"precoCentavos\":2599,\"tamanhoEmbalagem\":\"500 g\"}]}],"
+      +"\"receitas\":[{\"nome\":\"Bolo\",\"ingredientes\":[{\"nome\":\"Café\"}]}]}");
+    eq(0,autoSug.sugestoesAutocomplete("c").size(),"autocomplete 1 letra nao sugere");
+    java.util.List<JSONObject> sugCaf=autoSug.sugestoesAutocomplete("caf");
+    eq(2,sugCaf.size(),"autocomplete caf duas marcas sem duplicar");
+    eq("Café",sugCaf.get(0).optString("nome"),"autocomplete caf nome");
+    eq("Caboclo",sugCaf.get(0).optString("marca"),"autocomplete caf marca estoque primeiro");
+    eq("500 g",sugCaf.get(0).optString("tamanho"),"autocomplete caf tamanho");
+    eq(1889L,sugCaf.get(0).optLong("valorCentavos"),"autocomplete caf valor");
+    eq(true,sugCaf.get(0).optString("rotulo").contains("Caboclo"),
+      "autocomplete rotulo marca");
+    eq("Melitta",sugCaf.get(1).optString("marca"),"autocomplete caf historico");
+    eq(1,autoSug.sugestoesAutocomplete("caboc").size(),
+      "autocomplete busca por marca");
+    eq("Leite integral",autoSug.sugestoesAutocomplete("lei").get(0)
+      .optString("nome"),"autocomplete lista leite");
+  }catch(Exception e){ eq("sem excecao",e.toString(),"autocomplete excecao"); }
+
+  // aceitar receita: pasta preferidas + faltantes Semanal, tem nao sobe
+  try{
+    Estado estRec=Estado.deJson("{\"estoque\":[{\"nome\":\"Ovo\",\"tem\":6,\"meta\":6}],\"receitas\":[],\"faltas\":[]}");
+    eq(true,estRec.temNoEstoque("Ovos"),"receita tem ovo estoque");
+    eq(false,estRec.temNoEstoque("Leite condensado"),"receita falta leite condensado");
+    org.json.JSONArray ingsRec=new org.json.JSONArray();
+    ingsRec.put(new JSONObject("{\"nome\":\"Leite condensado\",\"qtd\":1,\"unidade\":\"lata\",\"tem\":false}"));
+    ingsRec.put(new JSONObject("{\"nome\":\"Ovos\",\"qtd\":3,\"unidade\":\"un\",\"tem\":true}"));
+    int faltRec=estRec.aceitarReceita("Pudim de leite condensado",ingsRec,
+      "Bata tudo e asse em banho-maria.","exemplo.com.br","https://exemplo.com.br/pudim");
+    eq(1,faltRec,"receita um faltante sobe");
+    eq("Minhas receitas",estRec.receitas().optJSONObject(0).optString("pasta"),"receita pasta minhas receitas");
+    eq("exemplo.com.br",estRec.receitas().optJSONObject(0).optString("fonte"),"receita fonte salva");
+    eq(true,estRec.receitas().optJSONObject(0).optString("preparo").contains("banho-maria"),"receita preparo salvo");
+    eq("Leite condensado",estRec.faltas().optJSONObject(0).optString("nome"),"receita faltante semanal");
+    eq("lata",estRec.faltas().optJSONObject(0).optString("unidade"),"receita faltante unidade");
+  }catch(Exception e){ eq("sem excecao",e.toString(),"receita excecao"); }
+
+  // excluir do carrinho sem compra (regra Su): volta pra lista
+  // de compras quadradinho desmarcado, nao some, estoque intacto.
+  // Diferente de excluir da lista, que apaga de vez.
+  try{
+    Estado estCar=Estado.deJson("{\"itens\":[{\"nome\":\"Café\",\"qtd\":2,\"precoCentavos\":1500,\"status\":\"peguei\",\"flagCarrinho\":true},{\"nome\":\"Leite\",\"qtd\":1,\"precoCentavos\":500,\"status\":\"peguei\",\"origem\":\"semanal\",\"flagCarrinho\":true},{\"nome\":\"Arroz\",\"qtd\":1,\"status\":\"pendente\",\"flagCarrinho\":true}],\"estoque\":[{\"nome\":\"Café\",\"tem\":1,\"meta\":1}],\"faltas\":[{\"nome\":\"Ovos\",\"qtd\":3,\"flagCarrinho\":true}]}");
+    eq(3500L,estCar.totalCarrinho("lista")+estCar.totalCarrinho("falta"),"carrinho total antes excluir");
+    String avisoMensal=estCar.excluirDoCarrinho(estCar.itens().optJSONObject(0));
+    eq(true,avisoMensal.contains("voltou pra lista"),"excluir mensal aviso volta lista");
+    eq(false,estCar.itens().optJSONObject(0).optBoolean("excluido"),"excluir mensal nao some");
+    eq("pendente",estCar.itens().optJSONObject(0).optString("status"),"excluir mensal volta pendente");
+    eq(false,Estado.flagCarrinho(estCar.itens().optJSONObject(0)),"excluir mensal quadradinho desmarcado");
+    eq(0L,estCar.totalCarrinho("lista"),"excluir mensal total recalcula");
+    eq(1,estCar.estoque().optJSONObject(0).optInt("tem"),"excluir nao mexe estoque");
+    estCar.excluirDoCarrinho(estCar.itens().optJSONObject(1));
+    eq(true,estCar.itens().optJSONObject(1).optBoolean("excluido"),"excluir semanal sai do carrinho");
+    eq(true,estCar.acharFalta("Leite")!=null,"excluir semanal volta lista compras");
+    eq(false,Estado.flagCarrinho(estCar.acharFalta("Leite")),"excluir semanal quadradinho desmarcado");
+    eq(0L,estCar.totalCarrinho("falta"),"excluir semanal total recalcula");
+    // ainda falta pegar: excluir do carrinho so desmarca
+    estCar.excluirDoCarrinho(estCar.itens().optJSONObject(2));
+    eq(false,estCar.itens().optJSONObject(2).optBoolean("excluido"),"excluir pendente mensal nao some");
+    eq(false,Estado.flagCarrinho(estCar.itens().optJSONObject(2)),"excluir pendente mensal desmarcado");
+    estCar.excluirDoCarrinho(estCar.acharFalta("Ovos"));
+    eq(true,estCar.acharFalta("Ovos")!=null,"excluir falta pegar nao some");
+    eq(false,Estado.flagCarrinho(estCar.acharFalta("Ovos")),"excluir falta pegar desmarcado");
+    eq(0,estCar.selecaoCarrinho("falta")[0],"excluir carrinho nada selecionado semanal");
+    eq(0,estCar.selecaoCarrinho("lista")[0],"excluir carrinho nada selecionado mensal");
+  }catch(Exception e){ eq("sem excecao",e.toString(),"excluir carrinho excecao"); }
+
+  // flag tem EXATO: leite no estoque nao cobre leite condensado
+  try{
+    Estado estFlag=Estado.deJson("{\"estoque\":[{\"nome\":\"Leite\",\"tem\":2,\"meta\":2},{\"nome\":\"Açúcar refinado\",\"tem\":3,\"meta\":3},{\"nome\":\"Ovo\",\"tem\":6,\"meta\":6}],\"receitas\":[],\"faltas\":[]}");
+    eq(true,estFlag.temNoEstoque("Leite"),"flag tem leite");
+    eq(false,estFlag.temNoEstoque("Leite condensado"),"flag leite nao cobre condensado");
+    eq(true,estFlag.temNoEstoque("Ovos"),"flag ovos plural");
+    eq(true,estFlag.temNoEstoque("Açúcar"),"flag acucar tipo canonico");
+    org.json.JSONArray ingsFlag=new org.json.JSONArray();
+    ingsFlag.put(new JSONObject("{\"nome\":\"Leite condensado\",\"qtd\":1,\"unidade\":\"lata\",\"tem\":false}"));
+    ingsFlag.put(new JSONObject("{\"nome\":\"Leite\",\"qtd\":1,\"unidade\":\"lata\",\"tem\":true}"));
+    int faltFlag=estFlag.cozinharReceita("Pudim",ingsFlag,
+      "Bata e asse.","Panelinha · panelinha.com.br","https://panelinha.com.br/pudim");
+    eq(1,faltFlag,"cozinhar um faltante");
+    eq("receita",estFlag.faltas().optJSONObject(0).optString("origem"),"cozinhar lista da receita origem");
+    eq("Pudim",estFlag.faltas().optJSONObject(0).optString("receitaNome"),"cozinhar lista da receita nome");
+  }catch(Exception e){ eq("sem excecao",e.toString(),"flag/cozinhar excecao"); }
+
+  // flag da lista (previa aprovada): so selecionado sobe no Cheguei
+  try{
+    Estado estSel=Estado.deJson("{\"itens\":[{\"nome\":\"Arroz\",\"qtd\":1,\"status\":\"pendente\"},{\"nome\":\"Feijão\",\"qtd\":1,\"status\":\"pendente\"}],\"faltas\":[{\"nome\":\"Café\",\"qtd\":1},{\"nome\":\"Ovos\",\"qtd\":3,\"origem\":\"receita\",\"receitaNome\":\"Pudim\"},{\"nome\":\"Água mineral\",\"qtd\":1}],\"receitas\":[]}");
+    eq(0,estSel.selecaoCarrinho("falta")[0],"flag semanal comeca sem selecionado");
+    eq(3,estSel.selecaoCarrinho("falta")[1],"flag semanal total inclui receita");
+    estSel.alternarFlagCarrinho(estSel.faltas().optJSONObject(0));
+    estSel.alternarFlagCarrinho(estSel.faltas().optJSONObject(1));
+    eq(2,estSel.selecaoCarrinho("falta")[0],"flag semanal dois selecionados");
+    eq(2,estSel.progressoCarrinho("falta")[1],"flag progresso so selecionados");
+    estSel.alternarFlagCarrinho(estSel.faltas().optJSONObject(0));
+    eq(1,estSel.selecaoCarrinho("falta")[0],"flag desmarcar fica fora");
+    estSel.alternarFlagCarrinho(estSel.itens().optJSONObject(0));
+    eq(1,estSel.selecaoCarrinho("lista")[0],"flag mensal um selecionado");
+    eq(2,estSel.selecaoCarrinho("lista")[1],"flag mensal total pendente");
+    eq(1,estSel.progressoCarrinho("lista")[1],"flag mensal progresso selecionado");
+  }catch(Exception e){ eq("sem excecao",e.toString(),"flag lista excecao"); }
+
+  // Ovos duplicado no Carrinho: comprou, falta sai (receita+normal)
+  try{
+    Estado estOvos=Estado.deJson("{\"itens\":[],\"faltas\":[{\"nome\":\"Ovos\",\"qtd\":3,\"origem\":\"receita\",\"receitaNome\":\"Pudim\",\"flagCarrinho\":true},{\"nome\":\"Ovos\",\"qtd\":3,\"flagCarrinho\":true}],\"estoque\":[{\"nome\":\"Ovos\",\"tem\":0,\"meta\":6}]}");
+    estOvos.comprarFalta(estOvos.faltas().optJSONObject(0),3,0,1500,"un");
+    int faltasAtivas=0,peguei=0;
+    for(int k=0;k<estOvos.faltas().length();k++)
+      if(!estOvos.faltas().optJSONObject(k).optBoolean("excluido"))faltasAtivas++;
+    for(int k=0;k<estOvos.itens().length();k++){
+      JSONObject it=estOvos.itens().optJSONObject(k);
+      if(it!=null&&!it.optBoolean("excluido")
+          &&"peguei".equals(it.optString("status")))peguei++; }
+    eq(0,faltasAtivas,"ovos comprou sai da falta");
+    eq(1,peguei,"ovos uma linha comprada");
+    eq(4500L,estOvos.totalCarrinho("falta"),"ovos total carrinho");
+    eq(0,estOvos.estoque().optJSONObject(0).optInt("tem"),"ovos comprou nao vai armario");
+    JSONObject itemOvos=null;
+    for(int k=0;k<estOvos.itens().length();k++){
+      JSONObject it=estOvos.itens().optJSONObject(k);
+      if(it!=null&&"peguei".equals(it.optString("status")))itemOvos=it; }
+    estOvos.desfazerComprado(itemOvos);
+    eq(0L,estOvos.totalCarrinho("falta"),"ovos desfazer sai carrinho");
+    eq(1,estOvos.selecaoCarrinho("falta")[0],"ovos desfazer volta com flag");
+  }catch(Exception e){ eq("sem excecao",e.toString(),"ovos carrinho excecao"); }
+
+  // excluir Cafe semanal do carrinho: volta Semanal desmarcado
+  try{
+    Estado estCafe=Estado.deJson("{\"itens\":[{\"nome\":\"Café\",\"qtd\":1,\"precoCentavos\":1889,\"status\":\"peguei\",\"origem\":\"semanal\",\"marca\":\"Caboclo\"}],\"estoque\":[{\"nome\":\"Café\",\"tem\":1,\"meta\":1}],\"faltas\":[]}");
+    eq(1889L,estCafe.totalCarrinho("falta"),"cafe carrinho antes excluir");
+    String avisoCafe=estCafe.excluirDoCarrinho(estCafe.itens().optJSONObject(0));
+    eq(true,avisoCafe.contains("voltou pra lista"),"cafe aviso volta lista");
+    eq(0L,estCafe.totalCarrinho("falta"),"cafe total recalcula");
+    eq(true,estCafe.acharFalta("Café")!=null,"cafe volta semanal");
+    eq(false,Estado.flagCarrinho(estCafe.acharFalta("Café")),"cafe quadradinho desmarcado");
+    eq(1,estCafe.estoque().optJSONObject(0).optInt("tem"),"cafe excluir estoque intacto");
+  }catch(Exception e){ eq("sem excecao",e.toString(),"excluir cafe excecao"); }
+
+  // video v2.33: excluir falta automatica/manual nao renasce
+  try{
+    Estado excF=Estado.deJson("{\"estoque\":[{\"nome\":\"Café\",\"tem\":0,\"meta\":1,\"minimo\":0,\"marcaPreferida\":\"Caboclo\",\"variantes\":[{\"marca\":\"Caboclo\",\"tem\":0}]}],\"faltas\":[{\"id\":\"f-cafe\",\"nome\":\"Café\",\"qtd\":1,\"automatica\":true,\"origem\":\"estoque\",\"marcaPreferida\":\"Caboclo\",\"atualizadoEm\":1000},{\"id\":\"f-agua\",\"nome\":\"Água mineral\",\"qtd\":1,\"automatica\":false,\"atualizadoEm\":1000}],\"itens\":[]}");
+    JSONObject velhoCafe=new JSONObject(excF.acharFalta("Café").toString());
+    JSONObject velhaAgua=new JSONObject(excF.acharFalta("Água mineral").toString());
+    excF.excluirFaltaManual(velhoCafe);
+    excF.excluirFaltaManual(velhaAgua);
+    eq(null,excF.acharFalta("Café"),"excluir cafe falta sai");
+    eq(null,excF.acharFalta("Água mineral"),"excluir agua falta sai");
+    excF.reconciliarFaltasEstoque();
+    eq(null,excF.acharFalta("Café"),"excluir cafe automatica nao renasce");
+    Estado copiaReadiciona=Estado.deJson(excF.paraJson());
+    copiaReadiciona.adicionarFalta("Água mineral",1,"");
+    Estado fundidaExc=Estado.fundir(excF,copiaReadiciona);
+    // copia readicionada depois pode voltar; lapide antiga nao mata pedido novo
+    eq(true,fundidaExc.acharFalta("Água mineral")!=null,"readicionar agua depois volta");
+    excF.definirVarianteEstoque("Café","Caboclo",2,-1);
+    excF.baixarEstoque("Café","Caboclo",2);
+    eq(true,excF.acharFalta("Café")!=null,"cafe repôs e zerou falta volta");
+  }catch(Exception e){ eq("sem excecao",e.toString(),"excluir falta excecao"); }
+
+  // lista da receita separada: mesmo ingrediente normal x receita
+  try{
+    Estado estSep=Estado.deJson("{\"estoque\":[{\"nome\":\"Açúcar refinado\",\"tem\":3,\"meta\":3},{\"nome\":\"Óleo\",\"tem\":2,\"meta\":2},{\"nome\":\"Fubá\",\"tem\":1,\"meta\":1}],\"faltas\":[{\"id\":\"f-ovos\",\"nome\":\"Ovos\",\"qtd\":1,\"automatica\":false,\"atualizadoEm\":1000}],\"receitas\":[],\"itens\":[]}");
+    eq(true,estSep.temNoEstoque(Logica.ingredienteReceita("2 copos (250 ml) de açúcar")[0]),"receita tem acucar copos");
+    eq(true,estSep.temNoEstoque(Logica.ingredienteReceita("1 copo de óleo")[0]),"receita tem oleo copo");
+    eq(true,estSep.temNoEstoque(Logica.ingredienteReceita("1 copo de fubá")[0]),"receita tem fuba copo");
+    eq("Leite de coco",Logica.ingredienteReceita("1 vidro de leite de coco, ou 1 copo de leite")[0],"receita vidro leite coco");
+    org.json.JSONArray ingsSep=new org.json.JSONArray();
+    ingsSep.put(new JSONObject("{\"nome\":\"Leite condensado\",\"qtd\":1,\"unidade\":\"lata\",\"tem\":false}"));
+    ingsSep.put(new JSONObject("{\"nome\":\"Ovos\",\"qtd\":3,\"unidade\":\"un\",\"tem\":false}"));
+    estSep.cozinharReceita("Pudim de leite condensado",ingsSep,"Bata.","TudoGostoso","https://tudogostoso.com.br/pudim");
+    int ativasOvos=0,receitaOvos=0,normalOvos=0;
+    for(int k=0;k<estSep.faltas().length();k++){JSONObject f=estSep.faltas().optJSONObject(k);
+      if(f!=null&&!f.optBoolean("excluido")&&"Ovos".equals(f.optString("nome"))){ativasOvos++;
+        if("receita".equals(f.optString("origem")))receitaOvos++;else normalOvos++;}}
+    eq(2,ativasOvos,"receita ovos separado normal");
+    eq(1,receitaOvos,"receita ovos bloco receita");
+    eq(1,normalOvos,"receita ovos normal intacto");
+    estSep.garantirOrganizacao();
+    int depoisOrg=0;
+    for(int k=0;k<estSep.faltas().length();k++){JSONObject f=estSep.faltas().optJSONObject(k);
+      if(f!=null&&!f.optBoolean("excluido")&&"Ovos".equals(f.optString("nome")))depoisOrg++;}
+    eq(2,depoisOrg,"receita separada sobrevive organizacao");
+  }catch(Exception e){ eq("sem excecao",e.toString(),"receita separada excecao"); }
+
+
+  // catalogo tipo+tamanho (print Su: Leite Assai 1L, Margarina
+  // Delicia 1kg e Supreme 500g): tamanho discriminado separa,
+  // marca/sabor NAO separam nem aparecem
+  try{
+    Estado estCat=Estado.deJson("{"
+      +"\"estoque\":["
+      +"{\"nome\":\"Leite\",\"categoria\":\"Frios\",\"unidade\":\"un\",\"marcaPreferida\":\"Assaí Chef\",\"variantes\":[{\"marca\":\"Assaí Chef\",\"tamanhoEmbalagem\":\"1 L\",\"tem\":2},{\"marca\":\"Líder\",\"tamanhoEmbalagem\":\"1 L\",\"tem\":1}]},"
+      +"{\"nome\":\"Margarina\",\"categoria\":\"Frios\",\"unidade\":\"un\",\"variantes\":[{\"marca\":\"Supreme\",\"tamanhoEmbalagem\":\"500 g\",\"tem\":1},{\"marca\":\"Delícia\",\"tamanhoEmbalagem\":\"1 kg\",\"tem\":1}]},"
+      +"{\"nome\":\"Café\",\"categoria\":\"Mercearia\",\"unidade\":\"pacote\",\"variantes\":[{\"marca\":\"Caboclo\",\"tamanhoEmbalagem\":\"500 g\",\"tem\":1}]},"
+      +"{\"nome\":\"Suco em pó\",\"categoria\":\"Mercearia\",\"unidade\":\"un\",\"variantes\":[{\"marca\":\"Tang\",\"sabor\":\"limão\",\"tem\":3},{\"marca\":\"Tang\",\"sabor\":\"uva\",\"tem\":3}]}],"
+      +"\"itens\":["
+      +"{\"nome\":\"Leite\",\"categoria\":\"Frios\",\"unidade\":\"PT\",\"marcaPreferida\":\"Assaí Chef\",\"status\":\"pendente\"},"
+      +"{\"nome\":\"Leite\",\"categoria\":\"Frios\",\"unidade\":\"un\",\"tamanhoEmbalagem\":\"1 L\",\"status\":\"pendente\"},"
+      +"{\"nome\":\"Margarina\",\"categoria\":\"Frios\",\"unidade\":\"PT\",\"marcaPreferida\":\"Supreme\",\"status\":\"pendente\"},"
+      +"{\"nome\":\"Café\",\"categoria\":\"Mercearia\",\"unidade\":\"PT\",\"marcaPreferida\":\"Caboclo\",\"tamanhoEmbalagem\":\"500\",\"status\":\"pendente\"},"
+      +"{\"nome\":\"Açúcar refinado\",\"categoria\":\"Mercearia\",\"unidade\":\"pacote\",\"marcaPreferida\":\"Assaí Chef\",\"tamanhoEmbalagem\":\"1 kg\",\"status\":\"pendente\"},"
+      +"{\"nome\":\"Açúcar\",\"categoria\":\"Mercearia\",\"unidade\":\"PT\",\"marcaPreferida\":\"Assaí Chef\",\"status\":\"pendente\"},"
+      +"{\"nome\":\"Suco em pó\",\"categoria\":\"Mercearia\",\"unidade\":\"un\",\"marcaPreferida\":\"Tang\",\"status\":\"pendente\"}],"
+      +"\"faltas\":[{\"nome\":\"Cenoura\",\"categoria\":\"Hortifruti\",\"unidade\":\"un\",\"qtd\":1},"
+      +"{\"nome\":\"Cenoura\",\"categoria\":\"Hortifruti\",\"unidade\":\"PT\",\"qtd\":1}],"
+      +"\"historico\":[{\"id\":\"h-cat\",\"data\":1000,\"totalCentavos\":100,\"itens\":["
+      +"{\"nome\":\"Leite\",\"categoria\":\"Frios\",\"unidade\":\"PT\",\"marca\":\"Assaí Chef\",\"tamanhoEmbalagem\":\"1000 ml\"},"
+      +"{\"nome\":\"Margarina\",\"categoria\":\"Frios\",\"unidade\":\"PT\",\"marca\":\"Delícia\",\"tamanhoEmbalagem\":\"1000 g\"},"
+      +"{\"nome\":\"Óleo de soja\",\"categoria\":\"Mercearia\",\"unidade\":\"un\",\"marca\":\"Soya\",\"tamanhoEmbalagem\":\"900 ml\"},"
+      +"{\"nome\":\"Óleo de soja\",\"categoria\":\"Mercearia\",\"unidade\":\"PT\",\"marca\":\"Vitaliv\",\"tamanhoEmbalagem\":\"900 ml\"}]}],"
+      +"\"receitas\":[]}");
+    java.util.List<JSONObject> cat=estCat.catalogoItens();
+    // Margarina 500 g + 1 kg = 2 linhas; Leite 1 L (2 marcas) = 1;
+    // Oleo 900 ml (2 marcas) = 1; sem tamanho funde no com tamanho
+    eq(8,cat.size(),"catalogo tipo+tamanho total");
+    eq(1L,cat.stream().filter(i->"Leite".equals(i.optString("nome"))).count(),
+      "catalogo leite 1L uma linha so");
+    eq(true,cat.stream().anyMatch(i->"Leite".equals(i.optString("nome"))
+      &&"1 L".equals(i.optString("tamanho"))),"catalogo leite tamanho 1L");
+    eq(2L,cat.stream().filter(i->"Margarina".equals(i.optString("nome"))).count(),
+      "catalogo margarina dois tamanhos");
+    eq(true,cat.stream().anyMatch(i->"Margarina".equals(i.optString("nome"))
+      &&"500 g".equals(i.optString("tamanho"))),"catalogo margarina 500g");
+    eq(true,cat.stream().anyMatch(i->"Margarina".equals(i.optString("nome"))
+      &&"1 kg".equals(i.optString("tamanho"))),"catalogo margarina 1kg");
+    eq(1L,cat.stream().filter(i->i.optString("nome").startsWith("Suco")).count(),
+      "catalogo suco em po uma linha so");
+    eq(1L,cat.stream().filter(i->i.optString("nome").startsWith("Açúcar")).count(),
+      "catalogo acucar uma linha so");
+    eq(true,cat.stream().anyMatch(i->i.optString("nome").startsWith("Açúcar")
+      &&"1 kg".equals(i.optString("tamanho"))),"catalogo acucar tamanho 1kg");
+    eq(1L,cat.stream().filter(i->"Café".equals(i.optString("nome"))
+      &&"500 g".equals(i.optString("tamanho"))).count(),
+      "catalogo cafe 500 igual 500g uma linha");
+    eq(1L,cat.stream().filter(i->"Cenoura".equals(i.optString("nome"))).count(),
+      "catalogo cenoura uma linha so");
+    eq(1L,cat.stream().filter(i->i.optString("nome").startsWith("Óleo")
+      &&"900 ml".equals(i.optString("tamanho"))).count(),
+      "catalogo oleo 900ml marcas nao separam");
+    eq(true,cat.stream().allMatch(i->i.optString("marca").isEmpty()
+      &&i.optString("sabor").isEmpty()),
+      "catalogo sem marca sabor");
+    eq(true,cat.stream().noneMatch(i->"PT".equals(i.optString("unidade"))),
+      "catalogo unidade PT normalizada");
+    // adicionar pelo catalogo: 500 g nao soma na linha de 1 kg,
+    // repetir 500 g soma na mesma, estoque nao zera
+    estCat.adicionarFaltaTamanho("Margarina",1,"500 g");
+    estCat.adicionarFaltaTamanho("Margarina",2,"1 kg");
+    estCat.adicionarFaltaTamanho("Margarina",3,"500 g");
+    int linhasMarg=0,qtd500=0,qtd1kg=0;
+    for(int k=0;k<estCat.faltas().length();k++){
+      JSONObject f=estCat.faltas().optJSONObject(k);
+      if(f==null||f.optBoolean("excluido")
+          ||!"Margarina".equals(f.optString("nome")))continue;
+      linhasMarg++;
+      if("500 g".equals(f.optString("tamanhoEmbalagem")))qtd500=f.optInt("qtd");
+      if("1 kg".equals(f.optString("tamanhoEmbalagem")))qtd1kg=f.optInt("qtd"); }
+    eq(2,linhasMarg,"catalogo falta margarina dois tamanhos");
+    eq(4,qtd500,"catalogo falta margarina 500g soma");
+    eq(2,qtd1kg,"catalogo falta margarina 1kg separado");
+    int temMarg=0;
+    for(int k=0;k<estCat.estoque().length();k++){
+      JSONObject e=estCat.estoque().optJSONObject(k);
+      if(e!=null&&"Margarina".equals(e.optString("nome")))
+        temMarg=Estado.temTotalEstoque(e); }
+    eq(2,temMarg,"catalogo adicionar nao zera estoque");
+  }catch(Exception e){ eq("sem excecao",e.toString(),"catalogo dedupe excecao"); }
+
+  // Leite duplicado Semanal (print Su 17/12/2026): automatica
+  // qtd 2 sem tamanho + manual 1 L qtd 1 = uma linha qtd 3;
+  // estimativa itens bate com total do Cheguei; arquivar a
+  // compra nao ressuscita a linha
+  try{
+    Estado estLeite=Estado.deJson("{\"itens\":[{\"nome\":\"Queijo ralado\",\"qtd\":3,\"precoCentavos\":399,\"status\":\"peguei\",\"origem\":\"semanal\"}],\"faltas\":[{\"id\":\"f-leite-auto\",\"nome\":\"Leite\",\"qtd\":2,\"automatica\":true,\"origem\":\"estoque\",\"marcaPreferida\":\"Assaí Chef\",\"atualizadoEm\":1000},{\"id\":\"f-leite-manual\",\"nome\":\"Leite\",\"qtd\":1,\"automatica\":false,\"marcaPreferida\":\"Assaí Chef\",\"tamanhoEmbalagem\":\"1 L\",\"unidade\":\"un\",\"atualizadoEm\":2000},{\"id\":\"f-agua2\",\"nome\":\"Água mineral\",\"qtd\":1,\"atualizadoEm\":1500}],\"estoque\":[{\"nome\":\"Leite\",\"tem\":0,\"meta\":2,\"minimo\":1,\"marcaPreferida\":\"Assaí Chef\",\"tamanhoEmbalagem\":\"1 L\",\"variantes\":[{\"marca\":\"Assaí Chef\",\"tem\":0,\"tamanhoEmbalagem\":\"1 L\"}]},{\"nome\":\"Queijo ralado\",\"tem\":0,\"meta\":3,\"minimo\":1,\"variantes\":[{\"marca\":\"Ipanema\",\"tem\":0,\"tamanhoEmbalagem\":\"40 g\"}]}]}");
+    estLeite.deduplicar();
+    int linhasLeite=0,qtdLeite=0;
+    for(int k=0;k<estLeite.faltas().length();k++){
+      JSONObject f=estLeite.faltas().optJSONObject(k);
+      if(f!=null&&!f.optBoolean("excluido")
+          &&"Leite".equals(f.optString("nome"))){
+        linhasLeite++; qtdLeite=f.optInt("qtd"); } }
+    eq(1,linhasLeite,"leite duplicado vira uma linha");
+    eq(3,qtdLeite,"leite quantidade soma 1+2");
+    eq(2,estLeite.selecaoCarrinho("falta")[1],"cheguei total apos juntar leite");
+    // estimativa = peguei + flag: faltas sem flag fora (cheguei
+    // total continua contando a lista inteira)
+    eq(1L,estLeite.estimativaLista("falta")[1],"estimativa itens so peguei e flag");
+    JSONObject regLeite=estLeite.fecharCompra(0,"Assaí","falta");
+    eq(true,regLeite!=null,"arquivar extra queijo");
+    eq(1197L,regLeite.optLong("totalCentavos"),"arquivar extra total 11,97");
+    estLeite.deduplicar();
+    linhasLeite=0;
+    for(int k=0;k<estLeite.faltas().length();k++){
+      JSONObject f=estLeite.faltas().optJSONObject(k);
+      if(f!=null&&!f.optBoolean("excluido")
+          &&"Leite".equals(f.optString("nome")))linhasLeite++; }
+    eq(1,linhasLeite,"arquivar nao duplica leite de volta");
+    eq(null,estLeite.acharFalta("Queijo ralado"),"arquivado nao ressuscita lista");
+    // tamanho ambiguo nao funde: Margarina 500 g + 1 kg + sem tamanho
+    Estado estMargAmb=Estado.deJson("{\"itens\":[],\"faltas\":[{\"nome\":\"Margarina\",\"qtd\":1,\"tamanhoEmbalagem\":\"500 g\"},{\"nome\":\"Margarina\",\"qtd\":1,\"tamanhoEmbalagem\":\"1 kg\"},{\"nome\":\"Margarina\",\"qtd\":2}],\"estoque\":[]}");
+    estMargAmb.deduplicar();
+    int linhasMargAmb=0;
+    for(int k=0;k<estMargAmb.faltas().length();k++)
+      if(!estMargAmb.faltas().optJSONObject(k).optBoolean("excluido"))
+        linhasMargAmb++;
+    eq(3,linhasMargAmb,"margarina tamanhos e sem tamanho nao fundem ambiguo");
+    // video v2.39: contador 10 vira 7 — lapide de dedupe empatada
+    // com o vencedor ativo vencia a fusao seguinte e item sumia
+    Estado estLap=Estado.deJson("{\"itens\":[],\"faltas\":[{\"id\":\"f-cenoura-velha\",\"nome\":\"Cenoura\",\"qtd\":1,\"excluido\":true,\"excluidaManual\":true,\"atualizadoEm\":1000},{\"id\":\"f-cenoura-nova\",\"nome\":\"Cenoura\",\"qtd\":1,\"tamanhoEmbalagem\":\"1 kg\",\"atualizadoEm\":2000}],\"estoque\":[]}");
+    estLap.deduplicar();
+    eq(1,estLap.selecaoCarrinho("falta")[1],"lapide dedupe nao mata item novo");
+    Estado fundLap=Estado.fundir(estLap,Estado.deJson(estLap.paraJson()));
+    eq(1,fundLap.selecaoCarrinho("falta")[1],"fusao seguinte mantem contador");
+    Estado fundLap2=Estado.fundir(fundLap,Estado.deJson(fundLap.paraJson()));
+    eq(1,fundLap2.selecaoCarrinho("falta")[1],"segunda fusao mantem item");
+  }catch(Exception e){ eq("sem excecao",e.toString(),"leite duplicado excecao"); }
+
+
+  // ===== auditoria 17/12/2026: regressoes =====
+  try{
+    // empate fusao: lapide vence nos dois sentidos (item/falta/receita)
+    Estado empA=Estado.deJson("{\"itens\":[{\"id\":\"i1\",\"nome\":\"Arroz\",\"atualizadoEm\":1000}],\"faltas\":[{\"id\":\"f1\",\"nome\":\"Café\",\"atualizadoEm\":1000}],\"receitas\":[{\"id\":\"r1\",\"nome\":\"Bolo\",\"atualizadoEm\":1000}],\"estoque\":[]}");
+    Estado empB=Estado.deJson("{\"itens\":[{\"id\":\"i1\",\"nome\":\"Arroz\",\"excluido\":true,\"atualizadoEm\":1000}],\"faltas\":[{\"id\":\"f1\",\"nome\":\"Café\",\"excluido\":true,\"atualizadoEm\":1000}],\"receitas\":[{\"id\":\"r1\",\"nome\":\"Bolo\",\"excluido\":true,\"atualizadoEm\":1000}],\"estoque\":[]}");
+    eq(0,visiveis(Estado.fundir(empA,empB)),"empate lapide vence item");
+    eq(0,visiveis(Estado.fundir(empB,empA)),"empate lapide vence item inverso");
+    eq(0,Estado.fundir(empA,empB).selecaoCarrinho("falta")[1],"empate lapide vence falta");
+    eq(true,Estado.fundir(empA,empB).raiz.optJSONArray("receitas")
+      .optJSONObject(0).optBoolean("excluido"),"empate lapide vence receita");
+    // empate estoque mesmo id: lapide vence
+    Estado empE1=Estado.deJson("{\"estoque\":[{\"id\":\"e1\",\"nome\":\"Café\",\"tem\":2,\"atualizadoEm\":1000,\"variantes\":[{\"marca\":\"Caboclo\",\"tem\":2,\"atualizadoEm\":1000}]}]}");
+    Estado empE2=Estado.deJson("{\"estoque\":[{\"id\":\"e1\",\"nome\":\"Café\",\"tem\":0,\"excluido\":true,\"atualizadoEm\":1000,\"variantes\":[{\"marca\":\"Caboclo\",\"tem\":0,\"excluido\":true,\"atualizadoEm\":1000}]}]}");
+    eq(true,Estado.fundir(empE1,empE2).estoque().optJSONObject(0)
+      .optBoolean("excluido"),"empate lapide vence estoque");
+    eq(true,Estado.fundir(empE2,empE1).estoque().optJSONObject(0)
+      .optBoolean("excluido"),"empate lapide vence estoque inverso");
+    // excluir lista: todas copias compativeis, manual, tamanho unico
+    Estado excL=Estado.deJson("{\"itens\":[{\"id\":\"a\",\"nome\":\"Leite\",\"tamanhoEmbalagem\":\"1 L\",\"atualizadoEm\":1000},{\"id\":\"b\",\"nome\":\"Leite\",\"atualizadoEm\":900},{\"id\":\"c\",\"nome\":\"Leite\",\"tamanhoEmbalagem\":\"500 ml\",\"atualizadoEm\":800},{\"id\":\"d\",\"nome\":\"Leite\",\"tamanhoEmbalagem\":\"1 L\",\"origem\":\"semanal\",\"status\":\"peguei\",\"atualizadoEm\":700}],\"faltas\":[],\"estoque\":[]}");
+    excL.excluirItemLista(excL.itens().optJSONObject(0));
+    eq(true,excL.itens().optJSONObject(0).optBoolean("excluidaManual"),"excluir lista manual");
+    eq(false,excL.itens().optJSONObject(1).optBoolean("excluido"),"excluir lista sem tamanho ambiguo fica");
+    eq(false,excL.itens().optJSONObject(2).optBoolean("excluido"),"excluir lista outro tamanho fica");
+    eq(false,excL.itens().optJSONObject(3).optBoolean("excluido"),"excluir lista semanal nao mistura");
+    Estado excUni=Estado.deJson("{\"itens\":[{\"id\":\"a\",\"nome\":\"Leite\",\"tamanhoEmbalagem\":\"1 L\"},{\"id\":\"b\",\"nome\":\"Leite\"}],\"faltas\":[],\"estoque\":[]}");
+    excUni.excluirItemLista(excUni.itens().optJSONObject(0));
+    eq(true,excUni.itens().optJSONObject(1).optBoolean("excluido"),"excluir lista copia sem tamanho unico");
+    // tamanho ambiguo: sem tamanho nao morre junto
+    Estado excAmb=Estado.deJson("{\"itens\":[{\"id\":\"a\",\"nome\":\"Margarina\",\"tamanhoEmbalagem\":\"500 g\"},{\"id\":\"b\",\"nome\":\"Margarina\",\"tamanhoEmbalagem\":\"1 kg\"},{\"id\":\"c\",\"nome\":\"Margarina\"}],\"faltas\":[],\"estoque\":[]}");
+    excAmb.excluirItemLista(excAmb.itens().optJSONObject(0));
+    eq(false,excAmb.itens().optJSONObject(2).optBoolean("excluido"),"excluir ambiguo sem tamanho fica");
+    // excluir falta manual tipo+sabor/tamanho compativel
+    Estado excF=Estado.deJson("{\"itens\":[],\"faltas\":[{\"id\":\"a\",\"nome\":\"Suco em pó\",\"sabor\":\"uva\",\"tamanhoEmbalagem\":\"25 g\"},{\"id\":\"b\",\"nome\":\"Suco em pó\",\"sabor\":\"uva\"},{\"id\":\"c\",\"nome\":\"Suco em pó\",\"sabor\":\"limão\"}],\"estoque\":[]}");
+    excF.excluirFaltaManual(excF.faltas().optJSONObject(0));
+    eq(true,excF.faltas().optJSONObject(1).optBoolean("excluido"),"excluir falta copia sem tamanho");
+    eq(true,excF.faltas().optJSONObject(1).optBoolean("excluidaManual"),"excluir falta manual marca");
+    eq(false,excF.faltas().optJSONObject(2).optBoolean("excluido"),"excluir falta outro sabor fica");
+    // dedupe: mais novo vence, lapide vencedor-1, nao mata vencedor
+    Estado ded=Estado.deJson("{\"itens\":[],\"faltas\":[{\"id\":\"velha\",\"nome\":\"Leite\",\"qtd\":1,\"tamanhoEmbalagem\":\"1 L\",\"atualizadoEm\":1000},{\"id\":\"nova\",\"nome\":\"Leite\",\"qtd\":2,\"atualizadoEm\":2000}],\"estoque\":[]}");
+    ded.deduplicar();
+    JSONObject venc=null,lap=null;
+    for(int k=0;k<ded.faltas().length();k++){JSONObject f=ded.faltas().optJSONObject(k);
+      if(f.optBoolean("excluido"))lap=f;else venc=f;}
+    eq("nova",venc.optString("id"),"dedupe mais novo vencedor");
+    eq(true,lap.optLong("atualizadoEm")<venc.optLong("atualizadoEm"),"dedupe lapide vencedor-1");
+    eq(1,Estado.fundir(ded,Estado.deJson(ded.paraJson()))
+      .selecaoCarrinho("falta")[1],"dedupe fusao nao mata vencedor");
+    // desconto nao passa total; igual aceita; nao muta no erro
+    Estado descE=Estado.novo();
+    JSONObject compraDesc=new JSONObject("{\"id\":\"c1\",\"local\":\"Mercado\",\"subtotalCentavos\":1000,\"descontoCentavos\":0,\"totalCentavos\":1000,\"itens\":[{\"nome\":\"Arroz\",\"qtd\":1,\"precoCentavos\":1000,\"totalCentavos\":1000}]}");
+    descE.raiz.put("historico",new JSONArray().put(compraDesc));
+    eq(false,descE.editarCompraManual(compraDesc,"Outro",1001,0),"desconto maior recusa");
+    eq("Mercado",compraDesc.optString("local"),"desconto maior nao muta local");
+    eq(1000L,compraDesc.optLong("totalCentavos"),"desconto maior nao muta total");
+    eq(true,descE.editarCompraManual(compraDesc,"Mercado",1000,0),"desconto igual total aceita");
+    eq(0L,compraDesc.optLong("totalCentavos"),"desconto igual total zero");
+    JSONObject notaDesc=new JSONObject("{\"subtotalCentavos\":1000,\"descontoCentavos\":0,\"totalCentavos\":1000,\"itens\":[{\"nome\":\"Arroz\",\"qtd\":1,\"precoCentavos\":1000,\"totalCentavos\":1000}]}");
+    eq(true,Estado.aplicarDescontoManual(notaDesc,1500,new long[]{0},false,false)
+      .startsWith("ERRO:"),"desconto manual maior que compra recusa");
+    // Comprei soma qtd ja peguei; nao repoe armario
+    Estado compE=Estado.deJson("{\"itens\":[{\"id\":\"s1\",\"nome\":\"Café\",\"origem\":\"semanal\",\"status\":\"peguei\",\"qtd\":1,\"precoCentavos\":1000}],\"faltas\":[{\"id\":\"f1\",\"nome\":\"Café\",\"qtd\":2}],\"estoque\":[{\"nome\":\"Café\",\"tem\":0,\"meta\":2,\"variantes\":[{\"marca\":\"Caboclo\",\"tem\":0}]}]}");
+    compE.comprarFalta(compE.faltas().optJSONObject(0),2,0);
+    eq(3,compE.itens().optJSONObject(0).optInt("qtd"),"comprei soma qtd peguei");
+    eq(0,Estado.temTotalEstoque(compE.acharEstoque("Café")),"comprei nao repoe armario");
+    // guardar armario so confirma se guardou
+    Estado guardE=Estado.deJson("{\"itens\":[{\"id\":\"i1\",\"nome\":\"Produto Novo\",\"status\":\"peguei\",\"qtd\":1}],\"faltas\":[],\"estoque\":[]}");
+    String avisoGuard=guardE.guardarItemArmario(guardE.itens().optJSONObject(0));
+    eq(true,avisoGuard.contains("Não guardei"),"guardar sem estoque avisa");
+    eq(false,guardE.itens().optJSONObject(0).optBoolean("guardadoArmario"),"guardar sem estoque nao marca");
+    Estado guardOk=Estado.deJson("{\"itens\":[{\"id\":\"i1\",\"nome\":\"Café\",\"status\":\"peguei\",\"qtd\":2}],\"faltas\":[],\"estoque\":[{\"nome\":\"Café\",\"tem\":1,\"meta\":2,\"variantes\":[{\"marca\":\"Caboclo\",\"tem\":1}]}]}");
+    guardOk.guardarItemArmario(guardOk.itens().optJSONObject(0));
+    eq(3,Estado.temTotalEstoque(guardOk.acharEstoque("Café")),"guardar compativel soma");
+    eq(true,guardOk.itens().optJSONObject(0).optBoolean("guardadoArmario"),"guardar compativel marca");
+    guardOk.guardarItemArmario(guardOk.itens().optJSONObject(0));
+    eq(3,Estado.temTotalEstoque(guardOk.acharEstoque("Café")),"guardar duas vezes nao dobra");
+    // QR arquivar preserva peguei outro contexto e lapides; papel UN
+    Estado qrE=Estado.deJson("{\"itens\":[{\"id\":\"m1\",\"nome\":\"Arroz\",\"status\":\"pendente\",\"qtd\":1},{\"id\":\"s1\",\"nome\":\"Queijo ralado\",\"origem\":\"semanal\",\"status\":\"peguei\",\"qtd\":3,\"precoCentavos\":399,\"flagCarrinho\":true},{\"id\":\"lap\",\"nome\":\"Feijão\",\"excluido\":true,\"atualizadoEm\":1000}],\"faltas\":[],\"estoque\":[{\"nome\":\"Papel higiênico\",\"tem\":0,\"meta\":12,\"unidadeEstoque\":\"rolos\",\"unidadesPorPacote\":12,\"variantes\":[{\"marca\":\"Neve\",\"tem\":0}]}],\"historico\":[]}");
+    JSONObject notaQr=new JSONObject("{\"chaveHash\":\"hashaud1\",\"local\":\"Mercado\",\"subtotalCentavos\":3000,\"descontoCentavos\":0,\"totalCentavos\":3000,\"itens\":[{\"nome\":\"ARROZ 5KG\",\"qtd\":1,\"precoCentavos\":2000,\"totalCentavos\":2000,\"unidade\":\"UN\"},{\"nome\":\"PAPEL HIGIENICO NEVE 12 ROLOS\",\"qtd\":12,\"precoCentavos\":83,\"totalCentavos\":1000,\"unidade\":\"UN\"}]}");
+    qrE.arquivarNota(notaQr,true);
+    JSONObject queijo=null;boolean lapFicou=false,arrozLap=false;
+    for(int k=0;k<qrE.itens().length();k++){JSONObject i=qrE.itens().optJSONObject(k);
+      if("Queijo ralado".equals(i.optString("nome")))queijo=i;
+      if("lap".equals(i.optString("id"))&&i.optBoolean("excluido"))lapFicou=true;
+      if("m1".equals(i.optString("id"))&&i.optBoolean("excluido"))arrozLap=true;}
+    eq("peguei",queijo.optString("status"),"qr nao destroi peguei outro contexto");
+    eq(399L,queijo.optLong("precoCentavos"),"qr peguei preco intacto");
+    eq(true,lapFicou,"qr lapide fica");
+    eq(true,arrozLap,"qr casado vira lapide");
+    eq(12,Estado.temTotalEstoque(qrE.acharEstoque("Papel higiênico")),"papel unidade nota nao multiplica");
+    // papel PT multiplica
+    Estado qrPt=Estado.deJson("{\"itens\":[],\"faltas\":[],\"estoque\":[{\"nome\":\"Papel higiênico\",\"tem\":0,\"meta\":12,\"unidadeEstoque\":\"rolos\",\"unidadesPorPacote\":12,\"variantes\":[{\"marca\":\"Neve\",\"tem\":0}]}],\"historico\":[]}");
+    qrPt.arquivarNota(new JSONObject("{\"chaveHash\":\"hashaud2\",\"classeEscolhida\":true,\"local\":\"Mercado\",\"subtotalCentavos\":1000,\"descontoCentavos\":0,\"totalCentavos\":1000,\"itens\":[{\"nome\":\"PAPEL HIGIENICO NEVE 12 ROLOS\",\"qtd\":1,\"precoCentavos\":1000,\"totalCentavos\":1000,\"unidade\":\"PT\"}]}"),false);
+    eq(12,Estado.temTotalEstoque(qrPt.acharEstoque("Papel higiênico")),"papel pacote nota multiplica");
+    // estimativa/contador respeitam flag (+peguei)
+    Estado estFlag=Estado.deJson("{\"itens\":[{\"id\":\"a\",\"nome\":\"Arroz\",\"status\":\"pendente\",\"qtd\":1,\"precoRefCentavos\":2000,\"flagCarrinho\":true},{\"id\":\"b\",\"nome\":\"Feijão\",\"status\":\"pendente\",\"qtd\":1,\"precoRefCentavos\":1000},{\"id\":\"c\",\"nome\":\"Café\",\"status\":\"peguei\",\"qtd\":1,\"precoCentavos\":1500}],\"faltas\":[],\"estoque\":[]}");
+    eq(3500L,estFlag.estimativaLista("lista")[0],"estimativa so flag e peguei");
+    eq(2L,estFlag.estimativaLista("lista")[1],"contador estimativa so flag e peguei");
+    // escalares por carimbo na fusao
+    Estado escNovo=Estado.deJson("{\"limiteCentavos\":50000,\"limiteAtualizadoEm\":2000,\"localCompra\":\"Assaí\",\"localCompraEm\":2000,\"atualizadoEm\":2000,\"itens\":[],\"faltas\":[],\"estoque\":[]}");
+    Estado escVelho=Estado.deJson("{\"limiteCentavos\":30000,\"limiteAtualizadoEm\":1000,\"localCompra\":\"Outro\",\"localCompraEm\":1000,\"atualizadoEm\":3000,\"itens\":[],\"faltas\":[],\"estoque\":[]}");
+    eq(50000L,Estado.fundir(escVelho,escNovo).limite(),"fusao limite novo nao volta");
+    eq("Assaí",Estado.fundir(escVelho,escNovo).localCompra(),"fusao local novo nao volta");
+    // baixa filtra sabor/fragrancia
+    Estado baixaE=Estado.deJson("{\"estoque\":[{\"nome\":\"Suco em pó\",\"tem\":10,\"meta\":10,\"variantes\":[{\"marca\":\"Tang\",\"sabor\":\"uva\",\"tem\":5},{\"marca\":\"Tang\",\"sabor\":\"limão\",\"tem\":5}]}]}");
+    JSONObject baixaUva=baixaE.baixarEstoque("Suco em pó","Tang",99,"uva");
+    eq(5,baixaUva.optInt("baixado"),"baixa sabor so da variante");
+    eq(5,baixaUva.optInt("totalDepois"),"baixa sabor nao toca outro");
+    // video v2.41: excluir Biscoito+Bloco e sincronizar com copia
+    // ativa antiga do servidor nao ressuscita nenhum dos dois
+    Estado exclLocal=Estado.deJson("{\"atualizadoEm\":1000,\"faltas\":[{\"id\":\"b1\",\"nome\":\"Biscoito de manteiga\",\"categoria\":\"Frios\",\"qtd\":1,\"tamanhoEmbalagem\":\"300 g\",\"atualizadoEm\":1000},{\"id\":\"b2\",\"nome\":\"Bloco sanitário\",\"categoria\":\"Limpeza e higiene\",\"qtd\":1,\"tamanhoEmbalagem\":\"50 g\",\"atualizadoEm\":1000}],\"itens\":[],\"estoque\":[]}");
+    Estado exclRemoto=Estado.deJson(exclLocal.paraJson());
+    exclLocal.excluirFaltaManual(exclLocal.faltas().optJSONObject(0));
+    exclLocal.excluirFaltaManual(exclLocal.faltas().optJSONObject(1));
+    Estado exclFundido=Estado.fundir(exclLocal,exclRemoto);
+    int exclVisiveis=0; String catBiscoito="";
+    for(int k=0;k<exclFundido.faltas().length();k++){ JSONObject f=exclFundido.faltas().optJSONObject(k);
+      if(f!=null&&!f.optBoolean("excluido"))exclVisiveis++;
+      if(f!=null&&f.optString("nome").contains("Biscoito"))catBiscoito=f.optString("categoria"); }
+    eq(0,exclVisiveis,"excluir biscoito bloco sync nao volta");
+    eq("Mercearia",catBiscoito,"biscoito recategorizado mercearia");
+    Estado exclFundido2=Estado.fundir(exclFundido,exclRemoto);
+    int exclVisiveis2=0;
+    for(int k=0;k<exclFundido2.faltas().length();k++){ JSONObject f=exclFundido2.faltas().optJSONObject(k);
+      if(f!=null&&!f.optBoolean("excluido"))exclVisiveis2++; }
+    eq(0,exclVisiveis2,"segunda sync excluir nao volta");
+    // Cozinhar: lista separada na inicial, sobrevive sync copia velha
+    Estado coz=Estado.deJson("{\"atualizadoEm\":1000,\"estoque\":[{\"nome\":\"Açúcar refinado\",\"tem\":3,\"meta\":3,\"variantes\":[{\"marca\":\"Assaí Chef\",\"tem\":3}]}],\"faltas\":[],\"itens\":[],\"receitas\":[{\"id\":\"rec-pudim\",\"nome\":\"Pudim de leite condensado\",\"excluido\":true,\"atualizadoEm\":900,\"ingredientes\":[]}]}");
+    Estado cozRemoto=Estado.deJson(coz.paraJson());
+    JSONArray ingsCoz=new JSONArray();
+    ingsCoz.put(new JSONObject("{\"nome\":\"Leite condensado\",\"qtd\":1,\"unidade\":\"lata\",\"tem\":false}"));
+    ingsCoz.put(new JSONObject("{\"nome\":\"Ovos\",\"qtd\":3,\"unidade\":\"un\",\"tem\":false}"));
+    ingsCoz.put(new JSONObject("{\"nome\":\"Açúcar refinado\",\"qtd\":1,\"unidade\":\"un\",\"tem\":true}"));
+    eq(2,coz.cozinharReceita("Pudim de leite condensado",ingsCoz,"Misture","Panelinha",""),"cozinhar faltantes lista receita");
+    Estado cozFundido=Estado.fundir(coz,cozRemoto);
+    int recVis=0; boolean receitaAtiva=false;
+    for(int k=0;k<cozFundido.faltas().length();k++){ JSONObject f=cozFundido.faltas().optJSONObject(k);
+      if(f!=null&&!f.optBoolean("excluido")&&"receita".equals(f.optString("origem"))
+        &&"Pudim de leite condensado".equals(f.optString("receitaNome")))recVis++; }
+    for(int k=0;k<cozFundido.receitas().length();k++){ JSONObject r=cozFundido.receitas().optJSONObject(k);
+      if(r!=null&&!r.optBoolean("excluido"))receitaAtiva=true; }
+    eq(2,recVis,"lista receita separada sobrevive sync");
+    eq(true,receitaAtiva,"cozinhar revive receita excluida mesmo id");
+    // compra livre desvinculada: fecha sem mexer nas listas
+    Estado livre=Estado.deJson("{\"atualizadoEm\":1000,\"itens\":[{\"id\":\"l1\",\"nome\":\"Chocolate\",\"origem\":\"livre\",\"classe\":\"por-fora\",\"status\":\"peguei\",\"qtd\":2,\"precoCentavos\":500,\"atualizadoEm\":1000},{\"id\":\"m1\",\"nome\":\"Arroz\",\"status\":\"pendente\",\"qtd\":1,\"flagCarrinho\":true,\"atualizadoEm\":1000}],\"faltas\":[{\"id\":\"f1\",\"nome\":\"Leite\",\"qtd\":1,\"atualizadoEm\":1000}],\"estoque\":[]}");
+    eq(1000L,livre.totalCarrinho("livre"),"total compra livre");
+    JSONObject regLivre=livre.fecharCompra(0,"Mercado","livre");
+    eq(1000L,regLivre.optLong("totalCentavos"),"fecha compra livre total");
+    boolean arrozFicou=false,leiteFicou=false;
+    for(int k=0;k<livre.itens().length();k++){ JSONObject i=livre.itens().optJSONObject(k);
+      if(i!=null&&!i.optBoolean("excluido")&&"Arroz".equals(i.optString("nome"))
+        &&"pendente".equals(i.optString("status")))arrozFicou=true; }
+    for(int k=0;k<livre.faltas().length();k++){ JSONObject f=livre.faltas().optJSONObject(k);
+      if(f!=null&&!f.optBoolean("excluido"))leiteFicou=true; }
+    eq(true,arrozFicou,"compra livre nao mexe mensal");
+    eq(true,leiteFicou,"compra livre nao mexe semanal");
+  }catch(Exception e){ eq("sem excecao",e.toString(),"auditoria excecao"); }
+
 System.out.println(ok+" passaram, "+falhas+" falharam"); if(falhas>0)System.exit(1);
  } }

@@ -3,10 +3,72 @@ import java.io.*; import java.text.Normalizer; import java.util.*; import java.u
 /** Regras puras (sem Android): dinheiro em centavos, parser de voz pt-BR. */
 public final class Logica {
   private Logica(){}
-  public static String fmt(long cent){ long a=Math.abs(cent); return (cent<0?"-":"")+"R$ "+(a/100)+","+String.format("%02d",a%100); }
-  public static long parsePrecoDigitado(String s){ if(s==null) return 0; s=s.trim().replace("R$","").replace(" ","");
-    if(s.isEmpty()) return 0; s=s.replace(".","").replace(",",".");
-    try{ return Math.round(Double.parseDouble(s)*100); }catch(Exception e){ return 0; } }
+  /** Dinheiro brasileiro: virgula decimal sempre (R$ 44,04),
+      ponto so no milhar (R$ 1.234,56) — nunca ponto decimal. */
+  public static String fmt(long cent){ long a=Math.abs(cent);
+    String inteiro=String.valueOf(a/100); StringBuilder sb=new StringBuilder();
+    for(int k=0;k<inteiro.length();k++){
+      if(k>0&&(inteiro.length()-k)%3==0)sb.append('.');
+      sb.append(inteiro.charAt(k)); }
+    return (cent<0?"-":"")+"R$ "+sb+","+String.format("%02d",a%100); }
+  /** Mascara de centavos ao digitar (Su: digitou 1500 e foi
+      direto sem virgula): so digitos contam, ultimos dois sao
+      centavos — 1500 -> "15,00", 150000 -> "1.500,00". */
+  public static String mascaraCentavos(String texto){
+    String d=soDigitos(texto==null?"":texto)
+      .replaceFirst("^0+(?!$)","");
+    if(d.isEmpty())return "";
+    long cent; try{ cent=Long.parseLong(d); }
+    catch(Exception e){ return ""; }
+    return fmt(cent).replace("R$ ",""); }
+  /** Dinheiro digitado em centavos, sem double: o teclado decimal da
+      Su nao tem virgula, entao ponto E virgula valem como decimal
+      ("1.60" = "1,60" = 160). Milhar continua: "1.234,56" e
+      "1,234.56" = 123456; "1.234" = 123400. */
+  public static long parsePrecoDigitado(String s){
+    if(s==null)return 0;
+    s=s.trim().replace("R$","").replace(" ","").replace("\u00A0","");
+    if(s.isEmpty())return 0;
+    boolean negativo=s.startsWith("-");
+    if(negativo||s.startsWith("+"))s=s.substring(1);
+    if(s.isEmpty()||!s.matches("[0-9.,]+"))return 0;
+    int virgula=s.lastIndexOf(','),ponto=s.lastIndexOf('.');
+    String inteiro,decimal="";
+    if(virgula>=0&&ponto>=0){
+      int corte=Math.max(virgula,ponto);
+      inteiro=s.substring(0,corte).replace(".","").replace(",","");
+      decimal=s.substring(corte+1);
+    }else if(virgula>=0||ponto>=0){
+      int corte=Math.max(virgula,ponto);
+      String antes=s.substring(0,corte),depois=s.substring(corte+1);
+      boolean milhar=depois.length()==3&&antes.length()>=1
+        &&antes.length()<=3&&!antes.equals("0")
+        &&(s.indexOf(s.charAt(corte))==corte||depois.matches("[0-9]{3}"));
+      // repetido com grupos de 3 = milhar; um so com 1-2 casas = decimal
+      if(s.indexOf(s.charAt(corte))<corte){
+        String[] grupos=s.split(virgula>=0?",":"\\.");
+        milhar=true;
+        for(int i=1;i<grupos.length;i++)
+          if(grupos[i].length()!=3)milhar=false;
+        if(milhar){ inteiro=s.replace(".","").replace(",",""); }
+        else { inteiro=antes.replace(".","").replace(",",""); decimal=depois; }
+      }else if(milhar&&depois.length()==3){
+        inteiro=antes+depois;
+      }else{
+        inteiro=antes; decimal=depois;
+      }
+    }else inteiro=s;
+    if(inteiro.isEmpty())inteiro="0";
+    if(!inteiro.matches("[0-9]+")||!decimal.matches("[0-9]*"))return 0;
+    try{
+      long centavos=Math.multiplyExact(Long.parseLong(inteiro),100L);
+      if(!decimal.isEmpty()){
+        String d=(decimal+"00").substring(0,2);
+        centavos+=Long.parseLong(d);
+        if(decimal.length()>2&&decimal.charAt(2)>='5')centavos++;
+      }
+      return negativo?-centavos:centavos;
+    }catch(Exception e){ return 0; } }
   /** Adicionar escrevendo junto, ideia do concorrente vista por
       dentro: "2 leite 4,50" = qtd 2, nome leite, preco 450.
       Seguro: preco so com centavos (4,50/4.50/R$ 4,50) no fim,
@@ -25,8 +87,110 @@ public final class Logica {
     if(m.group(1)!=null)qtd=Math.max(1,Integer.parseInt(m.group(1)));
     long preco=m.group(3)==null?0:parsePrecoDigitado(m.group(3));
     return new String[]{nome,String.valueOf(qtd),String.valueOf(preco)}; }
+  /** Ingrediente de receita online -> {nome p/ estoque, qtd, unidade,
+      rotulo original}. "1 lata de leite condensado" -> Leite
+      condensado, 1, lata. Sem quantidade clara: 1 un, sem inventar. */
+  public static String[] ingredienteReceita(String texto){
+    String t=texto==null?"":texto.trim().replaceAll("\\s+"," ");
+    if(t.isEmpty())return new String[]{"","1","un",""};
+    java.util.regex.Matcher m=java.util.regex.Pattern.compile(
+      "^(\\d+(?:[.,]\\d+)?(?:\\s*/\\s*\\d+)?)\\s*"
+      +"(litros?|latas?|caixas?|pacotes?|x[ií]caras?|copos?|vidros?|potes?|garrafas?|sacos?|envelopes?|colheres?(?:\\s+de\\s+(?:sopa|ch[aá]))?|unidades?|dentes?|fatias?|kg|ml|g|l)?(?=\\s|\\(|$)\\s*(?:\\([^)]*\\)\\s*)?(?:de\\s+)?(.+)$",
+      java.util.regex.Pattern.CASE_INSENSITIVE).matcher(t);
+    if(!m.matches())return new String[]{nomePadrao(t),"1","un",t};
+    double q=1; try{ String qs=m.group(1).replace(",",".");
+      if(qs.contains("/")){ String[] f=qs.split("/");
+        q=Double.parseDouble(f[0].trim())/Double.parseDouble(f[1].trim()); }
+      else q=Double.parseDouble(qs); }catch(Exception e){}
+    String un=m.group(2)==null?"un":semAcento(m.group(2).toLowerCase());
+    if(un.startsWith("xicara"))un="xícara";
+    else if(un.startsWith("colher"))un="colher";
+    else if(un.startsWith("litro"))un="l";
+    else if(un.endsWith("s")&&un.length()>2)un=un.substring(0,un.length()-1);
+    String nome=m.group(3).trim()
+      .replaceAll("(?i)\\s*,?\\s+ou\\s+.*$","")
+      .replaceAll("(?i)\\s*\\([^)]*\\)\\s*$","").trim();
+    int qtd=(int)Math.max(1,Math.round(q));
+    return new String[]{nomePadrao(nome),String.valueOf(qtd),un,t}; }
+  /** Receita de foto/print (OCR no aparelho): separa titulo,
+      ingredientes e modo de preparo do texto lido. Ela confere e
+      edita antes de salvar — OCR sugere, nunca inventa o que nao
+      leu. Retorna {nome, ingredientes um por linha, preparo}. */
+  public static String[] receitaDeTextoOcr(String texto){
+    String nome=""; java.util.List<String> ings=new java.util.ArrayList<>();
+    StringBuilder preparo=new StringBuilder(); int secao=0;
+    if(texto!=null)for(String bruta:texto.split("\\r?\\n")){
+      String linha=bruta.trim().replaceAll("\\s+"," ")
+        .replaceAll("^[•·\\-–—*]+\\s*","");
+      if(linha.isEmpty())continue;
+      String sem=semAcento(linha).toLowerCase(java.util.Locale.ROOT)
+        .replaceAll("[:.]$","");
+      if(sem.equals("ingredientes")||sem.startsWith("ingredientes ")){
+        secao=1; continue; }
+      if(sem.equals("modo de preparo")||sem.equals("preparo")
+          ||sem.equals("como fazer")
+          ||sem.startsWith("modo de preparo ")){
+        secao=2; continue; }
+      if(secao==1){ ings.add(linha); continue; }
+      if(secao==2){ if(preparo.length()>0)preparo.append("\n");
+        preparo.append(linha); continue; }
+      if(nome.isEmpty()&&linha.length()>=3
+          &&!linha.matches("^\\d.*")){ nome=linha; continue; }
+      // sem cabecalho: linha com quantidade/unidade e ingrediente;
+      // frase longa e preparo
+      if(linha.matches("^\\d.*")||linha.length()<=45)ings.add(linha);
+      else { if(preparo.length()>0)preparo.append("\n");
+        preparo.append(linha); } }
+    return new String[]{nomePadrao(nome),
+      String.join("\n",ings),preparo.toString()}; }
+  /** Busca receita igual Google (Su 17/12/2026): "bolo de fuba
+      Panelinha" -> {prato, dominio, nome do site}. Sem site
+      conhecido, dominio vazio e prato inteiro. */
+  public static String[] siteReceita(String busca){
+    String t=busca==null?"":busca.trim().replaceAll("\\s+"," ");
+    String[][] sites={
+      {"panelinha","panelinha.com.br","Panelinha"},
+      {"tudo gostoso","tudogostoso.com.br","TudoGostoso"},
+      {"tudogostoso","tudogostoso.com.br","TudoGostoso"},
+      {"mais gostoso","maisgostoso.com.br","Mais Gostoso"},
+      {"maisgostoso","maisgostoso.com.br","Mais Gostoso"},
+      {"receiteria","receiteria.com.br","Receiteria"},
+      {"cybercook","cybercook.com.br","CyberCook"},
+      {"guia da cozinha","guiadacozinha.com.br","Guia da Cozinha"},
+      {"receitas nestle","receitasnestle.com.br","Receitas Nestlé"},
+      {"nestle","receitasnestle.com.br","Receitas Nestlé"},
+      {"gshow","receitas.globo.com","Receitas Globo"},
+      {"receitas globo","receitas.globo.com","Receitas Globo"}};
+    String sem=semAcento(t);
+    for(String[] site:sites){
+      int pos=sem.lastIndexOf(site[0]);
+      if(pos>0&&(pos+site[0].length()==sem.length()
+          ||sem.charAt(pos+site[0].length())==' ')){
+        String prato=t.substring(0,pos).trim()
+          .replaceAll("(?i)\\s+(do|da|de|no|na)$","").trim();
+        if(!prato.isEmpty())return new String[]{prato,site[1],site[2]}; }
+      if(pos==0&&sem.length()>site[0].length()){
+        String prato=t.substring(site[0].length()).trim();
+        if(!prato.isEmpty())return new String[]{prato,site[1],site[2]}; } }
+    return new String[]{t,"",""}; }
+  /** Site pedido e exigencia: link so vale se o host for o dominio
+      pedido ou subdominio dele (Panelinha nao vira TudoGostoso). */
+  public static boolean linkDoDominio(String url,String dominio){
+    if(dominio==null||dominio.isEmpty())return true;
+    try{ String host=new java.net.URI(url==null?"":url).getHost();
+      if(host==null)return false;
+      host=host.toLowerCase(java.util.Locale.ROOT);
+      String d=dominio.toLowerCase(java.util.Locale.ROOT);
+      return host.equals(d)||host.endsWith("."+d);
+    }catch(Exception e){ return false; } }
   public static long subtotal(int qtd,long precoUnit,Long total,boolean porPeso,int pesoGramas,long precoKg){
-    if(porPeso) return Math.round(precoKg*(pesoGramas/1000.0));
+    if(porPeso){
+      // item da nota: precoCentavos E o preco/kg e totalCentavos e o
+      // cheio da linha (cenoura 0,390kg: cheio 2,53). Sem precoKg
+      // separado, o subtotal zerava e o valor sumia da tela (Su).
+      if(total!=null&&total>0) return total;
+      long kg=precoKg>0?precoKg:precoUnit;
+      return Math.round(kg*(pesoGramas/1000.0)); }
     if(total!=null) return total; return qtd*precoUnit; }
   /** Codigo de barras do produto (EAN-8/UPC/EAN-13) com digito
       verificador: so aceita codigo de verdade, nunca inventa produto. */
@@ -93,8 +257,47 @@ public final class Logica {
       if(pessoas>1)b.append("\nDividido por ").append(pessoas)
         .append(" pessoas: ").append(fmt(divisaoPorPessoa(totalCentavos,pessoas)))
         .append(" pra cada um"); }
-    b.append("\n\n— Anota Aí, Muse");
+    b.append("\n\n— Anota Aí");
     return b.toString(); }
+
+  // ---- ideias do Mapew no desenho da Su (17/12/2026): carrinho
+  // gigante, lista completa, esperado x diferenca, estimativa.
+  // Sem copiar marca/visual escuro/desconto errado deles. ----
+  public static boolean listaCompleta(int pegos,int total){
+    return total>0&&pegos>=total; }
+  public static String textoListaCompleta(int pegos,int total){
+    return "✅ Lista completa — "+pegos+" de "+total
+      +" no carrinho, nada esquecido"; }
+  public static long diferencaCupom(long esperadoCentavos,
+      long totalNotaCentavos){ return totalNotaCentavos-esperadoCentavos; }
+  public static String textoDiferencaCupom(long esperadoCentavos,
+      long totalNotaCentavos){
+    long d=diferencaCupom(esperadoCentavos,totalNotaCentavos);
+    if(d==0)return "bateu certinho";
+    return (d>0?"+":"−")+fmt(Math.abs(d)); }
+  /** Cupom conferido: bateu quando nenhum item pagou mais que a
+      gondola ditada (desconto a favor nao e divergencia). */
+  public static boolean cupomBateu(long esperadoCentavos,long pagouAMais){
+    return esperadoCentavos>0&&pagouAMais<=0; }
+  public static String textoEstimativa(long estimativaCentavos,int itens,
+      int semPreco){ return textoEstimativa(estimativaCentavos,itens,
+      semPreco,0); }
+  /** Estimativa sempre com virgula (fmt brasileiro) e contador
+      incluindo os ocultos na categoria recolhida, rotulados —
+      resumo, estimativa e Cheguei contam o mesmo total
+      (video Su v2.39: 10 vira 7 com categoria oculta). */
+  public static String textoEstimativa(long estimativaCentavos,int itens,
+      int semPreco,int ocultos){
+    String t="ESTIMATIVA  ~"+fmt(estimativaCentavos)+"  ·  "
+      +itens+(itens==1?" item":" itens");
+    if(ocultos>0)t+="  ·  "+ocultos
+      +(ocultos==1?" oculto na categoria":" ocultos nas categorias");
+    if(semPreco>0)t+="  ·  "+semPreco+" sem preço ainda";
+    return t; }
+  public static String textoFaltamLimite(long limite,long carrinho){
+    long faltam=faltamLimite(limite,carrinho);
+    return faltam>=0?"Faltam "+fmt(faltam)+" pro limite de "+fmt(limite)
+      :"⚠ Passou "+fmt(-faltam)+" do limite de "+fmt(limite); }
 
   // ---- permissões: nunca assediar na abertura (reclamação da Su, v1.4) ----
   /** Caixinha de permissão na abertura do app: NUNCA, em nenhuma tela.
@@ -251,6 +454,23 @@ public final class Logica {
     if(temParcial) return "processar_parcial";
     if(erro==1||erro==2) return "sem_internet";
     return "nao_entendi"; }
+  /** Rearme do reconhecedor sem barulho em sequencia (Su 17/12/2026:
+      "ele fica fazendo um barulho"). Silencio/erro nao pode virar loop
+      infinito apitando: push-to-talk tolera algumas pausas enquanto ela
+      segura/trava; maos livres tolera menos e desliga sozinho. Fala de
+      verdade zera a contagem no app. */
+  public static boolean deveRearmarVoz(boolean maosLivres,
+      int falhasSeguidas){
+    int limite=maosLivres?4:6;
+    return falhasSeguidas>0&&falhasSeguidas<limite; }
+  /** Espera crescente entre tentativas: nada de rearmar a cada 200ms
+      fazendo barulho; quanto mais silencio/erro, mais devagar. */
+  public static long atrasoRearmeVoz(boolean maosLivres,
+      int falhasSeguidas){
+    if(falhasSeguidas<=1)return maosLivres?900:450;
+    if(falhasSeguidas==2)return maosLivres?1800:800;
+    if(falhasSeguidas==3)return maosLivres?3200:1400;
+    return maosLivres?5000:2200; }
   /** Junta os trechos ouvidos enquanto ela segura (o Android corta em
       pausas): um comando so, sem repetir trecho igual ao anterior. */
   public static String juntarTrechos(String acumulado,String trecho){
@@ -272,7 +492,8 @@ public final class Logica {
     public long precoUnit=0; public Long total=null; public boolean porPeso=false;
     public int pesoGramas=0; public long precoKg=0; public boolean infiltrado=false;
     public int meta=-1; // estoque: "tenho 3 creme de leite, meta 6"
-    public String destino=""; public boolean compraExplicita=false; public String sabor=""; public String fragrancia="";
+    public String destino=""; public boolean compraExplicita=false; public boolean qtdInformada=false; public String sabor=""; public String fragrancia="";
+    public boolean acabouExplicito=false; // "acabou/estamos sem" zera estoque; "falta" so anota
     public long subtotal(){ return Logica.subtotal(qtd,precoUnit,total,porPeso,pesoGramas,precoKg); }
     public String resumo(){ if("FALTANTE".equals(tipo)) return nome+" → próxima lista";
       if("FALTA_CASA".equals(tipo)) return nome+" → falta em casa 🏠";
@@ -420,15 +641,16 @@ public final class Logica {
       aplicarMarca(c,mmin.group(1)); c.qtd=Integer.parseInt(mmin.group(2)); return c; }
     // "tenho oito molho" -> numero por extenso vira digito
     Matcher mext=Pattern.compile("^(tenho|temos|sobrou|sobraram)\\s+(um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze)\\s+(.+)$").matcher(s);
-    if(mext.matches()){ c.tipo="ESTOQUE";
+    if(mext.matches()){ c.tipo="ESTOQUE"; c.qtdInformada=true;
       c.qtd=numeroPalavra(mext.group(2)); c.meta=metaVoz;
-      aplicarMarca(c,mext.group(3)); return c; }
+      aplicarMarcaPrecoEstoque(c,mext.group(3)); return c; }
     Matcher mest=Pattern.compile("^(?:tenho|temos|sobrou|sobraram)\\s+(\\d+)\\s+(?:pacotes?|caixas?|unidades?|latas?|garrafas?|sacos?)?\\s*(?:de\\s+)?(.+)$").matcher(s);
-    if(mest.matches()){ c.tipo="ESTOQUE"; c.qtd=Integer.parseInt(mest.group(1)); c.meta=metaVoz;
-      aplicarMarca(c,mest.group(2)); return c; }
+    if(mest.matches()){ c.tipo="ESTOQUE"; c.qtdInformada=true;
+      c.qtd=Integer.parseInt(mest.group(1)); c.meta=metaVoz;
+      aplicarMarcaPrecoEstoque(c,mest.group(2)); return c; }
     Matcher mest2=Pattern.compile("^(?:tenho|temos)\\s+(?:um|uma)\\s+(.+)$").matcher(s);
-    if(mest2.matches()){ c.tipo="ESTOQUE"; c.qtd=1; c.meta=metaVoz;
-      aplicarMarca(c,mest2.group(1)); return c; }
+    if(mest2.matches()){ c.tipo="ESTOQUE"; c.qtd=1; c.qtdInformada=true; c.meta=metaVoz;
+      aplicarMarcaPrecoEstoque(c,mest2.group(1)); return c; }
     // baixa do estoque (fluxo da Su: "sempre que eu usar alguma coisa
     // do estoque eu vou te falar Muse usei tal coisa, voce vai la no
     // estoque e da baixa"): "usei 1 molho de tomate",
@@ -456,8 +678,10 @@ public final class Logica {
       c.total=Long.parseLong(ml.group(1))*100+(ml.group(2)==null?0:Long.parseLong(ml.group(2)));
       c.nome="Limite"; return c; }
     // falta em casa: "acabou o cafe" / "falta detergente em casa" / "ta faltando acucar"
-    Matcher mfc=Pattern.compile("^(?:acabou|terminou|terminei|falta|faltando|ta faltando|esta faltando|estamos sem|to sem|ficamos sem)\\s+(?:o |a |os |as )?(.+?)(?:\\s+em casa)?$").matcher(s);
-    if(mfc.matches()){ c.tipo="FALTA_CASA"; String resto=mfc.group(1).trim();
+    Matcher mfc=Pattern.compile("^(acabou|terminou|terminei|falta|faltando|ta faltando|esta faltando|estamos sem|to sem|ficamos sem)\\s+(?:o |a |os |as )?(.+?)(?:\\s+em casa)?$").matcher(s);
+    if(mfc.matches()){ c.tipo="FALTA_CASA";
+      c.acabouExplicito=!mfc.group(1).contains("falta");
+      String resto=mfc.group(2).trim();
       Matcher mq=Pattern.compile("^(\\d+|um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze)\\s+(pacotes?|caixas?|unidades?|latas?|garrafas?|sacos?)?\\s*(?:de\\s+)?(.+)$").matcher(resto);
       if(mq.matches()){ String q=mq.group(1);
         c.qtd=q.matches("\\d+")?Integer.parseInt(q):numeroPalavra(q);
@@ -490,8 +714,8 @@ public final class Logica {
     else if(peguei) c.tipo="PEGUEI";
     // quantidade + unidade + nome
     String[] t=resto.split("\\s+"); int i=0;
-    if(t.length>0&&t[0].matches("\\d+")){c.qtd=Integer.parseInt(t[0]);i=1;}
-    else { int[] n=numeroExtenso(t,0); if(n!=null&&t.length>n[1]){c.qtd=n[0];i=n[1];} }
+    if(t.length>0&&t[0].matches("\\d+")){c.qtd=Integer.parseInt(t[0]);c.qtdInformada=true;i=1;}
+    else { int[] n=numeroExtenso(t,0); if(n!=null&&t.length>n[1]){c.qtd=n[0];c.qtdInformada=true;i=n[1];} }
     Set<String> unidades=new HashSet<>(Arrays.asList("pacote","pacotes","caixa","caixas","unidade","unidades","lata","latas","garrafa","garrafas","saco","sacos","pote","potes","vidro","vidros","bandeja","bandejas","duzia","duzias"));
     if(i<t.length&&unidades.contains(t[i])){c.unidade=t[i].replaceAll("s$","");i++; if(i<t.length&&t[i].equals("de"))i++;}
     StringBuilder nome=new StringBuilder(); for(;i<t.length;i++){if(nome.length()>0)nome.append(' ');nome.append(t[i]);}
@@ -510,6 +734,10 @@ public final class Logica {
       if(c.sabor.isEmpty())c.sabor=saborGuardado; }
     return c;
   }
+  static void aplicarMarcaPrecoEstoque(Comando c,String resto){
+    long[] pr=extrairPreco(resto);
+    if(pr!=null){ c.precoUnit=pr[0]; resto=resto.substring(0,(int)pr[1]).trim(); }
+    aplicarMarca(c,resto); }
   /** Voz com contexto da tela aberta: no Estoque, item falado sem "tenho"
       e sem preco e levantamento do armario (nao vai pra lista mensal);
       na Falta, item falado e falta em casa. Comando explicito manda. */
@@ -592,7 +820,7 @@ public final class Logica {
     {"tres coracoes","3 Corações"},{"hellmanns","Hellmann's"},{"hellmann's","Hellmann's"},
     {"gomes da costa","Gomes da Costa"},{"robinson crusoe","Robinson Crusoe"},{"tio joao","Tio João"},{"prato fino","Prato Fino"},
     {"broto legal","Broto Legal"},{"dona benta","Dona Benta"},{"close up","Close-Up"},
-    {"caboclo","Caboclo"},{"caboc","Caboclo"},{"pilao","Pilão"},{"melitta","Melitta"},
+    {"bom jesus","Bom Jesus"},{"uniao","União"},{"lasante","LaSantè"},{"caboclo","Caboclo"},{"caboc","Caboclo"},{"pilao","Pilão"},{"melitta","Melitta"},
     {"camil","Camil"},{"predilecta","Predilecta"},{"predilect","Predilecta"},
     {"predileta","Predilecta"},{"heinz","Heinz"},{"downy","Downy"},{"vigor","Vigor"},
     {"yoki","Yoki"},{"panco","Panco"},{"albany","Albany"},{"limpol","Limpol"},
@@ -656,7 +884,7 @@ public final class Logica {
     "solido","solida","cremoso","cremosa","tradicional","sache","pacote",
     "pct","ultra","folha","folhas","dupla","tripla","simples","embalagem",
     "pouch","caixa","lata","garrafa","pote","vidro","frasco","saco",
-    "bisnaga","tubo","refil","economico","economica","torrado","torrada"));
+    "bisnaga","tubo","refil","economico","economica","torrado","torrada","moido","moida"));
   static final Set<String> UNIDADES_TIPO=new HashSet<>(Arrays.asList(
     "kg","g","gr","mg","ml","l","lt","litro","litros","un","und","unidade",
     "unidades","rolo","rolos","m","cm","mm"));
@@ -777,6 +1005,14 @@ public final class Logica {
     List<String> tipo=new ArrayList<>();
     for(String t:limpos)
       if(!tokenTamanho(t)&&!DESCRITORES_GENERICOS.contains(t))tipo.add(t);
+    // conector orfao de descritor removido ("cafe torrado e moido"
+    // -> cafe, nao "cafe e")
+    while(tipo.size()>1&&(tipo.get(tipo.size()-1).equals("e")
+        ||tipo.get(tipo.size()-1).equals("de")
+        ||tipo.get(tipo.size()-1).equals("com")))
+      tipo.remove(tipo.size()-1);
+    while(tipo.size()>1&&(tipo.get(0).equals("e")
+        ||tipo.get(0).equals("de")))tipo.remove(0);
     if(tipo.isEmpty())return nomePadrao(nome==null?"":nome);
     String junto=String.join(" ",tipo);
     // atalho falado dela: molho/pasta/papel sozinhos sao o item dela
@@ -1178,6 +1414,8 @@ public final class Logica {
       ()->categoriaSugeridaSemCache(nome)); }
   static String categoriaSugeridaSemCache(String nome){ String n=semAcento(nome==null?"":nome);
     if(P_CAT_LIMPEZA.matcher(n).matches())return "Limpeza e higiene";
+    // biscoito/bolacha DE manteiga e mercearia, nao frios (Su 18/12/2026)
+    if(n.matches(".*\\b(biscoito|bolacha)\\b.*"))return "Mercearia";
     if(P_CAT_FRIOS.matcher(n).matches())return "Frios";
     // mercearia antes do hortifruti: suco de limao e molho de tomate sao
     // corredor da mercearia, nao fruta/verdura (organizacao 15/12/2026)
@@ -1224,6 +1462,29 @@ public final class Logica {
     return emojiItem(nome,categoria)+" "+nome; }
 
   // ---------- QR do cupom (NFC-e) ----------
+  /** Largura ideal da camera so pro QR (Su: QR cabia na tela mas
+      demorava reconhecer no Moto G52). 1920 + TRY_HARDER em todo
+      quadro era peso demais; ~1280 le QR de cupom com folga e o
+      ZXing responde muito mais rapido. Cupom/etiqueta seguem em
+      alta resolucao fora daqui. */
+  public static int escolherLarguraCameraQr(int[] larguras){
+    int melhor=1280,melhorNota=Integer.MAX_VALUE;
+    if(larguras!=null)for(int w:larguras){
+      if(w<640||w>1920)continue;
+      int nota=Math.abs(w-1280)+(w>1600?900:0)+(w<1024?500:0);
+      if(nota<melhorNota){ melhorNota=nota; melhor=w; } }
+    return melhor; }
+  /** Ordem enxuta das tentativas do QR: rapida (quadro inteiro,
+      so QR, sem TRY_HARDER) manda; centro so as vezes; codigo de
+      barras da chave e invertido sao raros; caprichada com
+      TRY_HARDER so de vez em quando pra QR dificil. */
+  public static String estrategiaLeituraQr(int tentativa){
+    int m=((tentativa%9)+9)%9;
+    if(m==1||m==5)return "centro";
+    if(m==3)return "barras";
+    if(m==6)return "invertido";
+    if(m==8)return "caprichada";
+    return "rapida"; }
   /** Extrai a chave de 44 digitos de um conteudo de QR ou texto digitado. */
   public static String extrairChave(String texto){
     if(texto==null) return "";
@@ -1308,6 +1569,539 @@ public final class Logica {
       out.add(new long[]{numero,centavos});
     }
     return out;
+  }
+  /** Etiqueta da gondola lida por OCR (ideia do Mapew, jeito da Su).
+      Etiqueta de atacadista (Assai) traz 2-3 valores: atacado,
+      clube/cartao e varejo, e o que vale depende da QUANTIDADE
+      (Su, 17/12/2026). Regras: captura cada preco com rotulo e
+      quantidade minima quando a etiqueta diz; selecao automatica
+      SO com regra de quantidade lida com seguranca (atacado a
+      partir de N + varejo); clube/cartao nunca entra sozinho;
+      sem regra segura, preco volta 0 e ela toca o valor que vai
+      pagar na confirmacao — nunca assumir menor nem maior.
+      Preco por kg/un e "de" (preco riscado) sao so referencia. */
+  public static final class PrecoEtiqueta{
+    public String rotulo=""; public long centavos=0; public int qtdMinima=0;
+    PrecoEtiqueta(String r,long c,int q){rotulo=r;centavos=c;qtdMinima=q;}
+    public String texto(){ return rotulo+" "+fmt(centavos)
+      +(qtdMinima>1?" (a partir de "+qtdMinima+" un)":""); }
+  }
+  public static final class Etiqueta{
+    public String nome="",marca="",unidade="un",tamanho="",sabor="",
+      fragrancia="",aviso="",alternativas="",texto="";
+    public long precoCentavos=0; public int qtd=1;
+    public List<PrecoEtiqueta> precos=new ArrayList<>();
+    /** Preco que vale pra esta quantidade, ou 0 se nao da pra
+        decidir sem ela: so decide com regra de quantidade lida
+        (atacado a partir de N + varejo). Clube continua como
+        botao pra ela tocar, mas nao bloqueia a regra: 1 un vale
+        varejo, N un vale atacado (print Su 17/12/2026). */
+    public long precoParaQuantidade(int quantidade){
+      if(precos.size()==1)return precos.get(0).centavos;
+      PrecoEtiqueta atacado=null,varejo=null;
+      for(PrecoEtiqueta pr:precos){
+        if(pr.rotulo.equals("atacado")&&pr.qtdMinima>1)atacado=pr;
+        else if(pr.rotulo.equals("varejo"))varejo=pr; }
+      if(atacado==null||varejo==null)return 0;
+      return quantidade>=atacado.qtdMinima
+        ?atacado.centavos:varejo.centavos; }
+    /** Serializa p/ confirmacao/foto: rotulo|centavos|qtdMinima;... */
+    public String precosSerializados(){
+      List<String> partes=new ArrayList<>();
+      for(PrecoEtiqueta pr:precos)
+        partes.add(pr.rotulo+"|"+pr.centavos+"|"+pr.qtdMinima);
+      return String.join(";",partes); }
+  }
+  public static List<PrecoEtiqueta> precosEtiquetaDe(String serial){
+    List<PrecoEtiqueta> out=new ArrayList<>();
+    if(serial==null)return out;
+    for(String parte:serial.split(";")){
+      String[] c=parte.split("\\|");
+      if(c.length<2)continue;
+      try{ long cent=Long.parseLong(c[1].trim());
+        int q=c.length>2?Integer.parseInt(c[2].trim()):0;
+        if(cent>0)out.add(new PrecoEtiqueta(c[0].trim(),cent,q));
+      }catch(Exception e){} }
+    return out; }
+  static int qtdMinimaEtiqueta(String linha){
+    Matcher m=Pattern.compile(
+      "(?:a partir de|comprando|minimo de|qtd\\.?\\s*min\\.?|leve)"
+      +"\\s*(\\d{1,2})\\s*(?:un|und|unidades?|ou mais)?\\b").matcher(linha);
+    if(m.find()&&(linha.contains("a partir")||linha.contains("comprando")
+        ||linha.contains("min")||linha.contains("ou mais")))
+      return Math.max(2,Integer.parseInt(m.group(1)));
+    m=Pattern.compile("\\b(\\d{1,2})\\s*(?:un|und|unidades?)\\s+ou mais\\b")
+      .matcher(linha);
+    if(m.find())return Math.max(2,Integer.parseInt(m.group(1)));
+    return 0; }
+  static List<String> rotulosEtiqueta(String linha){
+    // rotulos na ordem em que aparecem na linha (etiqueta Assai:
+    // cabecalho "ATACADO VAREJO" e os valores embaixo, na ordem)
+    List<String[]> achados=new ArrayList<>();
+    String[][] mapa={{"atacado","atacado"},{"atacao","atacado"},
+      {"varejo","varejo"},{"vareio","varejo"},
+      {"cartao","cartão/clube"},{"clube","cartão/clube"},
+      {"ciube","cartão/clube"},{"fidelidade","cartão/clube"}};
+    for(String[] par:mapa){
+      int i=linha.indexOf(par[0]);
+      if(i>=0)achados.add(new String[]{String.valueOf(i),par[1]}); }
+    Collections.sort(achados,(a,b)->
+      Integer.compare(Integer.parseInt(a[0]),Integer.parseInt(b[0])));
+    List<String> out=new ArrayList<>();
+    for(String[] a:achados)if(!out.contains(a[1]))out.add(a[1]);
+    return out; }
+  static String limparLinhaEtiqueta(String linhaBruta){
+    return linhaBruta.replaceAll("(?i)r\\$\\s*\\d{1,4}\\s*[.,]\\s*\\d{2}"," ")
+      .replaceAll("\\d{1,4}\\s*[.,]\\s*\\d{2}"," ")
+      .replaceAll("\\b\\d{6,}\\b"," ")
+      .replaceAll("[^\\p{L}\\p{N} /,.-]"," ")
+      .replaceAll("\\s+"," ").trim(); }
+  static String normalizarOcrEtiqueta(String texto){
+    if(texto==null)return "";
+    return texto.replaceAll("\\bMOI+DO\\b","MOIDO")
+      .replaceAll("\\bMoi+do\\b","Moido")
+      .replaceAll("\\bmoi+do\\b","moido")
+      .replaceAll("\\bMOI+DA\\b","MOIDA")
+      .replaceAll("\\bMoi+da\\b","Moida")
+      .replaceAll("\\bmoi+da\\b","moida")
+      .replaceAll("\\bTORADO\\b","TORRADO")
+      .replaceAll("\\bTorado\\b","Torrado")
+      .replaceAll("\\btorado\\b","torrado")
+      .replaceAll("\\bTORADA\\b","TORRADA")
+      .replaceAll("\\bTorada\\b","Torrada")
+      .replaceAll("\\btorada\\b","torrada"); }
+  static int ordemRotuloEtiqueta(String rotulo){
+    if("atacado".equals(rotulo))return 0;
+    if(rotulo!=null&&(rotulo.contains("clube")
+        ||rotulo.contains("cartão")))return 1;
+    if("varejo".equals(rotulo))return 2;
+    return 3; }
+  /** Tres valores de atacadista com rotulo faltando no OCR: se a
+      ordem de valor bate com atacado <= clube <= varejo e ha
+      ancora (rotulo conhecido ou regra a partir de N), completa
+      os rotulos que o OCR perdeu. Sem ancora nao inventa. */
+  static void completarRotulosEtiqueta(Etiqueta e,
+      boolean temAncora){
+    if(e==null||e.precos.size()!=3)return;
+    List<PrecoEtiqueta> porValor=new ArrayList<>(e.precos);
+    Collections.sort(porValor,(a,b)->
+      Long.compare(a.centavos,b.centavos));
+    String[] ordem={"atacado","cartão/clube","varejo"};
+    boolean ancora=temAncora;
+    for(int i=0;i<3;i++){
+      String r=porValor.get(i).rotulo;
+      if(ordemRotuloEtiqueta(r)<3){
+        ancora=true;
+        if(ordemRotuloEtiqueta(r)!=i)return; } }
+    if(!ancora)return;
+    int qtdMin=0;
+    for(PrecoEtiqueta pr:e.precos)qtdMin=Math.max(qtdMin,pr.qtdMinima);
+    for(int i=0;i<3;i++){
+      porValor.get(i).rotulo=ordem[i];
+      porValor.get(i).qtdMinima=i==0?qtdMin:0; }
+    Collections.sort(e.precos,(a,b)->Integer.compare(
+      ordemRotuloEtiqueta(a.rotulo),ordemRotuloEtiqueta(b.rotulo))); }
+  /** OCR da borda da coluna vira "1" na frente do preco
+      ("|13,78" -> R$ 113,78, print Su 17/12/2026) e os rotulos
+      podem casar trocados (clube 13,98 / varejo 113,78).
+      Saneia: preco absurdo perto de vizinhos parecidos perde o
+      "1" da borda; com os 3 rotulos de atacadista, o trio que
+      respeita atacado <= clube <= varejo vence. */
+  static void sanearPrecosEtiqueta(Etiqueta e){
+    if(e==null||e.precos.size()<2)return;
+    for(PrecoEtiqueta pr:e.precos){
+      List<Long> outros=new ArrayList<>();
+      for(PrecoEtiqueta o:e.precos)if(o!=pr)outros.add(o.centavos);
+      Collections.sort(outros);
+      long mediana=outros.get(outros.size()/2);
+      long semBorda=pr.centavos%10000;
+      if(mediana>0&&pr.centavos>mediana*3&&semBorda>0
+          &&semBorda>=mediana/2&&semBorda<=mediana*3/2)
+        pr.centavos=semBorda; }
+    // duplicado exato rotulo+valor sai
+    List<PrecoEtiqueta> limpos=new ArrayList<>();
+    for(PrecoEtiqueta pr:e.precos){
+      boolean dup=false;
+      for(PrecoEtiqueta ja:limpos)
+        if(ja.rotulo.equals(pr.rotulo)&&ja.centavos==pr.centavos){
+          ja.qtdMinima=Math.max(ja.qtdMinima,pr.qtdMinima); dup=true; }
+      if(!dup)limpos.add(pr); }
+    e.precos=limpos;
+    List<PrecoEtiqueta> atacados=new ArrayList<>(),
+      clubes=new ArrayList<>(),varejos=new ArrayList<>();
+    for(PrecoEtiqueta pr:e.precos){
+      if(pr.rotulo.equals("atacado"))atacados.add(pr);
+      else if(pr.rotulo.contains("clube")
+          ||pr.rotulo.contains("cartão"))clubes.add(pr);
+      else if(pr.rotulo.equals("varejo"))varejos.add(pr); }
+    if(atacados.isEmpty()||clubes.isEmpty()||varejos.isEmpty())return;
+    PrecoEtiqueta[] melhor=null; long melhorNota=Long.MAX_VALUE;
+    for(PrecoEtiqueta a:atacados)for(PrecoEtiqueta c:clubes)
+      for(PrecoEtiqueta v:varejos){
+        if(a.centavos==c.centavos||c.centavos==v.centavos
+            ||a.centavos==v.centavos)continue;
+        long nota=Math.abs(c.centavos-a.centavos)
+          +Math.abs(v.centavos-c.centavos);
+        if(!(a.centavos<=c.centavos&&c.centavos<=v.centavos))
+          nota+=1000000;
+        if(v.centavos>a.centavos*3)nota+=1000000;
+        if(a.qtdMinima>1)nota-=50;
+        if(nota<melhorNota){ melhorNota=nota;
+          melhor=new PrecoEtiqueta[]{a,c,v}; } }
+    if(melhor==null)return;
+    int qtdMin=0;
+    for(PrecoEtiqueta pr:e.precos)
+      qtdMin=Math.max(qtdMin,pr.qtdMinima);
+    // valores certos com rotulo trocado: reordena pelos valores
+    long[] vals={melhor[0].centavos,melhor[1].centavos,
+      melhor[2].centavos};
+    Arrays.sort(vals);
+    e.precos=new ArrayList<>(Arrays.asList(
+      new PrecoEtiqueta("atacado",vals[0],qtdMin),
+      new PrecoEtiqueta("cartão/clube",vals[1],0),
+      new PrecoEtiqueta("varejo",vals[2],0))); }
+  static void fecharEtiqueta(Etiqueta e){
+    if(e==null)return;
+    Collections.sort(e.precos,(a,b)->Integer.compare(
+      ordemRotuloEtiqueta(a.rotulo),ordemRotuloEtiqueta(b.rotulo)));
+    e.precoCentavos=e.precoParaQuantidade(e.qtd);
+    if(e.precos.size()>1&&e.precoCentavos==0)
+      e.aviso="A etiqueta tem mais de um preço — toca no valor que "
+        +"você vai pagar (depende da quantidade).";
+    else if(e.precos.size()>1)e.aviso="";
+    else if(e.precos.isEmpty()&&e.aviso.isEmpty())
+      e.aviso="Não li o preço — digita o preço da gôndola."; }
+  /** Nome da etiqueta que e so marca+descritor+tamanho
+      ("BOM JESUS TRADICIONAL 500g"): nao e tipo de produto,
+      nao pode virar o item (print Su v2.26). */
+  static boolean nomeEtiquetaSoMarca(String nome,String marca){
+    List<String> toks=tokensTipo(nome);
+    if(toks.isEmpty())return false;
+    List<String> marcaToks=tokensTipo(marcaPadrao(marca==null?"":marca));
+    List<String> resto=new ArrayList<>();
+    for(int i=0;i<toks.size();i++){
+      if(!marcaToks.isEmpty()&&i+marcaToks.size()<=toks.size()
+          &&toks.subList(i,i+marcaToks.size()).equals(marcaToks)){
+        i+=marcaToks.size()-1; continue; }
+      String t=toks.get(i);
+      if(tokenTamanho(t)||DESCRITORES_GENERICOS.contains(t)
+          ||t.equals("e")||t.equals("de")||t.equals("com"))continue;
+      if(MARCAS.containsKey(t))continue;
+      resto.add(t); }
+    return resto.isEmpty(); }
+  /** Tipo filtrado da etiqueta: descritor de cafe (cafe/torrado/
+      moido) vira Cafe; marca de cafe conhecida + tradicional/
+      torrado/moido tambem ("BOM JESUS TRADICIONAL 500g" ->
+      Cafe, marca Bom Jesus, tamanho 500 g separados). Nome so
+      marca sem descritor volta vazio pra tentar outra passada
+      do OCR / ela digitar, nunca a marca como item. */
+  static String nomeEtiquetaFiltrado(String candidato,String marca,
+      String textoTodo){
+    List<String> toks=tokensTipo(candidato);
+    String tudo=" "+semAcento((candidato==null?"":candidato)+" "
+      +(textoTodo==null?"":textoTodo)).replaceAll("[^a-z0-9 ]"," ")
+      .replaceAll("\\s+"," ")+" ";
+    boolean descritorCafe=toks.contains("cafe")||toks.contains("torrado")
+      ||toks.contains("torrada")||toks.contains("moido")
+      ||toks.contains("moida");
+    if(descritorCafe)return "Café";
+    if(nomeEtiquetaSoMarca(candidato,marca)){
+      String m=semAcento(marcaPadrao(marca==null?"":marca));
+      boolean marcaCafe=m.equals("bom jesus")||m.equals("caboclo")
+        ||m.equals("melitta")||m.equals("pilao")
+        ||m.equals("3 coracoes");
+      boolean tradicional=tudo.contains(" tradicional ")
+        ||tudo.contains(" torrado ")||tudo.contains(" moido ");
+      if(tudo.contains(" cafe ")||(marcaCafe&&tradicional))
+        return "Café";
+      return ""; }
+    return tipoProduto(candidato,marca); }
+  /** Leitura completa o bastante pra nao gastar mais OCR:
+      nome+marca e os 3 precos rotulados com regra de quantidade. */
+  public static boolean etiquetaCompleta(Etiqueta e){
+    if(e==null||e.nome.isEmpty()||e.marca.isEmpty()
+        ||nomeEtiquetaSoMarca(e.nome,e.marca)
+        ||e.precos.size()<3)return false;
+    boolean atacado=false,clube=false,varejo=false;
+    for(PrecoEtiqueta pr:e.precos){
+      if(pr.rotulo.equals("atacado")&&pr.qtdMinima>1)atacado=true;
+      if(pr.rotulo.contains("clube")||pr.rotulo.contains("cartão"))
+        clube=true;
+      if(pr.rotulo.equals("varejo"))varejo=true; }
+    return atacado&&clube&&varejo; }
+  /** Camera da etiqueta le sozinha (Su 17/12/2026: nao le se nao
+      tocar em Ler etiqueta): candidata a abrir a confirmacao
+      quando nome limpo + pelo menos um preco vieram do OCR.
+      A estabilidade entre quadros e conferida pela assinatura. */
+  public static boolean etiquetaProntaAutomatica(Etiqueta e){
+    if(e==null||e.nome.isEmpty()||nomeEtiquetaSoMarca(e.nome,e.marca)
+        ||e.precos.isEmpty())return false;
+    for(PrecoEtiqueta pr:e.precos)if(pr.centavos<=0)return false;
+    return true; }
+  /** Assinatura estavel da leitura automatica: mesmo nome, marca,
+      tamanho e mesmos precos rotulados em dois quadros seguidos
+      = etiqueta parada na frente da camera, pode confirmar. */
+  public static String assinaturaEtiqueta(Etiqueta e){
+    if(!etiquetaProntaAutomatica(e))return "";
+    List<PrecoEtiqueta> precos=new ArrayList<>(e.precos);
+    Collections.sort(precos,(a,b)->Integer.compare(
+      ordemRotuloEtiqueta(a.rotulo),ordemRotuloEtiqueta(b.rotulo)));
+    StringBuilder s=new StringBuilder();
+    s.append(semAcento(e.nome)).append('|')
+      .append(semAcento(e.marca)).append('|')
+      .append(semAcento(e.tamanho)).append('|')
+      .append(semAcento(e.sabor)).append('|')
+      .append(semAcento(e.fragrancia));
+    for(PrecoEtiqueta pr:precos)s.append('|')
+      .append(semAcento(pr.rotulo)).append(':').append(pr.centavos)
+      .append(':').append(pr.qtdMinima);
+    return s.toString(); }
+  /** Confirmacao automatica sem gastar 33s (video Su v2.28):
+      leitura completa (3 precos rotulados) confirma na hora;
+      preco unico sem rotulo de atacadista confirma com 2
+      leituras iguais; rotulo visto mas preco faltando espera
+      as proximas passadas (etapasEsgotadas libera o melhor). */
+  public static boolean etiquetaConfirmarAutomatica(Etiqueta e,
+      int repeticoes,boolean etapasEsgotadas){
+    if(!etiquetaProntaAutomatica(e))return false;
+    if(etiquetaCompleta(e))return true;
+    boolean rotulado=false;
+    for(PrecoEtiqueta pr:e.precos)
+      if(ordemRotuloEtiqueta(pr.rotulo)<3)rotulado=true;
+    if(!rotulado)return repeticoes>=2;
+    return etapasEsgotadas; }
+  /** Aviso vermelho da confirmacao: "toca no valor" so aparece
+      enquanto nenhum preco esta escolhido. Print Su v2.27: qtd 4
+      com atacado ja selecionado e o aviso velho fragmentado no
+      topo do modal, cortado. Preco escolhido = aviso some. */
+  public static boolean avisoEtiquetaVisivel(String aviso,
+      List<PrecoEtiqueta> precos,long precoEscolhido){
+    if(aviso==null||aviso.trim().isEmpty())return false;
+    if(precoEscolhido>0&&precos!=null&&precos.size()>1
+        &&semAcento(aviso).contains("toca no valor"))return false;
+    return true; }
+  /** Junta passadas de OCR da MESMA etiqueta (faixa, quadro,
+      colunas): a faixa pode ler so o varejo e as colunas leem
+      atacado/clube. Nome/marca da melhor leitura; precos unidos
+      por rotulo, sem duplicar valor. */
+  public static Etiqueta mesclarEtiquetas(List<Etiqueta> leituras){
+    Etiqueta out=new Etiqueta();
+    if(leituras==null||leituras.isEmpty())return out;
+    Etiqueta melhor=null;
+    for(Etiqueta e:leituras)if(e!=null&&(melhor==null
+        ||pontuacaoEtiqueta(e)>pontuacaoEtiqueta(melhor)))melhor=e;
+    if(melhor==null)return out;
+    out.nome=melhor.nome; out.marca=melhor.marca;
+    out.tamanho=melhor.tamanho; out.sabor=melhor.sabor;
+    out.fragrancia=melhor.fragrancia; out.qtd=melhor.qtd;
+    out.alternativas=melhor.alternativas; out.texto=melhor.texto;
+    String textos="";
+    for(Etiqueta e:leituras){
+      if(e==null)continue;
+      textos+=" "+e.texto;
+      if(!e.nome.isEmpty()&&(out.nome.isEmpty()
+          ||nomeEtiquetaSoMarca(out.nome,out.marca))
+          &&!nomeEtiquetaSoMarca(e.nome,e.marca)){
+        out.nome=e.nome;
+        if(out.marca.isEmpty())out.marca=e.marca;
+        if(out.tamanho.isEmpty())out.tamanho=e.tamanho; }
+      if(out.nome.isEmpty())out.nome=e.nome;
+      if(out.marca.isEmpty())out.marca=e.marca;
+      if(out.tamanho.isEmpty())out.tamanho=e.tamanho;
+      if(out.sabor.isEmpty())out.sabor=e.sabor;
+      if(out.fragrancia.isEmpty())out.fragrancia=e.fragrancia;
+      if(out.alternativas.isEmpty())out.alternativas=e.alternativas;
+      for(PrecoEtiqueta pr:e.precos){
+        PrecoEtiqueta mesmoValor=null,mesmoRotulo=null;
+        for(PrecoEtiqueta ja:out.precos){
+          if(ja.centavos==pr.centavos)mesmoValor=ja;
+          if(ja.rotulo.equals(pr.rotulo)
+              &&ordemRotuloEtiqueta(pr.rotulo)<3)mesmoRotulo=ja; }
+        if(mesmoValor!=null){
+          if(ordemRotuloEtiqueta(pr.rotulo)
+              <ordemRotuloEtiqueta(mesmoValor.rotulo))
+            mesmoValor.rotulo=pr.rotulo;
+          mesmoValor.qtdMinima=Math.max(
+            mesmoValor.qtdMinima,pr.qtdMinima);
+        }else if(mesmoRotulo==null
+            ||ordemRotuloEtiqueta(pr.rotulo)<3){
+          // mesmo rotulo com valor diferente entre passadas:
+          // guarda os dois, sanearPrecosEtiqueta escolhe o trio
+          // coerente (clube 13,98 x 13,78 — print Su 17/12/2026)
+          out.precos.add(new PrecoEtiqueta(
+            pr.rotulo,pr.centavos,pr.qtdMinima));
+        }else{
+          mesmoRotulo.qtdMinima=Math.max(
+            mesmoRotulo.qtdMinima,pr.qtdMinima); } } }
+    boolean ancora=false;
+    for(PrecoEtiqueta pr:out.precos)
+      if(ordemRotuloEtiqueta(pr.rotulo)<3||pr.qtdMinima>1)ancora=true;
+    sanearPrecosEtiqueta(out);
+    completarRotulosEtiqueta(out,ancora);
+    fecharEtiqueta(out);
+    out.nome=nomeEtiquetaFiltrado(out.nome,out.marca,textos);
+    if(out.nome.isEmpty())out.aviso=(out.aviso.isEmpty()?""
+      :out.aviso+" ")+"Não li o nome — digita o item.";
+    return out; }
+  /** Qual leitura da etiqueta presta mais (faixa da moldura x
+      quadro inteiro): precos e nome/marca/tamanho contam. */
+  public static int pontuacaoEtiqueta(Etiqueta e){
+    if(e==null)return -1;
+    int rotulados=0;
+    for(PrecoEtiqueta pr:e.precos)
+      if(ordemRotuloEtiqueta(pr.rotulo)<3)rotulados++;
+    return e.precos.size()*10+rotulados*4
+      +(e.nome.isEmpty()||nomeEtiquetaSoMarca(e.nome,e.marca)?0:8)
+      +(e.marca.isEmpty()?0:5)+(e.tamanho.isEmpty()?0:3)
+      +(e.precoCentavos>0?2:0); }
+  public static Etiqueta interpretarEtiquetaOcr(String textoOcr){
+    Etiqueta e=new Etiqueta();
+    e.texto=normalizarOcrEtiqueta(textoOcr==null?"":textoOcr.trim());
+    if(e.texto.isEmpty()){ e.aviso="Não li a etiqueta — digita item e preço."; return e; }
+    String[] linhas=e.texto.split("\\r?\\n");
+    List<String> alternativas=new ArrayList<>();
+    List<String> rotulosPendentes=new ArrayList<>();
+    List<String> rotulosVistos=new ArrayList<>();
+    int qtdMinimaPendente=0,qtdMinimaVista=0;
+    Pattern preco=Pattern.compile(
+      "(?:r\\$\\s*)?(\\d{1,4})\\s*[.,]\\s*(\\d{2})\\b");
+    Pattern precoSeparado=Pattern.compile(
+      "r\\$\\s*(\\d{1,4})\\s+(\\d{2})\\b");
+    int primeiraLinhaPreco=-1,ultimaLinhaPreco=-1;
+    for(int li=0;li<linhas.length;li++){
+      String linhaBruta=linhas[li];
+      String linha=semAcento(linhaBruta).toLowerCase(Locale.ROOT)
+        .replace('|','1').replaceAll("\\s+"," ").trim();
+      if(linha.isEmpty())continue;
+      boolean porUnidade=linha.contains("/kg")||linha.contains("por kg")
+        ||linha.contains("/un")||linha.contains("preco unit")
+        ||linha.contains("valor unit")||linha.contains("preco por");
+      boolean riscado=linha.startsWith("de ")||linha.contains(" de r$");
+      List<String> rotulos=rotulosEtiqueta(linha);
+      for(String r:rotulos)if(!rotulosVistos.contains(r))
+        rotulosVistos.add(r);
+      int qtdMin=qtdMinimaEtiqueta(linha);
+      if(qtdMin>0)qtdMinimaVista=Math.max(qtdMinimaVista,qtdMin);
+      List<Long> valores=new ArrayList<>();
+      Matcher m=preco.matcher(linha);
+      while(m.find()){
+        long cent=Long.parseLong(m.group(1))*100+Long.parseLong(m.group(2));
+        if(cent>0&&cent<=200000)valores.add(cent); }
+      if(valores.isEmpty()){
+        // preco grande da etiqueta: OCR troca a virgula por espaco
+        // ("13 48 13 78 13 98"), com ou sem R$
+        Matcher ms=Pattern.compile(
+          "\\b(\\d{1,3})\\s+(\\d{2})\\b").matcher(linha);
+        while(ms.find()){
+          long cent=Long.parseLong(ms.group(1))*100
+            +Long.parseLong(ms.group(2));
+          if(cent>0&&cent<=200000)valores.add(cent); } }
+      if(!valores.isEmpty()||!rotulos.isEmpty()){
+        if(primeiraLinhaPreco<0)primeiraLinhaPreco=li;
+        ultimaLinhaPreco=li; }
+      if(valores.isEmpty()){
+        // cabecalho de rotulos/regra: vale pra linha de valores abaixo
+        for(String r:rotulos)if(!rotulosPendentes.contains(r))
+          rotulosPendentes.add(r);
+        if(qtdMin>0)qtdMinimaPendente=qtdMin;
+        continue; }
+      if(porUnidade||riscado){
+        for(Long v:valores)alternativas.add(fmt(v)
+          +(porUnidade?" por unidade/kg":" (preço riscado)"));
+        continue; }
+      List<String> usar=rotulos.isEmpty()?rotulosPendentes:rotulos;
+      int qtdUsar=qtdMin>0?qtdMin:qtdMinimaPendente;
+      for(int i=0;i<valores.size();i++){
+        long cent=valores.get(i);
+        String rotulo;
+        if(usar.size()==valores.size())rotulo=usar.get(i);
+        else if(usar.size()==1)rotulo=usar.get(0);
+        else if(linha.contains("por:")||linha.startsWith("por "))
+          rotulo="varejo";
+        else rotulo="valor lido";
+        int qm=rotulo.equals("atacado")?qtdUsar:0;
+        boolean existe=false;
+        for(PrecoEtiqueta pr:e.precos)
+          if(pr.rotulo.equals(rotulo)&&pr.centavos==cent){
+            existe=true; if(qm>pr.qtdMinima)pr.qtdMinima=qm; }
+        if(!existe)e.precos.add(new PrecoEtiqueta(rotulo,cent,qm)); }
+      rotulosPendentes=new ArrayList<>(); qtdMinimaPendente=0;
+    }
+    // quantidade so quando a etiqueta diz ("leve 3", "qtd 2")
+    String tudo=semAcento(e.texto).toLowerCase(Locale.ROOT);
+    Matcher mq=Pattern.compile(
+      "\\b(?:leve|qtd|quantidade)\\s*(\\d{1,2})\\b").matcher(tudo);
+    if(mq.find())e.qtd=Math.max(1,Math.min(99,Integer.parseInt(mq.group(1))));
+    sanearPrecosEtiqueta(e);
+    completarRotulosEtiqueta(e,rotulosVistos.size()>=2
+      ||qtdMinimaVista>0||tudo.contains("a partir de"));
+    if(qtdMinimaVista>0)for(PrecoEtiqueta pr:e.precos)
+      if(pr.rotulo.equals("atacado")&&pr.qtdMinima==0)
+        pr.qtdMinima=qtdMinimaVista;
+    fecharEtiqueta(e);
+    if(e.precos.isEmpty()&&!alternativas.isEmpty())
+      e.aviso="Só li preço por kg ou riscado — digita o preço da gôndola.";
+    e.alternativas=String.join(" · ",new LinkedHashSet<>(alternativas));
+    // nome: perto do bloco de precos (etiqueta pequena no monitor
+    // pegou aba do navegador como item — Su, video 17/12/2026).
+    // Janela de 5 linhas acima do 1o preco ate o ultimo preco;
+    // fora dela so se nao houver preco. Par de linhas vizinhas
+    // junta ("CAFE TORRADO E MOIDO" + "BOM JESUS ... 500g").
+    int deLinha=primeiraLinhaPreco<0?0
+      :Math.max(0,primeiraLinhaPreco-5);
+    int ateLinha=ultimaLinhaPreco<0?linhas.length-1:ultimaLinhaPreco;
+    List<String> candidatas=new ArrayList<>();
+    for(int li=deLinha;li<=ateLinha&&li<linhas.length;li++){
+      String limpa=limparLinhaEtiqueta(linhas[li]);
+      if(!limpa.isEmpty())candidatas.add(limpa);
+      if(li+1<=ateLinha&&li+1<linhas.length){
+        String junta=(limpa+" "+limparLinhaEtiqueta(linhas[li+1])).trim();
+        if(junta.length()>limpa.length())candidatas.add(junta); } }
+    String melhor=""; int melhorNota=Integer.MIN_VALUE;
+    for(String limpa:candidatas){
+      String chave=semAcento(limpa).toLowerCase(Locale.ROOT);
+      if(chave.length()<3||!chave.matches(".*[a-z].*"))continue;
+      if(chave.contains("atacado")||chave.contains("varejo")
+          ||chave.contains("cartao")||chave.contains("clube")
+          ||chave.contains("preco")||chave.contains("oferta")
+          ||chave.contains("promocao")||chave.contains("validade")
+          ||chave.contains("por kg")||chave.contains("economize")
+          ||chave.contains("a partir")||chave.contains("etiqueta")
+          ||chave.contains("unidade"))
+        continue;
+      int nota=Math.min(30,limpa.length())
+        +(marcaNoNome(limpa).isEmpty()?0:30)
+        +(tamanhoConhecido(tamanhoEmbalagem(limpa))?20:0);
+      if(chave.contains("cafe")||chave.contains("torrado")
+          ||chave.contains("moido"))nota+=25;
+      if(nomeEtiquetaSoMarca(limpa,marcaNoNome(limpa)))nota-=45;
+      // etiqueta escreve nome em caixa alta; aba do navegador nao
+      int letras=0,maiusculas=0;
+      for(char c:limpa.toCharArray())if(Character.isLetter(c)){
+        letras++; if(Character.isUpperCase(c))maiusculas++; }
+      if(letras>0&&maiusculas*10>=letras*7)nota+=15;
+      // lixo de tela: barra, dominio, cpu, fragmentos curtos
+      if(limpa.contains("/"))nota-=40;
+      if(chave.contains("cpu")||chave.contains("http")
+          ||chave.contains(".com")||chave.contains("www"))nota-=60;
+      String[] palavras=chave.split("\\s+");
+      int curtas=0; for(String w:palavras)if(w.length()<=3)curtas++;
+      if(palavras.length>=4&&curtas*2>=palavras.length)nota-=20;
+      if(nota>melhorNota){ melhorNota=nota; melhor=limpa; }
+    }
+    if(!melhor.isEmpty()&&melhorNota>0){
+      e.marca=marcaNoNome(melhor);
+      e.nome=nomeEtiquetaFiltrado(melhor,e.marca,e.texto);
+      e.sabor=saborProduto(melhor,e.marca);
+      if(ehPerfumado(melhor,e.marca))e.fragrancia=fragranciaProduto(melhor,e.marca);
+      String[] tam=tamanhoEmbalagem(melhor);
+      if(tamanhoConhecido(tam))e.tamanho=tam[2];
+    }
+    if(e.nome.isEmpty()&&e.aviso.isEmpty())
+      e.aviso="Não li o nome — digita o item.";
+    else if(e.nome.isEmpty())
+      e.aviso+=" Digita o item também.";
+    return e;
   }
   /** Chave em grupos de 4 pra ela conferir na tela. */
   public static String chaveAgrupada(String chave){

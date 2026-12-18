@@ -1,6 +1,6 @@
 // Testes do parser NFC-e do Worker (fixture sanitizada, sem dados pessoais).
 import { readFileSync } from "node:fs";
-import worker, { parseNfce, chaveValida, itemMarcaDaNota, urlsConsulta, classificarHtml, eanValido, produtoDaBase, produtoDaLoja, produtoDoMercadoLivre, tamanhoDoNome, fundirEstadoServidor, tipoProduto, mesmoProduto } from "../backend/worker.js";
+import worker, { parseNfce, chaveValida, itemMarcaDaNota, urlsConsulta, classificarHtml, eanValido, produtoDaBase, produtoDaLoja, produtoDoMercadoLivre, tamanhoDoNome, fundirEstadoServidor, tipoProduto, mesmoProduto, receitaDoJsonLd, siteReceita, linkDoDominio } from "../backend/worker.js";
 
 let ok = 0, falhas = 0;
 const eq = (esp, obt, nome) => {
@@ -594,5 +594,212 @@ eq("Gardênia e Argan", produtoDaBase({status:1,product:{product_name_pt:"Sabone
 eq("", tipoProduto("Sabonete Ypê 85g","Ypê").fragrancia, "worker base so marca sem fragrancia");
 eq(true, mesmoProduto({nome:"Sabonete",marca:"Ypê",tamanhoEmbalagem:"85 g"},{nome:"Sabonete",marca:"Ypê",sabor:"Rosas Brancas e Avelã",tamanhoEmbalagem:"85 g"},{comparativo:true}), "worker comparativo sem fragrancia casa");
 eq(false, mesmoProduto({nome:"Sabonete",marca:"Ypê",sabor:"Frésia e Pêssego",tamanhoEmbalagem:"85 g"},{nome:"Sabonete",marca:"Ypê",sabor:"Gardênia e Argan",tamanhoEmbalagem:"85 g"},{comparativo:true}), "worker fragrancia diferente nao casa");
+{
+  const antigo={itens:[{id:"i1",nome:"Arroz",atualizadoEm:1}],
+    historico:[{id:"h1",atualizadoEm:1}],referencias:{cafe:1889}};
+  const zerado={resetEm:9999999999999,limiteCentavos:30000,
+    itens:[{id:"i1",nome:"Arroz",excluido:true,atualizadoEm:9999999999999}],
+    historico:[{id:"h1",excluido:true,atualizadoEm:9999999999999}],
+    referencias:{}};
+  eq(true,fundirEstadoServidor(antigo,zerado).itens[0].excluido,
+    "worker reset nao ressuscita item");
+  eq({},fundirEstadoServidor(zerado,antigo).referencias,
+    "worker reset referencias vazias");
+}
+{
+  const tomb={resetEm:999,historico:[{id:"h1",excluido:true,resetEm:999,atualizadoEm:999,qrConfirmado:true}]};
+  const ativo={resetEm:999,historico:[{id:"h1",excluido:false,atualizadoEm:999,qrConfirmado:true}]};
+  eq(true,fundirEstadoServidor(tomb,ativo).historico[0].excluido,
+    "worker reset empate lapide QR vence");
+}
+{
+  const comFoto={fotosEtiqueta:[{id:"e1",data:10,atualizadoEm:10,jpegBase64:"Zm90bw==",nome:"Amaciante"}]};
+  const antiga={fotosEtiqueta:[]};
+  eq(1,fundirEstadoServidor(comFoto,antiga).fotosEtiqueta.length,
+    "worker foto etiqueta nao some cliente antigo");
+  eq(1,fundirEstadoServidor(antiga,comFoto).fotosEtiqueta.length,
+    "worker foto etiqueta entra do cliente novo");
+}
+{
+  const guardado={resetEm:999,historico:[{id:"h1",excluido:true,atualizadoEm:999}],
+    referencias:{leite:459},referenciasTamanho:{leite:"volume:1000"}};
+  const novo={resetEm:999,historico:[{id:"h1",excluido:true,atualizadoEm:999}],
+    referencias:{leite:459}};
+  eq({},fundirEstadoServidor(guardado,novo).referencias,
+    "worker referencia orfa pre-reset limpa");
+}
+{
+  const tomb={resetEm:1000,historico:[{id:"qr-nov",excluido:true,resetEm:1000,atualizadoEm:1000,qrConfirmado:true,totalCentavos:29518,itens:[{nome:"Cafe",atualizadoEm:500}]}]};
+  const ativa={resetEm:1000,historico:[{id:"qr-nov",excluido:false,qrConfirmado:true,totalCentavos:29518,itens:[{nome:"Cafe",atualizadoEm:2000}]}]};
+  eq(false,fundirEstadoServidor(tomb,ativa).historico[0].excluido,
+    "worker novembro pos-reset vence lapide");
+  eq(false,fundirEstadoServidor(ativa,tomb).historico[0].excluido,
+    "worker novembro pos-reset ordem inversa");
+  const engolida={resetEm:1000,historico:[{id:"qr-nov",excluido:true,resetEm:1000,atualizadoEm:1000,qrConfirmado:true,itens:[{nome:"Cafe",atualizadoEm:2000}]}]};
+  eq(false,fundirEstadoServidor(engolida,engolida).historico[0].excluido,
+    "worker recupera novembro engolida");
+  eq(true,fundirEstadoServidor(tomb,tomb).historico[0].excluido,
+    "worker lapide antiga nao ressuscita");
+}
+{
+  const htmlRec='<script type="application/ld+json">{"@type":"Recipe","name":"Pudim de leite condensado","recipeIngredient":["1 lata de leite condensado","3 ovos"],"recipeInstructions":[{"@type":"HowToStep","text":"Bata tudo."},{"@type":"HowToStep","text":"Asse em banho-maria."}]}</script>';
+  const rec=receitaDoJsonLd(htmlRec,"https://www.exemplo.com.br/pudim");
+  eq("Pudim de leite condensado",rec.nome,"worker receita nome");
+  eq(2,rec.ingredientes.length,"worker receita ingredientes");
+  eq(true,rec.preparo.includes("banho-maria"),"worker receita preparo");
+  eq("exemplo.com.br",rec.fonte,"worker receita fonte");
+  eq(null,receitaDoJsonLd("<html>sem receita</html>","https://x.com"),"worker sem jsonld nao inventa");
+  eq("bolo de fubá",siteReceita("bolo de fubá Panelinha").prato,"worker busca prato panelinha");
+  eq("panelinha.com.br",siteReceita("bolo de fubá Panelinha").dominio,"worker busca dominio panelinha");
+  eq("maisgostoso.com.br",siteReceita("bolo Mais Gostoso").dominio,"worker busca mais gostoso");
+  eq("",siteReceita("pudim de leite condensado").dominio,"worker busca sem site");
+  eq(true,linkDoDominio("https://panelinha.com.br/bolo","panelinha.com.br"),"worker panelinha link certo");
+  eq(false,linkDoDominio("https://www.tudogostoso.com.br/bolo","panelinha.com.br"),"worker panelinha nao troca fonte");
+}
+{
+  const guardado={faltas:[{id:"f1",nome:"Água mineral",qtd:1,excluido:false,atualizadoEm:1000}]};
+  const novo={faltas:[{id:"f1",nome:"Água mineral",qtd:1,excluido:true,automatica:false,excluidaManual:true,assinaturaEstoque:"",atualizadoEm:2000}]};
+  eq(true,fundirEstadoServidor(guardado,novo).faltas[0].excluido,
+    "worker lapide manual agua vence copia antiga");
+  const muitas={faltas:Array.from({length:5},(_,k)=>({id:"c"+k,nome:"Café",qtd:1,excluido:true,automatica:true,atualizadoEm:1000+k}))};
+  eq(1,fundirEstadoServidor(muitas,muitas).faltas.length,
+    "worker compacta lapides automaticas cafe");
+  const sep={faltas:[
+    {id:"o1",nome:"Ovos",qtd:1,excluido:false,atualizadoEm:1000},
+    {id:"o2",nome:"Ovos",qtd:3,excluido:false,origem:"receita",receitaNome:"Pudim",atualizadoEm:2000}]};
+  eq(2,fundirEstadoServidor(sep,sep).faltas.filter(f=>!f.excluido).length,
+    "worker receita separada da falta normal");
+}
+{
+  const leite={faltas:[
+    {id:"a",nome:"Leite",qtd:2,automatica:true,origem:"estoque",atualizadoEm:1000},
+    {id:"b",nome:"Leite",qtd:1,automatica:false,tamanhoEmbalagem:"1 L",atualizadoEm:2000}]};
+  const ativas=fundirEstadoServidor(leite,leite).faltas.filter(f=>!f.excluido);
+  eq(1,ativas.length,"worker leite duplicado uma linha");
+  eq(3,ativas[0].qtd,"worker leite soma 1+2");
+}
+{
+  // video v2.39: lapide de dedupe empatada matava item novo do
+  // catalogo na fusao seguinte (contador 10 vira 7)
+  const cen={faltas:[
+    {id:"velha",nome:"Cenoura",qtd:1,excluido:true,excluidaManual:true,atualizadoEm:1000},
+    {id:"nova",nome:"Cenoura",qtd:1,tamanhoEmbalagem:"1 kg",atualizadoEm:2000}]};
+  const f1=fundirEstadoServidor(cen,cen);
+  eq(1,f1.faltas.filter(f=>!f.excluido).length,"worker lapide dedupe nao mata item novo");
+  const f2=fundirEstadoServidor(f1,f1);
+  eq(1,f2.faltas.filter(f=>!f.excluido).length,"worker fusao seguinte mantem contador");
+}
+
+// ===== auditoria 17/12/2026 =====
+{
+  // escalares por carimbo: copia antiga nao sobrescreve novo
+  const guardado={limiteCentavos:50000,limiteAtualizadoEm:2000,
+    localCompra:"Assaí",localCompraEm:2000,atualizadoEm:2000,
+    organizacaoVersao:4,itens:[],faltas:[],estoque:[],historico:[]};
+  const antigo={limiteCentavos:30000,limiteAtualizadoEm:1000,
+    localCompra:"Outro",localCompraEm:1000,atualizadoEm:3000,
+    organizacaoVersao:3,itens:[],faltas:[],estoque:[],historico:[]};
+  const f=fundirEstadoServidor(guardado,antigo);
+  eq(50000,f.limiteCentavos,"worker limite novo nao volta");
+  eq("Assaí",f.localCompra,"worker local novo nao volta");
+  eq(3000,f.atualizadoEm,"worker atualizadoEm maximo");
+  eq(4,f.organizacaoVersao,"worker organizacaoVersao maxima");
+  const f2=fundirEstadoServidor(antigo,guardado);
+  eq(50000,f2.limiteCentavos,"worker limite mais novo vence");
+}
+{
+  // empate fusao: lapide vence lista/falta/estoque mesmo id
+  const ativo={itens:[{id:"i1",nome:"Arroz",atualizadoEm:1000}],
+    faltas:[{id:"f1",nome:"Café",atualizadoEm:1000}],
+    estoque:[{id:"e1",nome:"Café",tem:2,atualizadoEm:1000,
+      variantes:[{marca:"Caboclo",tem:2,atualizadoEm:1000}]}],
+    historico:[]};
+  const lapide={itens:[{id:"i1",nome:"Arroz",excluido:true,
+      atualizadoEm:1000}],
+    faltas:[{id:"f1",nome:"Café",excluido:true,atualizadoEm:1000}],
+    estoque:[{id:"e1",nome:"Café",tem:0,excluido:true,
+      atualizadoEm:1000,
+      variantes:[{marca:"Caboclo",tem:0,excluido:true,
+        atualizadoEm:1000}]}],
+    historico:[]};
+  eq(0,fundirEstadoServidor(ativo,lapide).itens
+    .filter(i=>!i.excluido).length,"worker empate lapide vence item");
+  eq(0,fundirEstadoServidor(lapide,ativo).itens
+    .filter(i=>!i.excluido).length,"worker empate lapide vence item inverso");
+  eq(0,fundirEstadoServidor(ativo,lapide).faltas
+    .filter(i=>!i.excluido).length,"worker empate lapide vence falta");
+  eq(0,fundirEstadoServidor(ativo,lapide).estoque
+    .filter(i=>!i.excluido).length,"worker empate lapide vence estoque");
+  eq(0,fundirEstadoServidor(lapide,ativo).estoque
+    .filter(i=>!i.excluido).length,
+    "worker empate lapide vence estoque inverso");
+}
+{
+  // exclusao manual tamanho compativel unico nao ressuscita copia
+  const st={itens:[
+    {id:"a",nome:"Leite",tamanhoEmbalagem:"1 L",excluido:true,
+     excluidaManual:true,atualizadoEm:2000},
+    {id:"b",nome:"Leite",atualizadoEm:1000}],faltas:[],estoque:[],
+    historico:[]};
+  eq(0,fundirEstadoServidor(st,st).itens.filter(i=>!i.excluido).length,
+     "worker exclusao manual mata copia sem tamanho unico");
+  const amb={faltas:[
+    {id:"a",nome:"Margarina",tamanhoEmbalagem:"500 g",excluido:true,
+     excluidaManual:true,atualizadoEm:2000},
+    {id:"b",nome:"Margarina",atualizadoEm:1000},
+    {id:"c",nome:"Margarina",tamanhoEmbalagem:"1 kg",
+     atualizadoEm:1000}],itens:[],estoque:[],historico:[]};
+  eq(2,fundirEstadoServidor(amb,amb).faltas
+    .filter(i=>!i.excluido).length,
+    "worker exclusao ambigua sem tamanho fica");
+}
+{
+  // dedupe vencedor mais novo, lapide vencedor-1 nao mata vencedor
+  const st={faltas:[
+    {id:"velha",nome:"Leite",qtd:1,tamanhoEmbalagem:"1 L",
+     atualizadoEm:1000},
+    {id:"nova",nome:"Leite",qtd:2,atualizadoEm:2000}],
+    itens:[],estoque:[],historico:[]};
+  const f1=fundirEstadoServidor(st,st);
+  const venc=f1.faltas.find(x=>!x.excluido);
+  const lap=f1.faltas.find(x=>x.excluido);
+  eq("nova",venc.id,"worker dedupe mais novo vencedor");
+  eq(true,lap.atualizadoEm<venc.atualizadoEm,
+     "worker dedupe lapide vencedor-1");
+  eq(1,fundirEstadoServidor(f1,f1).faltas
+    .filter(x=>!x.excluido).length,"worker dedupe nao mata vencedor");
+}
+{
+  // PUT /estado devolve estado fundido; sem alteracao nao grava
+  const kv=new Map();let puts=0;
+  const env={TOKEN:"token-teste",MERCADO_KV:{
+    get:async(k)=>kv.get(k)||null,
+    put:async(k,v)=>{puts++;kv.set(k,v);}}};
+  const guardado={limiteCentavos:50000,limiteAtualizadoEm:2000,
+    atualizadoEm:2000,itens:[],faltas:[],estoque:[],historico:[]};
+  kv.set("estado",JSON.stringify(guardado));
+  const antigo={limiteCentavos:30000,limiteAtualizadoEm:1000,
+    atualizadoEm:3000,itens:[],faltas:[],estoque:[],historico:[]};
+  const req=new Request("https://exemplo.test/estado",{method:"PUT",
+    headers:{Authorization:"Bearer token-teste",
+      "Content-Type":"application/json"},
+    body:JSON.stringify(antigo)});
+  const resp=await worker.fetch(req,env);
+  const corpo=await resp.json();
+  eq(true,corpo.ok,"worker put ok");
+  eq(50000,corpo.estado.limiteCentavos,
+     "worker put devolve fundido sem voltar limite");
+  const putsAntes=puts;
+  const req2=new Request("https://exemplo.test/estado",{method:"PUT",
+    headers:{Authorization:"Bearer token-teste",
+      "Content-Type":"application/json"},
+    body:kv.get("estado")});
+  const resp2=await worker.fetch(req2,env);
+  const corpo2=await resp2.json();
+  eq(true,!!corpo2.semAlteracao,"worker put sem alteracao marca");
+  eq(true,!!corpo2.estado,"worker put sem alteracao devolve estado");
+  eq(putsAntes,puts,"worker put sem alteracao nao grava");
+}
+
 console.log(`${ok} passaram, ${falhas} falharam`);
 process.exit(falhas ? 1 : 0);

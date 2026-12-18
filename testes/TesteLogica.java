@@ -27,8 +27,20 @@ public class TesteLogica{ static int ok=0,falhas=0;
   c=Logica.interpretar("Muse, arroz por vinte e um reais e vinte e nove centavos");
   eq(2129L,c.precoUnit,"extenso preco"); eq("Arroz",c.nome,"extenso nome");
   // dinheiro
-  eq("R$ 45,00",Logica.fmt(4500),"fmt"); eq("R$ 0,05",Logica.fmt(5),"fmt5");
+  eq("R$ 45,00",Logica.fmt(4500),"fmt"); eq("R$ 44,04",Logica.fmt(4404),"fmt virgula carrinho"); eq("15,00",Logica.mascaraCentavos("1500"),"mascara 1500 vira 15,00"); eq("1.500,00",Logica.mascaraCentavos("150000"),"mascara 150000 vira 1.500,00"); eq("0,05",Logica.mascaraCentavos("5"),"mascara 5 centavos"); eq("",Logica.mascaraCentavos(""),"mascara vazia"); eq("R$ 1.234,56",Logica.fmt(123456),"fmt milhar ponto decimal virgula"); eq("R$ 0,05",Logica.fmt(5),"fmt5");
   eq(2099L,Logica.parsePrecoDigitado("20,99"),"parse digitado"); eq(1500L,Logica.parsePrecoDigitado("15"),"parse 15");
+  // teclado decimal da Su nao tem virgula: ponto vale decimal
+  eq(160L,Logica.parsePrecoDigitado("1.60"),"parse 1.60 ponto decimal");
+  eq(160L,Logica.parsePrecoDigitado("1,60"),"parse 1,60 virgula decimal");
+  eq(160L,Logica.parsePrecoDigitado("1.6"),"parse 1.6");
+  eq(490L,Logica.parsePrecoDigitado("4.90"),"parse desconto nov 4.90");
+  eq(1198L,Logica.parsePrecoDigitado("11.98"),"parse desconto dez 11.98");
+  eq(123456L,Logica.parsePrecoDigitado("1.234,56"),"parse milhar br");
+  eq(123456L,Logica.parsePrecoDigitado("1,234.56"),"parse milhar ponto decimal");
+  eq(123400L,Logica.parsePrecoDigitado("1.234"),"parse milhar sem centavos");
+  eq(160L,Logica.parsePrecoDigitado("R$ 1.60"),"parse com R$ e ponto");
+  eq("Molho de tomate · Predilecta",Logica.nomeLimpoNota("M tom predilect 300g"),"nota molho nome limpo");
+  eq("Óleo de soja · Soya",Logica.nomeLimpoNota("Ol sj soya pet 900ml"),"nota oleo nome limpo");
   eq(25624L,Logica.faltamLimite(30000,4376),"limite faltam"); eq(-1000L,Logica.faltamLimite(30000,31000),"limite passou");
   eq(true,Logica.mesmoItem("Café","cafe"),"mesmo item"); eq(true,Logica.mesmoItem("Sabão em pó","sabao"),"mesmo item 2");
   eq("Limpeza e higiene",Logica.categoriaSugerida("detergente"),"categoria limpeza");
@@ -254,6 +266,17 @@ public class TesteLogica{ static int ok=0,falhas=0;
   eq("comprei 3 café",Logica.juntarTrechos("comprei 3 café","3 café"),"ptt nao repete trecho");
   eq("acabou o leite",Logica.juntarTrechos("","acabou o leite"),"ptt primeiro trecho");
   eq("acabou o leite",Logica.juntarTrechos("acabou o leite",""),"ptt trecho vazio mantem");
+  // microfone sem barulho: silencio/erro nao rearma em loop apitando
+  eq(true,Logica.deveRearmarVoz(false,1),"voz ptt primeira pausa rearma");
+  eq(true,Logica.deveRearmarVoz(false,5),"voz ptt pausas toleradas");
+  eq(false,Logica.deveRearmarVoz(false,6),"voz ptt silencio demais para");
+  eq(true,Logica.deveRearmarVoz(true,3),"voz maos livres tolera pouco");
+  eq(false,Logica.deveRearmarVoz(true,4),"voz maos livres silencio desliga");
+  eq(false,Logica.deveRearmarVoz(true,0),"voz sem falha nao rearma sozinho");
+  eq(true,Logica.atrasoRearmeVoz(true,3)>Logica.atrasoRearmeVoz(true,1),
+     "voz rearme espera cada vez mais");
+  eq(true,Logica.atrasoRearmeVoz(false,1)>=450,
+     "voz ptt nao rearma instantaneo apitando");
   
   // --- defeito QR 15/12: variantes + parser local + erro honesto ---
   String chaveQ="352612"+"0".repeat(37);
@@ -955,6 +978,25 @@ public class TesteLogica{ static int ok=0,falhas=0;
   eq(true,compFam.contains("Dividido por 3 pessoas: R$ 30,00 pra cada um"),"compartilhar divisao");
   String compSem=Logica.textoCompartilharFamilia("",java.util.Arrays.asList("Café — 1"),0,0);
   eq(true,compSem.contains("Lista de compras")&&!compSem.contains("Total:"),"compartilhar sem total nao inventa");
+  // ideias Mapew no desenho da Su
+  eq(true,Logica.listaCompleta(3,3),"lista completa 3 de 3");
+  eq(false,Logica.listaCompleta(2,3),"lista incompleta nao completa");
+  eq(false,Logica.listaCompleta(0,0),"lista vazia nao completa");
+  eq(true,Logica.textoListaCompleta(3,3).contains("nada esquecido"),"lista completa texto");
+  eq(598L,Logica.diferencaCupom(28920,29518),"diferenca cupom novembro mapew");
+  eq("+R$ 5,98",Logica.textoDiferencaCupom(28920,29518),"diferenca cupom texto mais");
+  eq("−R$ 4,90",Logica.textoDiferencaCupom(30008,29518),"diferenca cupom desconto a favor");
+  eq("bateu certinho",Logica.textoDiferencaCupom(29518,29518),"diferenca cupom zero");
+  eq(true,Logica.cupomBateu(28920,0),"cupom bateu sem pagou a mais");
+  eq(false,Logica.cupomBateu(28920,150),"cupom nao bateu pagou a mais gondola");
+  eq(false,Logica.cupomBateu(0,0),"cupom sem esperado nao inventa bateu");
+  eq(true,Logica.textoEstimativa(0,3,3).contains("3 sem preço ainda"),"estimativa sem preco honesta");
+  eq(true,Logica.textoEstimativa(9707,10,0,1).contains("R$ 97,07"),"estimativa virgula 97,07 nunca ponto");
+  eq(false,Logica.textoEstimativa(9707,10,0,1).contains("97.07"),"estimativa sem ponto decimal");
+  eq(true,Logica.textoEstimativa(9707,10,0,1).contains("10 itens"),"estimativa contador inclui oculto");
+  eq(true,Logica.textoEstimativa(9707,10,0,1).contains("1 oculto na categoria"),"estimativa rotula oculto");
+  eq(true,Logica.textoFaltamLimite(30000,0).contains("Faltam R$ 300,00"),"faltam limite inteiro");
+  eq(true,Logica.textoFaltamLimite(30000,31000).contains("Passou R$ 10,00"),"passou limite");
   // adicionar escrevendo junto: 2 leite 4,50
   eq("leite|2|450",String.join("|",Logica.interpretarAdicaoRapida("2 leite 4,50")),"rapido qtd nome preco");
   eq("leite|1|450",String.join("|",Logica.interpretarAdicaoRapida("leite 4,50")),"rapido nome preco");
@@ -1009,5 +1051,307 @@ public class TesteLogica{ static int ok=0,falhas=0;
   c=Logica.interpretar("tenho um sabonete Flor de Ypê Frésia e Pêssego");
   eq("ESTOQUE",c.tipo,"estoque sabonete tipo");
   eq("Frésia e Pêssego",c.fragrancia,"estoque fragrancia no nome");
+  // confirmar estoque: voz com/sem marca e valor (Su 17/12/2026)
+  c=Logica.interpretar("tenho 2 açúcar refinado");
+  eq("ESTOQUE",c.tipo,"estoque sem marca tipo"); eq(2,c.qtd,"estoque sem marca qtd");
+  eq("",c.marca,"estoque sem marca fica vazio pra perguntar");
+  eq(0L,c.precoUnit,"estoque sem valor fica vazio pra perguntar");
+  c=Logica.interpretar("tenho 1 café Caboclo por 18,89 cada");
+  eq("ESTOQUE",c.tipo,"estoque marca valor tipo");
+  eq("Caboclo",c.marca,"estoque marca falada preenche");
+  eq(1889L,c.precoUnit,"estoque valor falado preenche");
+  eq(true,c.qtdInformada,"estoque quantidade falada marcada");
+  c=Logica.interpretarNaTela("açúcar refinado","estoque");
+  eq("ESTOQUE",c.tipo,"estoque sem quantidade tipo");
+  eq(false,c.qtdInformada,"estoque sem quantidade nao zera nem vira 1");
+  // etiqueta da gondola por foto (Mapew/Assai): 2-3 valores, vale
+  // o da quantidade; sem regra segura ela toca, nunca chuta
+  Logica.Etiqueta et=Logica.interpretarEtiquetaOcr(
+    "AMACIANTE DOWNY 1,2L\nVAREJO R$ 23,99\nATACADO R$ 21,49\nR$ 19,99/kg");
+  eq("Amaciante",et.nome,"etiqueta nome tipo"); eq("Downy",et.marca,"etiqueta marca");
+  eq(0L,et.precoCentavos,"etiqueta varejo x atacado sem regra ela escolhe");
+  eq(2,et.precos.size(),"etiqueta dois precos rotulados");
+  eq("atacado",et.precos.get(0).rotulo,"etiqueta rotulo atacado primeiro");
+  eq("varejo",et.precos.get(1).rotulo,"etiqueta rotulo varejo");
+  eq("1,2 L",et.tamanho,"etiqueta tamanho");
+  eq(true,et.alternativas.contains("por unidade/kg"),"etiqueta kg so referencia");
+  et=Logica.interpretarEtiquetaOcr("CAFE CABOCLO 500G\nR$ 18,89");
+  eq("Café",et.nome,"etiqueta cafe nome"); eq("Caboclo",et.marca,"etiqueta cafe marca");
+  eq(1889L,et.precoCentavos,"etiqueta preco unico"); eq("500 g",et.tamanho,"etiqueta cafe tamanho");
+  et=Logica.interpretarEtiquetaOcr("MOLHO DE TOMATE PREDILECTA 300G\nATACADO 1,45\nCARTAO CLUBE 1,39");
+  eq(0L,et.precoCentavos,"etiqueta so atacado nao inventa varejo");
+  eq(true,et.aviso.contains("toca no valor"),"etiqueta aviso escolher preco");
+  eq(2,et.precos.size(),"etiqueta atacado e clube rotulados");
+  et=Logica.interpretarEtiquetaOcr("LEITE INTEGRAL LIDER 1L\nDE 6,99\nPOR 5,49");
+  eq(549L,et.precoCentavos,"etiqueta por rotulado vence de");
+  et=Logica.interpretarEtiquetaOcr("ARROZ ASSAI CHEF 5KG\n32,90\n29,90");
+  eq(0L,et.precoCentavos,"etiqueta dois precos sem rotulo ambiguo");
+  eq(2,et.precos.size(),"etiqueta dois valores lidos pra escolher");
+  // foto da Su (Assai): cabecalho ATACADO VAREJO, valores embaixo
+  et=Logica.interpretarEtiquetaOcr(
+    "CAFE UNIAO TRADICIONAL 500G\nATACADO VAREJO\n12,48 13,48");
+  eq(2,et.precos.size(),"assai dois valores da foto");
+  eq("atacado",et.precos.get(0).rotulo,"assai 12,48 atacado");
+  eq(1248L,et.precos.get(0).centavos,"assai atacado valor");
+  eq("varejo",et.precos.get(1).rotulo,"assai 13,48 varejo");
+  eq(1348L,et.precos.get(1).centavos,"assai varejo valor");
+  eq(0L,et.precoCentavos,"assai sem regra quantidade nao assume");
+  eq(0L,et.precoParaQuantidade(5),"assai sem qtd minima nao decide");
+  et=Logica.interpretarEtiquetaOcr(
+    "CAFE BOM JESUS 500G\nATACADO A PARTIR DE 3 UN 13,48\nVAREJO 13,98");
+  eq(3,et.precos.get(0).qtdMinima,"assai qtd minima atacado");
+  eq(1398L,et.precoCentavos,"assai 1 un vale varejo");
+  eq(1398L,et.precoParaQuantidade(2),"assai 2 un varejo");
+  eq(1348L,et.precoParaQuantidade(3),"assai 3 un atacado");
+  eq(1348L,et.precoParaQuantidade(6),"assai 6 un atacado");
+  et=Logica.interpretarEtiquetaOcr(
+    "CAFE UNIAO 500G\nATACADO A PARTIR DE 3 UNIDADES\n12,48\nVAREJO\n13,48");
+  eq(1248L,et.precoParaQuantidade(3),"assai regra linha acima atacado");
+  eq(1348L,et.precoParaQuantidade(1),"assai regra linha acima varejo");
+  et=Logica.interpretarEtiquetaOcr(
+    "CAFE UNIAO 500G\nATACADO A PARTIR DE 3 UN 12,48\n"
+    +"CARTAO CLUBE 12,98\nVAREJO 13,48");
+  eq(3,et.precos.size(),"assai tres valores com clube");
+  eq(1348L,et.precoCentavos,"assai clube 1 un varejo selecionado");
+  eq(1248L,et.precoParaQuantidade(3),"assai clube 3 un atacado");
+  eq(1348L,et.precoParaQuantidade(1),"assai clube botao manual continua");
+  et=Logica.interpretarEtiquetaOcr("CAFE UNIAO 500G\n12,48 13,48");
+  eq(2,et.precos.size(),"assai valores sem rotulo lidos");
+  eq(0L,et.precoCentavos,"assai valores sem rotulo nao assume menor");
+  eq(2,Logica.precosEtiquetaDe(et.precosSerializados()).size(),
+    "etiqueta precos serializam pra confirmacao");
+  // video da Su: etiqueta pequena no monitor, abas do navegador
+  // em volta — nome tem que vir da etiqueta, perto dos precos
+  et=Logica.interpretarEtiquetaOcr(
+    "ominiraatelie cpu/anota-ai contexto ano\n"
+    +"Niniraatelie cpu/anot cad contexto ano\n"
+    +"ASSAI ETIQUETA DE TESTE\nCAFE TORRADO E MOIDO\n"
+    +"BOM JESUS TRADICIONAL 500g\n"
+    +"ATACADO a partir de 3 un R$ 13,48\n"
+    +"CLUBE no cartao R$ 13,78\nVAREJO 1 unidade R$ 13,98");
+  eq("Café",et.nome,"video etiqueta nome cafe nao aba");
+  eq("Bom Jesus",et.marca,"video etiqueta marca");
+  eq("500 g",et.tamanho,"video etiqueta tamanho");
+  eq(3,et.precos.size(),"video etiqueta tres precos");
+  eq(1398L,et.precos.get(2).centavos,"video etiqueta varejo 13,98");
+  eq(1398L,et.precoCentavos,"video etiqueta 1 un varejo");
+  eq(1348L,et.precoParaQuantidade(3),"video etiqueta 3 un atacado");
+  // imagem etiqueta-teste-assai.png (texto dela)
+  et=Logica.interpretarEtiquetaOcr(
+    "ASSAI - ETIQUETA DE TESTE\nCAFE TORRADO E MOIDO\n"
+    +"BOM JESUS TRADICIONAL 500g\nATACADO\na partir de 3 un\n"
+    +"R$ 13,48\nCLUBE\nno cartao\nR$ 13,78\nVAREJO\n"
+    +"1 unidade\nR$ 13,98");
+  eq("Café",et.nome,"imagem teste nome"); eq("Bom Jesus",et.marca,"imagem teste marca");
+  eq(3,et.precos.size(),"imagem teste tres precos");
+  eq(3,et.precos.get(0).qtdMinima,"imagem teste atacado qtd minima");
+  eq(true,Logica.pontuacaoEtiqueta(et)>30,"etiqueta pontuacao leitura boa");
+  eq(1398L,et.precoCentavos,"imagem teste 1 un varejo selecionado");
+  eq(1348L,et.precoParaQuantidade(3),"imagem teste 3 un atacado");
+  eq(true,Logica.etiquetaCompleta(et),"imagem teste completa 3 precos");
+  // print real Su v2.25: faixa leu "Cafe e moiido" e so varejo;
+  // colunas leem atacado/clube e a juncao mostra os 3 botoes
+  Logica.Etiqueta faixa=Logica.interpretarEtiquetaOcr(
+    "CAFE E MOIIDO\nBOM JESUS TRADICIONAL 500g\nVAREJO 13,98");
+  eq("Café",faixa.nome,"print etiqueta cafe nao cafe e moiido");
+  eq("Bom Jesus",faixa.marca,"print etiqueta marca");
+  eq(1,faixa.precos.size(),"print etiqueta faixa so varejo");
+  java.util.List<Logica.Etiqueta> passadas=new java.util.ArrayList<>();
+  passadas.add(faixa);
+  passadas.add(Logica.interpretarEtiquetaOcr(
+    "ATACADO\na partir de 3 un\nR$ 13,48"));
+  passadas.add(Logica.interpretarEtiquetaOcr(
+    "CLUBE\nno cartao\nR$ 13,78"));
+  et=Logica.mesclarEtiquetas(passadas);
+  eq("Café",et.nome,"print etiqueta juncao nome");
+  eq(3,et.precos.size(),"print etiqueta juncao tres precos");
+  eq("atacado",et.precos.get(0).rotulo,"print etiqueta atacado rotulo");
+  eq(1348L,et.precos.get(0).centavos,"print etiqueta atacado 13,48");
+  eq(3,et.precos.get(0).qtdMinima,"print etiqueta atacado a partir 3");
+  eq(1378L,et.precos.get(1).centavos,"print etiqueta clube 13,78");
+  eq(1398L,et.precos.get(2).centavos,"print etiqueta varejo 13,98");
+  eq(1398L,et.precoCentavos,"print etiqueta qtd1 varejo");
+  eq(1348L,et.precoParaQuantidade(3),"print etiqueta qtd3 atacado");
+  // OCR em colunas: rotulos em linhas separadas e virgula virando
+  // espaco nos precos grandes
+  et=Logica.interpretarEtiquetaOcr(
+    "CAFE TORRADO E MOIIDO\nBOM JESUS TRADICIONAL 500g\n"
+    +"ATACADO\nCLUBE\nVAREJO\na partir de 3 un\n"
+    +"13 48 13 78 13 98");
+  eq("Café",et.nome,"etiqueta colunas nome cafe");
+  eq(3,et.precos.size(),"etiqueta colunas tres precos espacados");
+  eq(1348L,et.precos.get(0).centavos,"etiqueta colunas atacado");
+  eq(1378L,et.precos.get(1).centavos,"etiqueta colunas clube");
+  eq(1398L,et.precoCentavos,"etiqueta colunas qtd1 varejo");
+  eq(1348L,et.precoParaQuantidade(3),"etiqueta colunas qtd3 atacado");
+  // print real Su v2.26: 3 precos certos, mas item veio
+  // "BOM JESUS TRADICIONAL 500g" em vez de Cafe
+  et=Logica.interpretarEtiquetaOcr(
+    "BOM JESUS TRADICIONAL 500g\nATACADO a partir de 3 un R$ 13,48\n"
+    +"CLUBE no cartao R$ 13,78\nVAREJO 1 unidade R$ 13,98");
+  eq("Café",et.nome,"print v2.26 item cafe nao marca");
+  eq("Bom Jesus",et.marca,"print v2.26 marca separada");
+  eq("500 g",et.tamanho,"print v2.26 tamanho separado");
+  eq(3,et.precos.size(),"print v2.26 tres precos");
+  eq(1398L,et.precoCentavos,"print v2.26 qtd1 varejo");
+  eq(1348L,et.precoParaQuantidade(3),"print v2.26 qtd3 atacado");
+  eq(true,Logica.etiquetaCompleta(et),"print v2.26 completa nome limpo");
+  // juncao: passada so-marca com 3 precos nao vence nome Cafe
+  passadas=new java.util.ArrayList<>();
+  passadas.add(Logica.interpretarEtiquetaOcr(
+    "BOM JESUS TRADICIONAL 500g\nATACADO a partir de 3 un 13,48\n"
+    +"CLUBE 13,78\nVAREJO 13,98"));
+  passadas.add(Logica.interpretarEtiquetaOcr(
+    "CAFE TORRADO E MOIDO\nVAREJO 13,98"));
+  et=Logica.mesclarEtiquetas(passadas);
+  eq("Café",et.nome,"print v2.26 juncao nome cafe");
+  eq("Bom Jesus",et.marca,"print v2.26 juncao marca");
+  // marca+tradicional sem descritor de cafe nao inventa item
+  et=Logica.interpretarEtiquetaOcr(
+    "UNIAO TRADICIONAL 500g\nATACADO a partir de 3 un 13,48\n"
+    +"CLUBE 13,78\nVAREJO 13,98");
+  eq("",et.nome,"etiqueta so marca nao vira item");
+  eq(false,Logica.etiquetaCompleta(et),"etiqueta so marca incompleta");
+  et=Logica.interpretarEtiquetaOcr("SUCO EM PO TANG UVA 25G\nLEVE 4\nR$ 0,99");
+  eq("Suco em pó",et.nome,"etiqueta suco tipo"); eq("uva",et.sabor,"etiqueta suco sabor");
+  eq(4,et.qtd,"etiqueta leve quantidade"); eq(99L,et.precoCentavos,"etiqueta suco preco");
+  et=Logica.interpretarEtiquetaOcr("");
+  eq(0L,et.precoCentavos,"etiqueta vazia sem preco"); eq("",et.nome,"etiqueta vazia sem nome");
+  // camera automatica: nome+preco estaveis em 2 quadros abrem a
+  // confirmacao sem tocar em Ler etiqueta (Su 17/12/2026)
+  Logica.Etiqueta quadro1=Logica.interpretarEtiquetaOcr(
+    "CAFE TORRADO E MOIDO\nBOM JESUS TRADICIONAL 500g\n"
+    +"ATACADO a partir de 3 un 13,48\nCLUBE 13,78\nVAREJO 13,98");
+  Logica.Etiqueta quadro2=Logica.interpretarEtiquetaOcr(
+    "CAFE E MOIIDO\nBOM JESUS TRADICIONAL 500g\n"
+    +"ATACADO a partir de 3 un 13,48\nCLUBE 13,78\nVAREJO 13,98");
+  eq(true,Logica.etiquetaProntaAutomatica(quadro1),
+    "etiqueta automatica pronta nome e precos");
+  eq(Logica.assinaturaEtiqueta(quadro1),
+    Logica.assinaturaEtiqueta(quadro2),
+    "etiqueta automatica assinatura estavel dois quadros");
+  eq(false,Logica.etiquetaProntaAutomatica(et),
+    "etiqueta automatica vazia nao abre");
+  eq("",Logica.assinaturaEtiqueta(et),
+    "etiqueta automatica vazia sem assinatura");
+  Logica.Etiqueta quadroPrecoMudou=Logica.interpretarEtiquetaOcr(
+    "CAFE TORRADO E MOIDO\nBOM JESUS TRADICIONAL 500g\n"
+    +"ATACADO a partir de 3 un 13,48\nCLUBE 13,78\nVAREJO 14,98");
+  eq(false,Logica.assinaturaEtiqueta(quadro1).equals(
+    Logica.assinaturaEtiqueta(quadroPrecoMudou)),
+    "etiqueta automatica preco mudou nao confirma");
+  // print v2.27: qtd4 atacado selecionado, aviso vermelho velho
+  // fragmentado no topo — com preco escolhido ele some
+  String avisoToca="A etiqueta tem mais de um preço — toca no valor "
+    +"que você vai pagar (depende da quantidade).";
+  eq(false,Logica.avisoEtiquetaVisivel(avisoToca,quadro1.precos,1348L),
+    "aviso etiqueta some com atacado escolhido qtd4");
+  eq(true,Logica.avisoEtiquetaVisivel(avisoToca,quadro1.precos,0L),
+    "aviso etiqueta aparece sem preco escolhido");
+  eq(true,Logica.avisoEtiquetaVisivel(
+    "Não li o nome — digita o item.",quadro1.precos,1348L),
+    "aviso etiqueta outro continua visivel");
+  // print Su 17/12/2026: clube virou 13,98 e varejo R$ 113,78
+  // (borda "|" da coluna lida como "1") — saneia e remapeia
+  et=Logica.interpretarEtiquetaOcr(
+    "CAFE TORRADO E MOIDO\nBOM JESUS TRADICIONAL 500g\n"
+    +"ATACADO a partir de 3 un R$ 13,48\n"
+    +"CLUBE no cartao R$ 13,98\nVAREJO 1 unidade R$ 113,78");
+  eq(3,et.precos.size(),"print 113 tres precos");
+  eq(1348L,et.precos.get(0).centavos,"print 113 atacado 13,48");
+  eq(1378L,et.precos.get(1).centavos,"print 113 clube 13,78 nao 13,98");
+  eq(1398L,et.precos.get(2).centavos,"print 113 varejo 13,98 nao 113,78");
+  eq(1398L,et.precoCentavos,"print 113 qtd1 varejo");
+  eq(1348L,et.precoParaQuantidade(4),"print 113 qtd4 atacado");
+  eq(true,Logica.etiquetaCompleta(et),"print 113 completa saneada");
+  // juncao de passadas com clube conflitante escolhe trio coerente
+  passadas=new java.util.ArrayList<>();
+  passadas.add(Logica.interpretarEtiquetaOcr(
+    "CAFE TORRADO E MOIDO\nBOM JESUS 500g\nVAREJO 13,98"));
+  passadas.add(Logica.interpretarEtiquetaOcr(
+    "ATACADO a partir de 3 un 13,48\nCLUBE 13,98\nVAREJO 113,78"));
+  et=Logica.mesclarEtiquetas(passadas);
+  eq(3,et.precos.size(),"juncao 113 tres precos");
+  eq(1378L,et.precos.get(1).centavos,"juncao 113 clube 13,78");
+  eq(1398L,et.precos.get(2).centavos,"juncao 113 varejo 13,98");
+  // automatica rapida: completa confirma na hora, so varejo
+  // rotulado espera passadas, preco unico confirma em 2 iguais
+  eq(true,Logica.etiquetaConfirmarAutomatica(et,1,false),
+    "automatica completa confirma sem repetir ciclo");
+  Logica.Etiqueta soVarejo=Logica.interpretarEtiquetaOcr(
+    "CAFE BOM JESUS 500g\nVAREJO 13,98");
+  eq(false,Logica.etiquetaConfirmarAutomatica(soVarejo,2,false),
+    "automatica so varejo espera atacado clube");
+  eq(true,Logica.etiquetaConfirmarAutomatica(soVarejo,1,true),
+    "automatica so varejo abre apos passadas");
+  Logica.Etiqueta unico=Logica.interpretarEtiquetaOcr(
+    "CAFE CABOCLO 500G\nR$ 18,89");
+  eq(false,Logica.etiquetaConfirmarAutomatica(unico,1,false),
+    "automatica preco unico uma leitura nao abre");
+  eq(true,Logica.etiquetaConfirmarAutomatica(unico,2,false),
+    "automatica preco unico duas iguais abre");
+  // leitura QR rapida (Su: cabia na tela mas demorava reconhecer)
+  eq(1280,Logica.escolherLarguraCameraQr(new int[]{640,1280,1920}),"qr camera prefere 1280");
+  eq(1440,Logica.escolherLarguraCameraQr(new int[]{1440,1920}),"qr camera evita 1920 pesado");
+  eq(1280,Logica.escolherLarguraCameraQr(null),"qr camera padrao 1280");
+  eq("rapida",Logica.estrategiaLeituraQr(0),"qr tentativa rapida manda");
+  eq("centro",Logica.estrategiaLeituraQr(1),"qr centro as vezes");
+  eq("barras",Logica.estrategiaLeituraQr(3),"qr codigo barras da chave raro");
+  eq("invertido",Logica.estrategiaLeituraQr(6),"qr invertido raro");
+  eq("caprichada",Logica.estrategiaLeituraQr(8),"qr try harder so de vez em quando");
+  eq("rapida",Logica.estrategiaLeituraQr(9),"qr ciclo volta pra rapida");
+  // cenoura da nota dez: 0,390kg, preco/kg 6,49, cheio 2,53 (Su:
+  // nao veio valor) — total da nota manda, sem total calcula do kg
+  eq(253L,Logica.subtotal(1,649,253L,true,390,0),"cenoura cheio da nota");
+  eq(253L,Logica.subtotal(1,649,null,true,390,0),"cenoura sem total calcula kg");
+  eq(0L,Logica.subtotal(1,0,null,true,390,0),"peso sem preco nao inventa");
+  // ingrediente de receita online (pudim): nome/qtd/unidade
+  eq("Leite condensado",Logica.ingredienteReceita("1 lata de leite condensado")[0],"receita leite condensado nome");
+  eq("lata",Logica.ingredienteReceita("1 lata de leite condensado")[2],"receita lata unidade");
+  eq("3",Logica.ingredienteReceita("3 ovos")[1],"receita ovos qtd");
+  eq("Ovos",Logica.ingredienteReceita("3 ovos")[0],"receita ovos nome");
+  eq("500",Logica.ingredienteReceita("500 g de carne moída")[1],"receita carne qtd");
+  eq("g",Logica.ingredienteReceita("500 g de carne moída")[2],"receita carne unidade");
+  eq("Açúcar",Logica.ingredienteReceita("1 xícara de açúcar")[0],"receita acucar nome");
+  eq("bolo de fubá",Logica.siteReceita("bolo de fubá Panelinha")[0],"busca receita prato panelinha");
+  eq("panelinha.com.br",Logica.siteReceita("bolo de fubá Panelinha")[1],"busca receita dominio panelinha");
+  eq("Panelinha",Logica.siteReceita("bolo de fubá Panelinha")[2],"busca receita fonte panelinha");
+  eq("tudogostoso.com.br",Logica.siteReceita("pudim tudo gostoso")[1],"busca receita tudogostoso");
+  eq("maisgostoso.com.br",Logica.siteReceita("bolo de cenoura Mais Gostoso")[1],"busca receita mais gostoso");
+  eq("",Logica.siteReceita("pudim de leite condensado")[1],"busca receita sem site");
+  eq("Açúcar",Logica.ingredienteReceita("2 copos (250 ml) de açúcar")[0],"receita copos acucar nome");
+  eq("copo",Logica.ingredienteReceita("2 copos (250 ml) de açúcar")[2],"receita copos unidade");
+  eq("Óleo",Logica.ingredienteReceita("1 copo de óleo")[0],"receita copo oleo nome");
+  eq("Fubá",Logica.ingredienteReceita("1 copo de fubá")[0],"receita copo fuba nome");
+  eq(true,Logica.linkDoDominio("https://panelinha.com.br/receita/bolo","panelinha.com.br"),"panelinha link certo");
+  eq(true,Logica.linkDoDominio("https://www.panelinha.com.br/receita/bolo","panelinha.com.br"),"panelinha subdominio");
+  eq(false,Logica.linkDoDominio("https://www.tudogostoso.com.br/receita/bolo","panelinha.com.br"),"panelinha nao vira tudogostoso");
+  eq(false,Logica.linkDoDominio("https://panelinha.com.br.evil.com/bolo","panelinha.com.br"),"panelinha dominio falso nao");
+  String[] recFoto=Logica.receitaDeTextoOcr(
+    "Pudim de leite condensado\nIngredientes\n1 lata de leite condensado\n3 ovos\nModo de preparo\nBata tudo no liquidificador.\nAsse em banho-maria por 45 minutos.");
+  eq("Pudim de leite condensado",recFoto[0],"receita foto nome");
+  eq(true,recFoto[1].contains("1 lata de leite condensado"),"receita foto ingredientes");
+  eq(true,recFoto[1].contains("3 ovos"),"receita foto ovos");
+  eq(true,recFoto[2].contains("banho-maria"),"receita foto preparo");
+  String[] recPrint=Logica.receitaDeTextoOcr(
+    "Bolo de fuba\n2 copos de acucar\n1 copo de oleo\nMisture os secos e depois os liquidos mexendo bem ate ficar homogeneo.");
+  eq("Bolo de fubá",recPrint[0],"receita print nome");
+  eq(true,recPrint[1].contains("2 copos"),"receita print ingrediente sem cabecalho");
+  eq(true,recPrint[2].contains("Misture"),"receita print preparo sem cabecalho");
+
+  // auditoria: acabou explicito zera, falta so anota
+  c=Logica.interpretar("acabou o café");
+  eq("FALTA_CASA",c.tipo,"acabou tipo falta casa");
+  eq(true,c.acabouExplicito,"acabou explicito marca");
+  c=Logica.interpretar("estamos sem café");
+  eq(true,c.acabouExplicito,"estamos sem explicito");
+  c=Logica.interpretar("falta café");
+  eq("FALTA_CASA",c.tipo,"falta tipo falta casa");
+  eq(false,c.acabouExplicito,"falta nao zera estoque");
+  c=Logica.interpretar("ta faltando café");
+  eq(false,c.acabouExplicito,"faltando nao zera estoque");
+  eq("Mercearia",Logica.categoriaSugerida("Biscoito de manteiga"),"biscoito manteiga mercearia nao frios");
+  eq("Mercearia",Logica.categoriaSugerida("Bolacha de leite"),"bolacha mercearia");
+  eq("Frios",Logica.categoriaSugerida("Manteiga"),"manteiga sozinha frios");
 System.out.println(ok+" passaram, "+falhas+" falharam"); if(falhas>0)System.exit(1);
  } }

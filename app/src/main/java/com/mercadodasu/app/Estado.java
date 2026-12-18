@@ -862,7 +862,7 @@ public final class Estado {
       de rotulo. Comparacao so quando ha referencia: pagou mais =
       seta pra cima; economizou = seta pra baixo com a economia. */
   public static List<String[]> linhasResumoCompra(JSONObject r){
-    // ORDEM EXATA da Su: limite, desconto, infiltrados, itens, comparacao.
+    // ORDEM EXATA da Su: limite, desconto, infiltrados, comparacao.
     // Valor LOGO DEPOIS do rotulo, juntinho a esquerda — nada de valor
     // a direita com vao branco no meio ("nao quero assim, lado a lado,
     // porque vai ficar espaco em branco"). [0]=linha completa, [1]=valor.
@@ -882,8 +882,8 @@ public final class Estado {
     if(r.optLong("infiltradosCentavos")>0){
       String v=Logica.fmt(r.optLong("infiltradosCentavos"));
       linhas.add(new String[]{"🧺 Infiltrados — "+v,v}); }
-    int n=r.optJSONArray("itens")==null?0:r.optJSONArray("itens").length();
-    linhas.add(new String[]{"📦 "+n+(n==1?" item":" itens"),""});
+    // contagem de itens NAO entra aqui: ja esta no cabecalho do card
+    // ("Compra mensal · 4 itens") — repetir era defeito (print v2.53).
     // Comparativo da Su: preco PAGO (com desconto) contra preco pago na
     // compra anterior do mesmo item+marca. A linha antiga ("a mais que
     // pelos precos anteriores", baseada no ditado/gondola) saiu: registro

@@ -6,6 +6,16 @@ em 18/12/2026) e a numeração fora de ordem são histórico, não o estado atua
 O estado atual está no [README](README.md).
 
 ## Versões
+- **v2.54 (18/12/2026)**: 4 defeitos dos prints da Su na v2.53
+  ("pode corrigir"). (1) Estoque item aberto: fileira de ações
+  nunca corta texto — 5 botões viram 3+2, 4 viram 2+2, rótulos
+  encurtados nomeados ("🎯 Meta e mínimo", "🗑 Excluir"), letra
+  14. (2) Histórico: chips de filtro quebram em fileiras que
+  cabem, sem rolagem horizontal escondida ("📍 Todos os lugares"
+  inteiro). (3) Card da compra: contagem de itens uma vez só, no
+  cabeçalho (saiu do resumo). (4) "Completar/Colocar desconto"
+  virou botão normal nomeado, sem largura total (Histórico e
+  conferência do QR), função igual. Receitas intocada.
 - **v2.53 (18/12/2026)**: pacote dos Pacotes 2 e 3 aprovado nas
   prévias ("pode fazer todas as telas") + regra do destino.
   (1) Menu Opções enxuto abrindo de baixo: Compartilhar lista,

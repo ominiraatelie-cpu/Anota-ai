@@ -615,7 +615,7 @@ public class TesteEstado{ static int ok=0,falhas=0;
   for(int k=0;k<33;k++){ JSONObject it=new JSONObject(); it.put("nome","Item "+k); itsAssai.put(it); }
   regAssai.put("itens",itsAssai);
   java.util.List<String[]> resumo=Estado.linhasResumoCompra(regAssai);
-  eq(5,resumo.size(),"resumo assai sem linha confusa do ditado");
+  eq(4,resumo.size(),"resumo assai sem repetir contagem de itens");
   // ordem exata da Su: limite, desconto, infiltrados, itens, comparacao;
   // desconto sem discriminacao ganha a linha honesta sem dono (Su 15/12)
   eq("🎯 Limite era — R$ 300,00",resumo.get(0)[0],"resumo 1 limite juntinho");
@@ -626,15 +626,15 @@ public class TesteEstado{ static int ok=0,falhas=0;
      "resumo desconto sem dono honesto");
   eq("🧺 Infiltrados — R$ 26,22",resumo.get(3)[0],"resumo 3 infiltrados juntinho");
   eq("R$ 26,22",resumo.get(3)[1],"resumo infiltrados valor a direita");
-  eq("📦 33 itens",resumo.get(4)[0],"resumo 4 itens com emoji");
-  eq("",resumo.get(4)[1],"resumo itens sem valor");
+  eq(true,resumo.stream().noneMatch(l->l[0].contains("33 itens")),
+     "resumo nao repete itens do cabecalho");
   JSONObject regEco=new JSONObject(); regEco.put("tipo","mensal");
   regEco.put("comparativoPagoCentavos",-1500); regEco.put("comparativoItens",3);
   regEco.put("itens",new JSONArray());
   java.util.List<String[]> resumoEco=Estado.linhasResumoCompra(regEco);
-  eq("📦 0 itens",resumoEco.get(0)[0],"resumo eco itens antes da comparacao");
-  eq("▼ Pagou R$ 15,00 a menos que na compra anterior",resumoEco.get(1)[0],"resumo pago a menos");
-  eq("R$ 15,00",resumoEco.get(1)[1],"resumo pago a menos valor");
+  eq(1,resumoEco.size(),"resumo eco so comparacao, sem itens repetido");
+  eq("▼ Pagou R$ 15,00 a menos que na compra anterior",resumoEco.get(0)[0],"resumo pago a menos");
+  eq("R$ 15,00",resumoEco.get(0)[1],"resumo pago a menos valor");
   // exemplo da Su: Downy cheio 23,99 pago 17,90; mes que vem pago 22,00
   // -> comparativo pago x pago = +4,10 (nunca cheio x pago nem ditado)
   Estado compDowny=Estado.novo();
@@ -714,7 +714,7 @@ public class TesteEstado{ static int ok=0,falhas=0;
   eq(90L,Estado.divergenciasGondola(tol,null,null)[1],"a menos 0,90 a favor");
   JSONObject regExtraResumo=new JSONObject(); regExtraResumo.put("tipo","por-fora");
   regExtraResumo.put("limiteCentavos",30000); regExtraResumo.put("itens",itsAssai);
-  eq(1,Estado.linhasResumoCompra(regExtraResumo).size(),"extra sem limite no resumo");
+  eq(0,Estado.linhasResumoCompra(regExtraResumo).size(),"extra sem limite nem itens repetido no resumo");
   Estado apelidos=Estado.novo();
   eq("Ulisses",apelidos.apelidoLocal("Ulisses Alves Domingues E Cia"),"apelido padrao primeiro nome");
   eq("Assaí",apelidos.apelidoLocal("Assaí"),"apelido local curto inteiro");

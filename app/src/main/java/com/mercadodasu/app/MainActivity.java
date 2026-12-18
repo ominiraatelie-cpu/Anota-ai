@@ -272,7 +272,7 @@ public class MainActivity extends Activity {
       4 lado a lado (360 ou fonte grande), a fileira vira 2+2
       alinhado em vez de quebrar "- Usou" no meio do botao. */
   Button botaoAcaoEstoque(String s){ Button b=botaoSecundario(s);
-    b.setTextSize(13f*escalaLetra()*escalaFonteCard());
+    b.setTextSize(14f*escalaLetra()*escalaFonteCard());
     b.setSingleLine(true); b.setEllipsize(null); b.setMinHeight(dp(44));
     b.setPadding(dp(2),dp(4),dp(2),dp(4)); return b; }
   LinearLayout.LayoutParams lpAcaoEstoque(boolean primeiro){
@@ -318,7 +318,10 @@ public class MainActivity extends Activity {
     LinearLayout caixa=new LinearLayout(this);
     caixa.setOrientation(LinearLayout.VERTICAL);
     caixa.setPadding(0,dp(padTopo),0,dp(padBaixo));
-    int colunas=acoesEstoqueQuatroColunas()?botoes.length:2;
+    // 5 botoes nunca numa fileira so (print v2.53: "Editar met..."
+    // cortado): 3+2; 4 botoes 2+2; ate 3 lado a lado quando cabe.
+    int colunas=botoes.length>3?(botoes.length+1)/2
+      :acoesEstoqueQuatroColunas()?botoes.length:2;
     for(int i=0;i<botoes.length;i+=colunas){
       LinearLayout linha=new LinearLayout(this);
       linha.setOrientation(LinearLayout.HORIZONTAL);
@@ -2720,34 +2723,49 @@ public class MainActivity extends Activity {
     if(barraHistorico!=null){
       barraHistorico.removeAllViews();
       barraHistorico.setVisibility(View.VISIBLE);
-      // UMA fileira so, chips compactos rolaveis: tipo, QR e locais
-      // (print da Su: filtros enormes em duas fileiras ocupando a tela)
-      HorizontalScrollView rolChips=new HorizontalScrollView(this);
-      rolChips.setHorizontalScrollBarEnabled(false);
-      LinearLayout linhaChips=new LinearLayout(this);
-      linhaChips.setOrientation(LinearLayout.HORIZONTAL);
-      linhaChips.setPadding(0,dp(2),0,dp(6));
+      // Chips quebrando em fileiras que CABEM na tela (print v2.53:
+      // "Todos os l..." cortado em rolagem horizontal escondida).
+      // Sem rolagem: o que nao cabe na fileira desce pra proxima,
+      // rotulo inteiro sempre.
+      java.util.List<Button> chipsHist=new ArrayList<>();
       String[][] tiposFiltro={{"","Todas"},{"mensal","🛒 Mensal"},{"por-fora","🧺 Semanal/Extra"}};
       for(int k=0;k<tiposFiltro.length;k++){ final String op=tiposFiltro[k][0];
         Button chip=chipPequeno(tiposFiltro[k][1],filtroTipo.equals(op));
         chip.setOnClickListener(v->{ filtroTipo=op; desenhar(); });
-        LinearLayout.LayoutParams lpChip=new LinearLayout.LayoutParams(
-          ViewGroup.LayoutParams.WRAP_CONTENT,dp(36));
-        if(k>0)lpChip.leftMargin=dp(8);
-        linhaChips.addView(chip,lpChip); }
+        chipsHist.add(chip); }
       if(locaisHist.size()>1){
         java.util.List<String> opcoes=new ArrayList<>();
         opcoes.add(""); opcoes.addAll(locaisHist);
         for(final String op:opcoes){
           boolean ativo=Logica.semAcento(filtroLocal).equals(Logica.semAcento(op));
-          Button chip=chipPequeno(op.isEmpty()?"Todos os locais"
+          Button chip=chipPequeno(op.isEmpty()?"📍 Todos os lugares"
             :"📍 "+estado.apelidoLocal(op),ativo);
           chip.setOnClickListener(v->{ filtroLocal=op; desenhar(); });
-          LinearLayout.LayoutParams lpChip=new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT,dp(36));
-          lpChip.leftMargin=dp(8); linhaChips.addView(chip,lpChip); } }
-      rolChips.addView(linhaChips);
-      barraHistorico.addView(rolChips); }
+          chipsHist.add(chip); } }
+      LinearLayout caixaChips=new LinearLayout(this);
+      caixaChips.setOrientation(LinearLayout.VERTICAL);
+      caixaChips.setPadding(0,dp(2),0,dp(6));
+      float largDisp=(getResources().getConfiguration().screenWidthDp-32)
+        *getResources().getDisplayMetrics().density;
+      LinearLayout linhaChips=null; float usado=0;
+      for(Button chip:chipsHist){
+        float larg=chip.getPaint().measureText(chip.getText().toString())
+          +dp(24);
+        if(linhaChips==null||(usado>0&&usado+dp(8)+larg>largDisp)){
+          linhaChips=new LinearLayout(this);
+          linhaChips.setOrientation(LinearLayout.HORIZONTAL);
+          if(caixaChips.getChildCount()>0){
+            LinearLayout.LayoutParams lpLinha=new LinearLayout.LayoutParams(
+              ViewGroup.LayoutParams.MATCH_PARENT,
+              ViewGroup.LayoutParams.WRAP_CONTENT);
+            lpLinha.topMargin=dp(8); linhaChips.setLayoutParams(lpLinha); }
+          caixaChips.addView(linhaChips); usado=0; }
+        LinearLayout.LayoutParams lpChip=new LinearLayout.LayoutParams(
+          ViewGroup.LayoutParams.WRAP_CONTENT,dp(36));
+        if(usado>0)lpChip.leftMargin=dp(8);
+        linhaChips.addView(chip,lpChip);
+        usado+=(usado>0?dp(8):0)+larg; }
+      barraHistorico.addView(caixaChips); }
     // andamento das fotos do cupom, aqui no app (Su: tudo pelo app,
     // sem avisar no chat): enviada aguardando leitura ou ja lida
     {
@@ -3030,12 +3048,12 @@ public class MainActivity extends Activity {
           c.addView(linhaTotal);
           // desconto manual e o caminho principal (foto ruim, Su):
           // QR travado so completa discriminado, manual recalcula
-          Button colocarDesconto=botaoPrimario(Estado.compraTravadaQr(r)
+          Button colocarDesconto=botaoDetalhe(Estado.compraTravadaQr(r)
             ?"🏷️ Completar desconto":"🏷️ Colocar desconto");
           colocarDesconto.setOnClickListener(v->colocarDescontoManual(r,
             Estado.compraTravadaQr(r),false,()->mudou()));
           LinearLayout.LayoutParams lpDescHist=new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,dp(ALT_BOTAO));
+            ViewGroup.LayoutParams.WRAP_CONTENT,dp(40));
           lpDescHist.topMargin=dp(10); c.addView(colocarDesconto,lpDescHist);
           if(!Estado.compraTravadaQr(r)){
             // editar e excluir moram no card aberto, nunca a um toque
@@ -4889,10 +4907,10 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
       }
       Button addMarca=botaoAcaoEstoque("+ Marca");
       addMarca.setOnClickListener(v->dialogoVarianteEstoque(i,null));
-      Button editarMeta=botaoAcaoEstoque("🎯 Editar meta e mínimo");
+      Button editarMeta=botaoAcaoEstoque("🎯 Meta e mínimo");
       editarMeta.setOnClickListener(v->dialogoEstoque(i));
       botoesGerais.add(addMarca); botoesGerais.add(editarMeta);
-      Button excluirItem=botaoAcaoEstoque("🗑 Excluir item");
+      Button excluirItem=botaoAcaoEstoque("🗑 Excluir");
       excluirItem.setTextColor(VERMELHO);
       excluirItem.setContentDescription("Excluir item do armário");
       excluirItem.setOnClickListener(v->confirmarExcluirItemEstoque(i));
@@ -8293,13 +8311,13 @@ linhaSug.addView(chip,lpBotaoDetalhe(k%2==0)); } }
     // continuam so como opcao secundaria, abaixo.
     {
       final JSONObject alvoDesconto=jaArquivada!=null?jaArquivada:nota;
-      Button colocarDesconto=botaoPrimario(jaArquivada!=null
+      Button colocarDesconto=botaoDetalhe(jaArquivada!=null
         ?"🏷️ Completar desconto":"🏷️ Colocar desconto");
       colocarDesconto.setOnClickListener(v->colocarDescontoManual(
         alvoDesconto,jaArquivada!=null,jaArquivada==null,
         jaArquivada!=null?()->mudou():()->desenhar()));
       LinearLayout.LayoutParams lpDesc=new LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT,dp(ALT_BOTAO));
+        ViewGroup.LayoutParams.WRAP_CONTENT,dp(40));
       lpDesc.topMargin=dp(12); conteudo.addView(colocarDesconto,lpDesc);
     }
     // faltando desconto sem dono: a saida e a foto do cupom inteiro
